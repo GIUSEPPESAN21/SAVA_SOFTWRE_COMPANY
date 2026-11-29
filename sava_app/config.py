@@ -150,6 +150,9 @@ def load_config(secrets):
         values = {key: _string(google_section, key)[0] for key in ("client_id", "client_secret", "refresh_token")}
         if all(values.values()):
             google = values
+            sheet_id = _string(google_section, "sales_spreadsheet_id")[0]
+            if sheet_id:
+                google = {**values, "sales_spreadsheet_id": sheet_id}  # opcional: registro automático de ventas
         else:
             missing = [key for key, value in values.items() if not value]
             google_issue = f"[google]: faltan o son inválidas {missing}; la integración de Google está desactivada."

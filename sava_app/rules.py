@@ -33,6 +33,7 @@ PARAMETER_DEFAULTS = {
     "meta.ventas_mes_cop": ("6850000", "Meta de ventas de pago único del mes (diciembre 2026: 4 clientes, COP)."),
     "meta.cierres_mes": ("4", "Meta de cierres del mes (diciembre 2026)."),
     "cierre.automatico": ("false", "true = GitHub Actions cierra el mes anterior solo; false = lo cierra un líder."),
+    "setup.horas_estimadas": ("12", "Horas-persona estimadas de una instalación SAVA Setup (Plan de Empresa: 6 a 12)."),
 }
 REQUIRED_PARAMETERS = tuple(PARAMETER_DEFAULTS)
 
@@ -183,3 +184,70 @@ def hours_usage(tasks, users, parameters, month_prefix):
             "Alerta": bool(base) and regular >= 0.8 * base,
         })
     return rows
+
+
+# --- Cotización, cuotas y validaciones de negocio ---------------------------------------------------------
+
+MAX_INSTALLMENTS = {  # Plan Comercial: suscripción 1 pago o 2 cuotas; licencia hasta 3 cuotas
+    "SAVA Stock (Licencia)": 3, "SAVA Stock (Suscripción)": 2, "SAVA Flow": 1, "SAVA Setup": 1, "SAVA Care": 1,
+}
+CARE_REQUIRED_PRODUCTS = ("SAVA Stock (Suscripción)", "SAVA Flow", "SAVA Care")
+DEFAULT_SETUP_HOURS = 12.0
+
+
+def split_exact(total, parts):
+    """Reparte ``total`` (COP) en ``parts`` enteros que suman EXACTAMENTE round(total).
+
+    Los pesos sobrantes van, uno a uno, a las primeras posiciones (orden determinista).
+    """
+    if parts <= 0:
+        return []
+    whole = int(round(total))
+    base, remainder = divmod(whole, parts)
+    return [base + (1 if index < remainder else 0) for index in range(parts)]
+
+
+def installment_plan(total, installments):
+    """Cuotas exactas de ``total``: [{'n': 1, 'monto': ...}, ...]. La suma siempre es el total."""
+    installments = max(1, int(installments or 1))
+    return [{"n": index, "monto": amount} for index, amount in enumerate(split_exact(total, installments), start=1)]
+
+
+def setup_hours(parameters):
+    value = parameter_number(parameters, "setup.horas_estimadas")
+    return value if value else DEFAULT_SETUP_HOURS
+
+
+def quote(parameters, product, setup, care, installments=1):
+    """Cotización completa y automática: pago único, mensualidad, Care obligatorio, cuotas y horas de Setup."""
+    one_time, monthly, forced = sale_values(parameters, product, setup, care)
+    installments = min(max(1, int(installments or 1)), MAX_INSTALLMENTS.get(product, 1))
+    return {
+        "pago_unico_cop": one_time, "mensualidad_cop": monthly, "care_obligatorio": forced,
+        "incluye_care": bool(care or forced), "cuotas": installment_plan(one_time, installments),
+        "horas_setup": setup_hours(parameters) if (setup or product == "SAVA Setup") else 0.0,
+        "max_cuotas": MAX_INSTALLMENTS.get(product, 1),
+    }
+
+
+def sale_issues(sale, parameters, is_leader=False):
+    """Validaciones de negocio de una venta: lista de ('error'|'warning', mensaje). Errores bloquean el guardado."""
+    issues = []
+    product = text(sale.get("producto"))
+    care = truthy(sale.get("incluye_care"))
+    if product in CARE_REQUIRED_PRODUCTS and not care:
+        issues.append(("error", "SAVA Care es obligatorio con la suscripción y con SAVA Flow."))
+    if not truthy(sale.get("autorizacion_datos_1581")):
+        issues.append(("error", "Falta la autorización de tratamiento de datos (Ley 1581 de 2012)."))
+    qualification = sale.get("cumple_filtro_3de4")
+    if text(qualification) and not truthy(qualification):
+        issues.append(("warning", "No cumple 3 de las 4 preguntas de calificación: aún no debería pasar a diagnóstico."))
+    one_time, _, _ = sale_values(parameters, product, truthy(sale.get("incluye_setup")), care)
+    agreed = to_number(sale.get("valor_unico_cop"))
+    if one_time and agreed is not None and agreed < one_time:
+        level = "warning" if is_leader else "error"
+        issues.append((level, "El valor está por debajo de la lista oficial: los descuentos solo los aprueba la dirección."))
+    stage = text(sale.get("etapa_embudo"))
+    if stage in CLOSED_STAGES and not text(sale.get("vendedor_id")):
+        issues.append(("error", "Una venta cerrada necesita vendedor registrado antes del cierre (si no, no causa comisión)."))
+    return issues

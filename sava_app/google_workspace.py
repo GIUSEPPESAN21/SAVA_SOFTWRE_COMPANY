@@ -162,6 +162,14 @@ class GoogleWorkspace:
         )
         return response.get("values", [])
 
+    def append_row(self, spreadsheet_id, range_name, values):
+        """Agrega una fila al final de una hoja (como VALORES, nunca fórmulas)."""
+        self._execute(
+            self.sheets.spreadsheets().values().append(
+                spreadsheetId=spreadsheet_id, range=range_name, valueInputOption="RAW", insertDataOption="INSERT_ROWS",
+                body={"values": [[str(v)[:500] for v in values]]}),
+            "registrar la fila en la hoja de cálculo")
+
     def replace_sheet_values(self, spreadsheet_id, range_name, values):
         if len(values) > MAX_ROWS or any(len(row) > MAX_COLUMNS for row in values):
             raise StoreError(f"El editor admite hasta {MAX_ROWS} filas y {MAX_COLUMNS} columnas por operación.")

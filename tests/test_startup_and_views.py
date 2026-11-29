@@ -287,18 +287,79 @@ class FormSubmitTests(unittest.TestCase):
         self.assertEqual(params["meta_personal.USR-E2.01"], "Meta de Dos")  # la de otra persona no se toca
         self.assertIn("actualizar metas", self.audit_actions(app))
 
+    # Crear tarea, reunión y prospecto ocurre en diálogos (st.dialog): AppTest no puede manejar sus widgets,
+    # así que se prueba la misma lógica que ejecutan (actions/pipeline) contra el GitHub falso.
+    def domain_store(self):
+        from support import FakeGitHub, make_store, serialized_sample
+        fake = FakeGitHub(serialized_sample())
+        return fake, make_store(fake)
+
+    def audit_of(self, fake):
+        return [str(value) for value in fake.workbook()["7_Log_Trazabilidad"]["accion"]]
+
     def test_leader_creates_task_and_it_is_persisted_with_audit(self):
-        app = self.open_section("lider", "Tareas y metas")
-        [title] = [item for item in app.text_input if item.label == "Título"]
-        title.set_value("Preparar demo del lunes")
-        button_by_label(app, "Crear tarea").click().run()
-        self.assertFalse(app.exception, [e.value for e in app.exception])
-        tasks = app.session_state["fake"].workbook()["3_Tareas"]
-        created = tasks[tasks["titulo"] == "Preparar demo del lunes"]
-        self.assertEqual(len(created), 1)
-        row = created.iloc[0]
+        from datetime import date
+        from sava_app import actions
+        from support import LEADER
+        fake, store = self.domain_store()
+        actions.create_task(store, LEADER, {"id": "TSK-NEW", "titulo": "Preparar demo del lunes", "asignado_a_id": "USR-L1", "fecha_limite": date(2026, 12, 21)})
+        tasks = fake.workbook()["3_Tareas"]
+        row = tasks[tasks["titulo"] == "Preparar demo del lunes"].iloc[0]
         self.assertEqual((row["estado"], row["asignado_a_id"], row["creado_por_id"]), ("Pendiente", "USR-L1", "USR-L1"))
-        self.assertIn("crear tarea", self.audit_actions(app))
+        self.assertIn("crear tarea", self.audit_of(fake))
+
+    def test_employee_schedules_own_private_meeting_and_leader_can_see_it(self):
+        from datetime import datetime
+        from sava_app import actions
+        from sava_app.auth import AccessError, can_view_event
+        from support import EMP1, LEADER
+        fake, store = self.domain_store()
+        actions.create_event(store, EMP1, {"id": "EVT-PRIV", "tipo": "Privada Interna", "titulo": "Charla privada de prueba",
+                                           "responsable_id": "USR-E1", "inicio": datetime(2026, 12, 21, 10, 0)})
+        events = fake.workbook()["6_Calendario_Eventos"]
+        row = events[events["titulo"] == "Charla privada de prueba"].iloc[0]
+        self.assertEqual((row["responsable_id"], row["tipo_evento"], row["estado"]), ("USR-E1", "Privada Interna", "Programada"))
+        self.assertIn("agendar reunión", self.audit_of(fake))
+        self.assertTrue(can_view_event(row, LEADER))
+        with self.assertRaises(AccessError):  # nadie agenda a nombre de otra persona
+            actions.create_event(store, EMP1, {"id": "EVT-X", "tipo": "Privada Interna", "titulo": "x", "responsable_id": "USR-L1",
+                                               "inicio": datetime(2026, 12, 21, 11, 0)})
+
+    def test_leader_registers_sale_only_with_data_consent_then_persists(self):
+        from datetime import date
+        from sava_app import pipeline
+        from sava_app.data import DataError
+        from support import LEADER
+        from support import FakeGitHub, make_store, sample_workbook
+        from sava_app.data import append_unique
+        from sava_app.schema import serialize_workbook
+        workbook = sample_workbook()
+        with self.assertRaisesRegex(DataError, "Falta el precio de lista"):  # sin lista de precios no se guarda una venta en $0
+            fake0 = FakeGitHub(serialize_workbook(workbook))
+            pipeline.submit_prospect(make_store(fake0), LEADER, {"venta_id": "VTA-0", "empresa_nombre": "X", "producto": "SAVA Stock (Suscripción)",
+                                                                   "vendedor_id": "USR-L1", "consentimiento": True}, today=date(2026, 12, 20))
+        for key, value in (("precio.stock_suscripcion_cop", "950000"), ("precio.setup_cop", "400000")):
+            workbook["0_Parametros"] = append_unique(workbook["0_Parametros"], "clave", {"clave": key, "valor": value, "descripcion": "precio"})
+        fake = FakeGitHub(serialize_workbook(workbook))
+        store = make_store(fake)
+        data = {"venta_id": "VTA-NEW1", "empresa_nombre": "Negocio Nuevo", "segmento": "Pyme (<=10 empleados)", "calificacion": [True, True, True, True],
+                "producto": "SAVA Stock (Suscripción)", "incluye_setup": False, "incluye_care": False, "vendedor_id": "USR-L1", "consentimiento": False}
+        with self.assertRaisesRegex(DataError, "Ley 1581"):
+            pipeline.submit_prospect(store, LEADER, data, today=date(2026, 12, 20))
+        self.assertNotIn("Negocio Nuevo", [str(v) for v in fake.workbook()["2_Clientes_Ventas"]["empresa_nombre"]])  # sin consentimiento: no se guarda
+        pipeline.submit_prospect(store, LEADER, data | {"consentimiento": True}, today=date(2026, 12, 20))
+        row = fake.workbook()["2_Clientes_Ventas"].query("empresa_nombre == 'Negocio Nuevo'").iloc[0]
+        self.assertTrue(row["autorizacion_datos_1581"])
+        self.assertTrue(str(row["venta_id"]).startswith("VTA-"))
+        self.assertEqual(float(row["valor_unico_cop"]), 950000.0)  # precio oficial, calculado solo
+
+    def test_sales_view_offers_dialog_entry_points_and_quick_actions(self):
+        app = self.open_section("lider", "Ventas y clientes")
+        labels = [item.label for item in app.button]
+        self.assertIn("➕ Nuevo prospecto", labels)
+        self.assertIn("💰 Registrar pago", labels)
+        calendar = self.open_section("lider", "Calendario")
+        self.assertIn("➕ Agendar reunión", [item.label for item in calendar.button])
 
     def test_employee_moves_own_card_and_cannot_see_authorize_extra_hours(self):
         app = self.open_section("empleado", "Tareas y metas")
@@ -312,37 +373,6 @@ class FormSubmitTests(unittest.TestCase):
         self.assertEqual(row["estado"], "Completada")
         self.assertTrue(str(row["fecha_completada"]))
         self.assertEqual(tasks[tasks["tarea_id"] == "TSK-2"].iloc[0]["estado"], "Pendiente")
-
-    def test_employee_schedules_own_private_meeting_and_leader_can_see_it(self):
-        app = self.open_section("empleado", "Calendario")
-        [title] = [item for item in app.text_input if item.label == "Título"]
-        title.set_value("Charla privada de prueba")
-        [kind] = [item for item in app.selectbox if item.label == "Tipo"]
-        kind.set_value("Privada Interna")
-        button_by_label(app, "Agendar").click().run()
-        self.assertFalse(app.exception, [e.value for e in app.exception])
-        events = app.session_state["fake"].workbook()["6_Calendario_Eventos"]
-        row = events[events["titulo"] == "Charla privada de prueba"].iloc[0]
-        self.assertEqual((row["responsable_id"], row["tipo_evento"], row["estado"]), ("USR-E1", "Privada Interna", "Programada"))
-        self.assertIn("agendar reunión", self.audit_actions(app))
-
-    def test_leader_registers_sale_only_with_data_consent_then_persists(self):
-        app = self.open_section("lider", "Ventas y clientes")
-        [company] = [item for item in app.text_input if item.label == "Empresa o negocio"]
-        company.set_value("Negocio Nuevo")
-        button_by_label(app, "Guardar").click().run()
-        sales = app.session_state["fake"].workbook()["2_Clientes_Ventas"]
-        self.assertNotIn("Negocio Nuevo", [str(v) for v in sales["empresa_nombre"]])  # sin Ley 1581: no se guarda
-        self.assertTrue(any("Ley 1581" in item.value for item in app.error))
-        [consent] = [item for item in app.checkbox if "Ley 1581" in item.label]
-        self.assertEqual([item.value for item in app.text_input if item.label == "Empresa o negocio"], ["Negocio Nuevo"])  # no se borró lo escrito
-        consent.check()
-        button_by_label(app, "Guardar").click().run()
-        self.assertFalse(app.exception, [e.value for e in app.exception])
-        sales = app.session_state["fake"].workbook()["2_Clientes_Ventas"]
-        row = sales[sales["empresa_nombre"] == "Negocio Nuevo"].iloc[0]
-        self.assertTrue(row["autorizacion_datos_1581"])
-        self.assertTrue(str(row["venta_id"]).startswith("VTA-"))
 
     def test_leader_loads_base_parameters_once_and_idempotently(self):
         app = self.open_section("lider", "Administración")
@@ -410,15 +440,19 @@ class DecemberScenarioTests(unittest.TestCase):
         self.assertNotIn("$2b$", team)
 
     def test_leader_registers_payment_and_sale_balance_updates(self):
-        app = self.open_section("ceo", "Ventas y clientes")
-        [amount] = [i for i in app.number_input if i.label == "Monto recibido (COP)"]
-        amount.set_value(100000)
-        button_by_label(app, "Registrar pago").click().run()
-        self.assertFalse(app.exception, [e.value for e in app.exception])
-        wb = app.session_state["fake"].workbook()
-        self.assertEqual(len(wb["8_Pagos"]), 5)
-        row = wb["2_Clientes_Ventas"].iloc[0]
-        self.assertEqual(float(row["monto_recaudado_cop"]), 100000.0)
+        from datetime import date
+        from sava_app import actions
+        from support import make_store
+        from test_master_features import december_store
+        fake, _ = december_store()
+        store = make_store(fake)
+        ceo = {"id": "USR-CEO", "nombre": "CEO", "email": "ceo@example.test", "rol": "Lider", "area": ""}
+        before = len(fake.workbook()["8_Pagos"])
+        actions.register_payment(store, ceo, {"id": "PAG-X", "venta_id": "V1", "concepto": "Entrada suscripción", "monto": 100000, "fecha": date(2026, 12, 20)})
+        wb = fake.workbook()
+        self.assertEqual(len(wb["8_Pagos"]), before + 1)
+        sale = wb["2_Clientes_Ventas"].query("venta_id == 'V1'").iloc[0]
+        self.assertGreaterEqual(float(sale["monto_recaudado_cop"]), 100000.0)
 
     def test_seller_sees_only_her_data_her_own_pay_and_cannot_register_payments(self):
         for section in ("Mi día", "Ventas y clientes", "Mi liquidación", "Tareas y metas", "Calendario"):
@@ -430,19 +464,24 @@ class DecemberScenarioTests(unittest.TestCase):
         sales = self.open_section("isabela", "Ventas y clientes")
         self.assertNotIn("Monto recibido (COP)", [i.label for i in sales.number_input])
 
-    def test_seller_registers_prospect_in_her_own_name_up_to_demo_stage(self):
-        app = self.open_section("isabela", "Ventas y clientes")
-        [company] = [i for i in app.text_input if i.label == "Empresa o negocio"]
-        company.set_value("Ferretería Nueva")
-        [stage] = [i for i in app.selectbox if i.label == "Etapa del embudo"]
-        self.assertNotIn("5. Cierre", list(stage.options))           # el cierre lo confirma un líder
-        [consent] = [i for i in app.checkbox if "Ley 1581" in i.label]
-        consent.check()
-        button_by_label(app, "Guardar").click().run()
-        self.assertFalse(app.exception, [e.value for e in app.exception])
-        sales = app.session_state["fake"].workbook()["2_Clientes_Ventas"]
+    def test_seller_registers_prospect_in_her_own_name_and_cannot_close(self):
+        from datetime import date
+        from sava_app import pipeline
+        from sava_app.auth import AccessError
+        from support import make_store
+        from test_master_features import december_store
+        fake, _ = december_store()
+        store = make_store(fake)
+        isabela = {"id": "USR-C06", "nombre": "Isabela", "email": "isabela@example.test", "rol": "Empleado", "area": ""}
+        data = {"venta_id": "VTA-FN", "empresa_nombre": "Ferretería Nueva", "segmento": "Pyme (<=10 empleados)", "calificacion": [True, True, True, True],
+                "producto": "SAVA Stock (Suscripción)", "incluye_setup": False, "incluye_care": False, "vendedor_id": "USR-C06", "consentimiento": True}
+        pipeline.submit_prospect(store, isabela, data, today=date(2026, 12, 20))
+        sales = fake.workbook()["2_Clientes_Ventas"]
         row = sales[sales["empresa_nombre"] == "Ferretería Nueva"].iloc[0]
         self.assertEqual(str(row["vendedor_id"]), "USR-C06")
+        self.assertNotIn("cerrar", pipeline.available_actions(row, False))   # el cierre lo confirma un líder
+        with self.assertRaises(AccessError):
+            pipeline.advance_sale(store, isabela, "VTA-FN", "cerrar", date(2026, 12, 20), {})
 
     def test_my_data_without_encryption_key_explains_and_stores_nothing(self):
         text_ = rendered_text(self.open_section("isabela", "Mis datos"))

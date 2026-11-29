@@ -118,6 +118,14 @@ PAYMENT_CONCEPTS = (
 COMMISSIONABLE_CONCEPTS = PAYMENT_CONCEPTS[:-1]  # SAVA Care (mensualidad) no comisiona
 META_INDICATORS = ("Contactos", "Diagnósticos", "Propuestas", "Cierres", "Publicaciones", "Entregables", "Ventas (COP)")
 LIQUIDATION_STATES = ("Calculada", "Pagada")
+SALE_PRODUCTS = ("SAVA Stock (Licencia)", "SAVA Stock (Suscripción)", "SAVA Flow", "SAVA Setup", "SAVA Care")
+SEGMENTS = ("Pyme (<=10 empleados)", "Empresa (>10 empleados)")
+QUALIFICATION_QUESTIONS = (
+    "Maneja inventario físico que hoy cuenta a mano o en Excel",
+    "Vende por más de un canal (tienda, WhatsApp, Instagram)",
+    "Quien decide la compra está en la conversación",
+    "Puede pagar la entrada o la primera cuota este mes",
+)
 PERIOD_PATTERN = r"\d{4}-(0[1-9]|1[0-2])"
 
 _REQUIRED = {

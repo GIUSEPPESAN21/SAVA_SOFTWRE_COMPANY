@@ -3,6 +3,8 @@ from datetime import timedelta
 
 from sava_app import payroll, rules
 from sava_app.auth import is_leader
+from datetime import date
+
 from sava_app.schema import CLOSED_STAGES, SALE_STAGES, text, to_number, today_cot, truthy
 
 # Insignias: (clave, emoji+título, descripción)
@@ -120,3 +122,91 @@ def month_alerts(workbook, parameters, today=None):
     if not pending.empty:
         alerts.append(("info", f"Hay {len(pending)} liquidaciones calculadas pendientes de pago."))
     return alerts
+
+
+# --- Comparativas, cuellos de botella y alertas inteligentes -----------------------------------------------------
+
+def previous_month(period):
+    year, month = int(period[:4]), int(period[5:7])
+    year, month = (year - 1, 12) if month == 1 else (year, month - 1)
+    return f"{year:04d}-{month:02d}"
+
+
+def month_figures(workbook, period):
+    """Cifras clave del mes: del resumen del cierre si ya está cerrado; si no, calculadas en vivo. None si faltan parámetros."""
+    closed = workbook["11_Cierres_Mensuales"]
+    match = closed[closed["periodo"].map(text) == period]
+    if not match.empty:
+        row = match.iloc[0]
+        return {"ventas": to_number(row["ventas_pago_unico_cop"]) or 0.0, "cierres": to_number(row["ventas_cerradas"]) or 0.0,
+                "care": to_number(row["ingreso_care_cop"]) or 0.0}
+    try:
+        summary = payroll.liquidate(workbook, period)["resumen"]
+    except payroll.PayrollError:
+        return None
+    return {"ventas": summary["ventas_pago_unico_cop"], "cierres": summary["ventas_cerradas"], "care": summary["ingreso_care_cop"]}
+
+
+def kpi_deltas(workbook, period):
+    """Comparativa contra el mes anterior: {'ventas': (valor, delta_texto|None), ...}. Sin dato previo no inventa porcentajes."""
+    now, before = month_figures(workbook, period), month_figures(workbook, previous_month(period))
+    if now is None:
+        return {}
+    out = {}
+    for key in ("ventas", "cierres", "care"):
+        delta = None
+        if before and before[key]:
+            change = 100 * (now[key] - before[key]) / before[key]
+            delta = f"{change:+.0f} % vs mes anterior"
+        out[key] = (now[key], delta)
+    return out
+
+
+def bottlenecks(workbook, today=None, stuck_days=10):
+    """Alertas accionables: ventas estancadas, cobros pendientes, tareas vencidas e instalaciones sin terminar."""
+    today = today or today_cot()
+    alerts = []
+    for _, sale in workbook["2_Clientes_Ventas"].iterrows():
+        stage, created = text(sale["etapa_embudo"]), text(sale["fecha_creacion"])[:10]
+        if stage in SALE_STAGES[:4] and created:
+            days = (today - date.fromisoformat(created)).days
+            if days >= stuck_days:
+                alerts.append(("warning", f"{text(sale['empresa_nombre'])} lleva {days} días en «{stage}»", "Define el siguiente paso o márcala como perdida."))
+    from sava_app.actions import pending_amount
+    for _, sale in workbook["2_Clientes_Ventas"].iterrows():
+        if text(sale["etapa_embudo"]) in CLOSED_STAGES:
+            pending = pending_amount(sale, workbook["8_Pagos"])
+            if pending > 0:
+                alerts.append(("info", f"{text(sale['empresa_nombre'])}: falta cobrar ${pending:,.0f}".replace(",", "."), "La comisión se causa sobre lo recibido."))
+    overdue = {}
+    for _, task in workbook["3_Tareas"].iterrows():
+        if text(task["estado"]) != "Completada" and text(task["fecha_limite"]) and text(task["fecha_limite"])[:10] < today.isoformat():
+            overdue[text(task["asignado_a_id"])] = overdue.get(text(task["asignado_a_id"]), 0) + 1
+    names = {text(u["user_id"]): text(u["nombre_completo"]) for _, u in workbook["1_Usuarios"].iterrows()}
+    for user_id, count in sorted(overdue.items(), key=lambda kv: -kv[1]):
+        alerts.append(("error" if count >= 3 else "warning", f"{names.get(user_id, user_id)} tiene {count} tarea(s) vencida(s)", "Revisa el tablero Kanban."))
+    return alerts
+
+
+def smart_alerts(workbook, parameters, today=None):
+    """Alertas del perfil maestro ordenadas por gravedad (tope anual, mes por cerrar, cuellos de botella)."""
+    order = {"error": 0, "warning": 1, "info": 2, "success": 3}
+    items = [(level, message, "") for level, message in month_alerts(workbook, parameters, today)] + bottlenecks(workbook, today)
+    return sorted(items, key=lambda item: order.get(item[0], 9))
+
+
+def conversion(funnel_counts):
+    """Conversión acumulada: [(etapa, ventas que llegaron hasta ahí o más lejos, % respecto de la etapa anterior)].
+
+    ``funnel_counts`` cuenta ventas por etapa ACTUAL; una venta en «Cierre» ya pasó por las anteriores, por eso se acumula
+    de atrás hacia adelante y el porcentaje nunca supera el 100 %.
+    """
+    stages, running, reached = list(funnel_counts), 0, {}
+    for stage in reversed(stages):
+        running += funnel_counts[stage]
+        reached[stage] = running
+    rows, previous = [], None
+    for stage in stages:
+        rows.append((stage, reached[stage], round(100 * reached[stage] / previous) if previous else None))
+        previous = reached[stage] or previous
+    return rows

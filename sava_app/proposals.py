@@ -42,6 +42,32 @@ def proposal_lines(sale, parameters):
     return lines, (care_price if care else None)
 
 
+def proposal_text(sale, parameters, seller_name, date_text):
+    """La misma propuesta como texto plano (para crear un Google Doc sin volver a digitar nada)."""
+    lines, care_price = proposal_lines(sale, parameters)
+    out = [f"Propuesta comercial · {BRAND_NAME}", "", f"Cliente: {text(sale['empresa_nombre'])}"]
+    if text(sale["contacto_nombre"]):
+        out.append(f"Atención: {text(sale['contacto_nombre'])}")
+    out += [f"Fecha: {date_text} · Elaborada por: {seller_name}", ""]
+    total = 0.0
+    for concept, description, value in lines:
+        out.append(f"• {concept}: {cop(value) if value else 'A cotizar'}")
+        out.append(f"  {description}")
+        total += value or 0.0
+    if care_price:
+        out.append(f"• SAVA Care: {cop(care_price)} al mes")
+        out.append(f"  {PRODUCT_TEXT['SAVA Care']}")
+    out += ["", f"Pago único: {cop(total)}" + (f" · Mensualidad SAVA Care: {cop(care_price)}" if care_price else "")]
+    if text(sale["forma_pago"]):
+        out.append(f"Forma de pago: {text(sale['forma_pago'])}")
+    out += ["", "Condiciones:",
+            "- SAVA no emite factura electrónica ante la DIAN: trabaja junto al facturador que usted ya tiene (Alegra, Siigo u otro).",
+            "- El pago se realiza a la cuenta indicada por SAVA, con soporte escrito. No se recibe efectivo.",
+            "- Los descuentos distintos a los de la lista oficial requieren autorización de la dirección.",
+            "- Los datos personales se tratan conforme a la Ley 1581 de 2012."]
+    return "\n".join(out)
+
+
 def build_proposal(sale, parameters, seller_name, date_text):
     from docx import Document
     from docx.shared import Pt, Inches
