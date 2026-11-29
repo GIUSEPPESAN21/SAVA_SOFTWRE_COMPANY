@@ -6,7 +6,7 @@ poder cargarlos una vez, de forma auditada y versionada, o para detectar los que
 No se calculan comisiones ni pagos: el contrato actual no tiene ``vendedor_id`` ni un registro
 de pagos/cuotas (ver ``docs/migracion_propuesta.md``).
 """
-from sava_app.schema import CLOSED_STAGES, text, to_number, today_cot, truthy
+from sava_app.schema import CLOSED_STAGES, ROLE_EMPLOYEE, normalize_role, text, to_number, today_cot, truthy
 
 PARAMETERS_VERSION = "2026.2"
 
@@ -162,6 +162,8 @@ def hours_usage(tasks, users, parameters, month_prefix):
     default_base = parameter_number(parameters, "contratista.horas_mes_base")
     rows = []
     for _, person in users[users["activo"].map(truthy)].iterrows():
+        if normalize_role(person["rol"]) != ROLE_EMPLOYEE:
+            continue  # el cupo de 10 h/mes es de contratistas, no de la dirección
         base = to_number(person["horas_mes_base"])
         base = default_base if base is None else base
         regular = extra = 0.0

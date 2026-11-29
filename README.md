@@ -1,135 +1,82 @@
-# SAVA SOFTWARE · Aplicación interna
+# SAVA SOFTWARE · Espacio interno de trabajo
 
-Aplicación interna en español (Streamlit/Python) para tareas, Kanban, metas, reuniones, ventas, documentos y métricas del equipo. Es un **MVP**: los indicadores y resúmenes son cálculos locales deterministas, sin IA generativa ni servicios de pago.
+Aplicación interna en español (Streamlit/Python), minimalista y con la marca de SAVA: **perfil maestro** para la dirección (auditoría, equipo, liquidación, cierre mensual), vista **Mi día** para cada colaborador, ventas con embudo y propuestas, tareas/Kanban, metas, calendario y documentos. Todo es determinista (sin IA generativa ni servicios de pago).
 
-> **Estado:** no está desplegada y **no se declara lista para producción**. Eso requiere verificar con la configuración real: Secrets, token fine-grained con permisos mínimos, OIDC, persistencia con varios usuarios, respaldo/recuperación y pruebas de extremo a extremo. Más abajo se separa lo verificado de lo pendiente.
+> **Estado:** no está desplegada hasta que se completen los pasos de [`docs/DESPLIEGUE.md`](docs/DESPLIEGUE.md) (token, OIDC, secrets). **No se declara "lista para producción"** hasta verificar con tu configuración real: token fine-grained, OIDC con `email_verified`, y una restauración desde respaldo. Abajo se separa lo verificado de lo pendiente.
 
-La interfaz y el icono usan los archivos oficiales `logo_oscuro.png` y `icono.png` del sitio de SAVA ([`GIUSEPPESAN21/sava-web/assets`](https://github.com/GIUSEPPESAN21/sava-web/tree/main/assets)).
+Pruébala ya con datos ficticios: `python -m streamlit run demo_app.py` (no se conecta a nada y no guarda nada).
 
 ## Repositorios y ramas
 
-| Qué | Repositorio | Rama de trabajo |
+| Qué | Repositorio | Rama |
 | --- | --- | --- |
-| Código (público) | `GIUSEPPESAN21/SAVA_SOFTWRE_COMPANY` | `giuseppesan21-sava-internal-app` |
+| Código (público) | `GIUSEPPESAN21/SAVA_SOFTWRE_COMPANY` (el slug conserva un typo histórico) | `giuseppesan21-sava-internal-app` |
 | Datos (**privado**) | `GIUSEPPESAN21/SAVA_SOFTWARE_COMPANY_DATABASE` | `giuseppesan21-private-database-workbook` |
+| Pruebas (**privado**, datos ficticios) | `GIUSEPPESAN21/SAVA_SANDBOX_DATABASE` | `main` |
 
-- El slug del repositorio público conserva un error tipográfico histórico (`SOFTWRE`). Renombrarlo es una decisión independiente que requiere autorización; no se creó ningún repositorio nuevo.
-- `main` no se modifica; los cambios se proponen por pull request.
-- El workbook está en el repo privado: `data/sava_company.xlsx`, en la rama indicada. La app **nunca** crea otro Excel: si no lo encuentra, lo informa y muestra la ruta/rama configuradas.
+`main` de los repos de producción no se toca sin tu aprobación (PR). Los datos de clientes y personal **solo** viven en el repo privado, nunca en el público.
 
-## Alcance funcional
+## Qué hace, por perfil
 
-- Inicio de sesión OIDC con correo verificado. **OIDC solo autentica**: el usuario, su rol (`Lider` / `Empleado`) y su estado activo se validan en el servidor contra `1_Usuarios`.
-- Vista individual y de líder; tareas con prioridad, fechas, horas estimadas/reales y horas extra autorizadas por un líder; Kanban (Pendiente, En progreso, En revisión, Completada); metas personales.
-- Reuniones locales (privadas, de equipo y con cliente), ventas/oportunidades, documentos de venta, enlaces a Google Docs/Sheets, parámetros comerciales y alerta preventiva del tope anual (solo líderes).
-- Métricas y resúmenes deterministas: avance por etapa del Kanban (0/50/80/100 %), tareas vencidas, horas del mes frente al cupo (aviso al 80 %), ventas en embudo/cerradas.
-
-### Qué ve y qué puede hacer cada rol
-
-| | Líder | Empleado |
+| | Líder (perfil maestro) | Colaborador/a |
 | --- | --- | --- |
-| Tareas | Todas; asigna a cualquiera; autoriza horas extra | Solo las asignadas a él/ella o creadas por él/ella; no reasigna ni autoriza horas extra |
-| Ventas | Todas, con contacto y cifras | Solo las ligadas a sus tareas, **sin** teléfono, correo, valores ni recaudo |
-| Documentos | Todos | Solo los que subió |
-| Reuniones | Todas | Equipo; las suyas; con cliente si tiene una tarea de esa venta. Las «Privada Interna» de otras personas **no** se le entregan |
-| Finanzas, equipo, bitácora, respaldo | Sí | No |
+| Inicio | **Centro de mando**: ventas vs. meta, cierres, MRR de SAVA Care, escalón de comisión, embudo, alertas | **Mi día**: tareas vencidas/de hoy, metas, mi pago estimado, insignias y racha |
+| Tareas | Todas; asigna; autoriza horas extra | Las suyas |
+| Ventas | Todas; cierra; registra **pagos**; asigna vendedor | Registra prospectos **a su nombre** hasta la etapa 4; ve su detalle completo y solo lo básico del resto |
+| Liquidación | Honorarios, comisiones, bono, reserva y CEO 60/40; cierre mensual | **Mi liquidación** (solo la suya) |
+| Equipo | Alta, edición, **baja**, **eliminación (anonimización)**, datos confidenciales cifrados | Completa/edita **sus** datos confidenciales |
+| Auditoría | Bitácora filtrable/descargable, actividad por persona, **verificación de la cadena de hashes** | — |
+| Reuniones | Todas | Equipo, las suyas, las de sus ventas y las privadas a las que fue invitada/o |
 
-La app filtra los datos en el servidor **antes** de renderizar (`scope_workbook`) y re-autoriza cada escritura contra la versión fresca del workbook (usuario activo, rol vigente y propiedad de la fila). `password_hash` nunca se lee ni se muestra.
+La app filtra los datos **en el servidor antes de renderizar** y re-autoriza cada escritura contra la versión fresca del workbook (usuario activo, rol vigente, propiedad de la fila). OIDC solo autentica.
 
-## Contrato de datos (`contrato-maestro-v1`)
+Extras: buscador global, propuesta comercial en Word con tus precios y condiciones (sin factura DIAN, Care obligatorio, licencia sin código fuente), `.ics` de reuniones, avisos de tope anual y de mes por cerrar, tema con los colores de la marca.
 
-La app exige **exactamente** estas ocho hojas, en este orden y con estos encabezados (el workbook real los cumple: 0 diferencias verificadas automáticamente):
+## Reglas de negocio (de tu Plan Comercial y los contratos CPS)
 
-| Hoja | Columnas |
+Los valores salen de `0_Parametros` (versión `2026.2`), no de la lógica. `sava_app/payroll.py` implementa la cláusula séptima: comisión de quien cierra **10 %** (ventas 1 y 2 del mes) y **13 %** (desde la 3.ª); bono de equipo **5 % / 7 %** repartido en partes iguales; base = licencia, entrada de plan, desarrollo a la medida y SAVA Setup (**sin** mensualidades de SAVA Care ni impuestos); se paga en el mes en que entra el pago y en proporción a lo recibido; dos cerradores dividen en partes iguales; si cierra el CEO solo hay bono; sin vendedor registrado no hay comisión. Reparto 60 % CEO / 40 % bolsa y reserva. Horas extra autorizadas a $13.000. Alerta preventiva al 80 % del tope de 3.500 UVT ($183.309.000 con UVT 2026 = $52.374).
+
+**Verificación:** las pruebas reproducen al peso los escenarios de diciembre del Plan Comercial (Meta: comisiones $833.500, bono $441.500, reserva $685.000, queda al CEO $4.795.000; Positivo y Conservador). El total del bono se reparte **exacto** (los pesos sobrantes se asignan de forma determinista), por lo que cada persona puede diferir en $1 de la tabla del plan, que muestra valores redondeados. Es una ayuda de cálculo, **no asesoría tributaria ni laboral**: confirma con tu contador.
+
+## Datos: contrato `contrato-maestro-v2`
+
+13 hojas. Las 8 originales (`0_Parametros` … `7_Log_Trazabilidad`) conservan sus columnas y su orden **literalmente**; v2 solo **agrega columnas al final** y hojas nuevas al final. Un workbook v1 se reconoce y **se migra solo en el primer guardado** (idempotente, queda en la bitácora con actor `SISTEMA`; v1 sigue en el historial de Git).
+
+| Novedad v2 | Detalle |
 | --- | --- |
-| `0_Parametros` | `clave`, `valor`, `descripcion` |
-| `1_Usuarios` | `user_id`, `nombre_completo`, `contrato_cps`, `rol`, `area`, `correo`, `password_hash`, `horas_mes_base`, `activo` |
-| `2_Clientes_Ventas` | `venta_id`, `empresa_nombre`, `contacto_nombre`, `telefono`, `correo_cliente`, `ciudad`, `segmento`, `cumple_filtro_3de4`, `etapa_embudo`, `producto`, `incluye_setup`, `incluye_care`, `valor_unico_cop`, `valor_mensual_cop`, `forma_pago`, `monto_recaudado_cop`, `orden_cierre_mes`, `autorizacion_datos_1581`, `fecha_creacion`, `fecha_cierre` |
-| `3_Tareas` | `tarea_id`, `titulo`, `descripcion`, `estado`, `prioridad`, `asignado_a_id`, `creado_por_id`, `venta_id`, `fecha_asignacion`, `fecha_limite`, `fecha_completada`, `horas_estimadas`, `horas_reales`, `es_hora_extra`, `comentarios` |
-| `4_Documentos_Venta` | `doc_id`, `venta_id`, `tipo_documento`, `nombre_archivo`, `ruta_repo_privado`, `tamano_kb`, `subido_por_id`, `fecha_subida`, `notas` |
-| `5_Workspace_Google` | `ws_doc_id`, `tipo`, `titulo`, `google_file_id`, `url_edicion`, `venta_id`, `tarea_id`, `creado_por_id`, `fecha_creacion`, `ultima_actualizacion` |
-| `6_Calendario_Eventos` | `evento_id`, `tipo_evento`, `titulo`, `venta_id`, `responsable_id`, `fecha_inicio_iso`, `fecha_fin_iso`, `modalidad`, `ubicacion_o_link`, `google_event_id`, `estado`, `notas_resultado` |
-| `7_Log_Trazabilidad` | `log_id`, `timestamp_cot`, `usuario_id`, `modulo`, `entidad_id`, `accion`, `detalle_cambio`, `correo_enviado`, `destinatarios` |
+| `1_Usuarios` + | `honorarios_mes_cop`, `fecha_inicio`, `fecha_baja` |
+| `2_Clientes_Ventas` + | `vendedor_id`, `covendedor_id` |
+| `6_Calendario_Eventos` + | `participantes_ids` (invitados a reuniones privadas) |
+| `7_Log_Trazabilidad` + | `integridad_hash` (cadena de hashes) |
+| `8_Pagos` | libro de pagos recibidos (base de las comisiones) |
+| `9_Metas` | metas por persona y mes (contactos, diagnósticos, propuestas, cierres…) |
+| `10_Personal_Confidencial` | un JSON **cifrado** por persona |
+| `11_Cierres_Mensuales` | resumen compacto por mes + ancla de la cadena de hashes |
+| `12_Liquidaciones` | liquidación por persona y mes (Calculada/Pagada) |
 
-Antes de operar se validan hojas, encabezados, obligatorios, IDs, unicidad, claves foráneas, vocabularios, números, fechas ISO y rutas de documentos. Cualquier desvío se rechaza con un error visible; no se corrige en silencio.
+Antes de operar se validan hojas, encabezados, obligatorios, IDs, unicidad, claves foráneas, vocabularios, números, fechas y rutas. El ID `SISTEMA` está reservado. Detalle en [`docs/migracion_propuesta.md`](docs/migracion_propuesta.md).
 
-Cómo se usa el contrato sin ampliarlo:
+## Seguridad y privacidad (qué se garantiza y qué no)
 
-- **Metas personales**: filas `meta_personal.<user_id>.<nn>` en `0_Parametros` (el contrato no tiene hoja de metas). Solución provisoria; ver la migración propuesta.
-- **Documentos**: el contrato guarda solo metadatos; el archivo vive en el repo **privado** en `documentos/<venta_id>/<doc_id>__<nombre>` (`ruta_repo_privado`). Nunca en este repo público. Máximo 5 MB por archivo.
-- **Privacidad de reuniones**: sin columna de participantes, una reunión «Privada Interna» (o de tipo desconocido, por seguridad) solo la ven su responsable y las personas líderes.
-- **`vendedor_id`**: aparece como FK en el contrato histórico pero **no está** en `2_Clientes_Ventas`; no se agregó. Tampoco hay ledger de pagos ni co-cerradores: la app **no calcula comisiones ni pagos**. Propuesta en [`docs/migracion_propuesta.md`](docs/migracion_propuesta.md) (no aplicada, requiere aprobación).
-- **Contraseñas**: `password_hash` queda en blanco; la app no lo usa. Si el workbook trae valores, un líder ve un aviso en *Administración*.
+- **Cifrado de datos del personal** (cédula, dirección, celular, medio de pago, ARL…): Fernet (AES + HMAC) con la clave `security.data_key` en Secrets. Quien vea el Excel o el repo **sin la clave** ve solo texto cifrado. Cada consulta de un líder a datos de otra persona queda en la bitácora. **Si pierdes la clave, esos datos no se recuperan**: guarda copia fuera de la nube. Admite rotación (`previous_data_keys`). Límite: el servidor descifra en memoria para mostrar datos a quien está autorizado; esto protege ante fugas del repositorio, no ante un servidor comprometido.
+- **Bitácora con cadena de hashes**: editar o borrar filas **se detecta** («Auditoría → Verificar cadena»). **No es inmutable**: quien tenga permiso de escritura en el repo privado podría recalcular toda la cadena; Git conserva además el historial.
+- **Baja** (sin acceso, con traspaso de tareas) y **eliminación definitiva** (anonimiza nombre, correo, contrato y área; borra datos confidenciales y metas; **conserva** pagos y liquidaciones). El historial de Git del repo privado conserva versiones anteriores: borrarlas del todo exige reescribir historia (procedimiento aparte, con respaldo). Define por escrito la retención conforme a la Ley 1581 de 2012.
+- `password_hash` nunca se lee ni se muestra. Secrets ausentes/parciales/malformados → pantalla de configuración con nombres de claves, nunca valores ni traceback. `main`/`master` de datos se rechazan salvo `allow_default_branch = true`.
+
+## Cierre mensual
+
+*Liquidación → Cierre mensual* (o `python -m sava_app.cli close --period AAAA-MM`, o la Action programada): archiva el detalle del mes en `archivo/AAAA-MM.xlsx` (tareas completadas, reuniones terminadas, bitácora, pagos, metas y ventas «Perdido» antiguas) y deja en el libro activo lo esencial: parámetros, usuarios, datos cifrados, **clientes y ventas vivas**, tareas abiertas, reuniones futuras, liquidaciones y un resumen compacto por mes. Primero sube el archivo, lo **relee y verifica**, y solo borra si los datos no cambiaron entretanto (si cambiaron, aborta sin borrar); registro y purga van en **un** commit. Los archivos de `documentos/` no se tocan. Automático el día 1 con GitHub Actions ([`docs/workflows/cierre-mensual.yml`](docs/workflows/cierre-mensual.yml)) solo si `cierre.automatico = true` (por defecto `false`).
 
 ## Persistencia (GitHub Contents API)
 
-- El Excel se lee y escribe en memoria (`BytesIO`), siempre con `ref`/`branch` explícitos y el `sha` vigente. Los archivos >1 MB se leen por la API de blobs.
-- Cada escritura relee antes de aplicar y escribe **dato + fila de bitácora en un único commit**. Ante un 409 reintenta hasta 3 veces reaplicando el cambio sobre la versión nueva; las mutaciones son idempotentes (IDs fijados antes de escribir), por lo que un reintento tras un timeout no duplica filas. Un 409 persistente se informa; 422/401/403/429 no se reintentan a ciegas (el límite de solicitudes muestra el tiempo de espera).
-- **No es una base de datos transaccional** ni garantiza escrituras multiusuario atómicas. Para equipos con muchas escrituras simultáneas habrá reintentos y posibles conflictos visibles, y aplican los límites de la API de GitHub.
-- Caché de lectura **por sesión** (`st.session_state`, 30 s, ligada al correo autenticado); no se usa `st.cache_data` para datos del workbook porque sería compartida entre usuarios. Tras cada escritura propia se invalida; los cambios ajenos aparecen al expirar o con «Actualizar datos».
-- `7_Log_Trazabilidad` es un registro de cambios hecho por la app (sin PII en `detalle_cambio`, hora de Colombia). **No es inmutable**: lo puede editar quien tenga permiso de escritura en el repo privado.
+Excel en memoria (`BytesIO`), siempre con rama y `sha` vigente; relee y reaplica de forma **idempotente** ante un 409 (hasta 5 intentos con retroceso aleatorio); 422/401/403/429 no se reintentan a ciegas; archivos > 1 MB por la API de blobs; el token nunca aparece en errores. **No es una base transaccional.** Verificado contra la API real en el sandbox: 6 escritores *simultáneos* → 6/6 guardados, 0 pérdidas, cadena íntegra (el último usó los 5 intentos: ese es el límite de simultaneidad; el uso normal de un equipo pequeño está muy por debajo). Caché de lectura **por sesión** (30 s) ligada al correo; nunca compartida entre usuarios.
 
-## Configuración (Secrets)
+## Google Workspace
 
-Si falta alguno, la app muestra una pantalla de configuración con los **nombres** de las claves pendientes (nunca valores) y no un traceback; también ante secrets parciales o mal formados.
-
-```toml
-[github]
-database_token = "TOKEN_FINE_GRAINED"                       # obligatorio
-database_repository = "GIUSEPPESAN21/SAVA_SOFTWARE_COMPANY_DATABASE"   # opcional (es el único permitido)
-database_branch = "giuseppesan21-private-database-workbook" # opcional (valor por defecto); main/master se rechazan
-workbook_path = "data/sava_company.xlsx"                    # opcional (valor por defecto)
-
-[app]
-admin_email = "CORREO_DEL_ADMINISTRADOR"                    # obligatorio
-
-[auth]                                                      # OIDC de Streamlit, obligatorio
-redirect_uri = "https://TU_APP/oauth2callback"
-cookie_secret = "SECRETO_ALEATORIO_LARGO"
-client_id = "CLIENT_ID_OIDC"
-client_secret = "CLIENT_SECRET_OIDC"
-server_metadata_url = "https://accounts.google.com/.well-known/openid-configuration"
-
-[google]                                                    # opcional: Docs/Sheets
-client_id = "CLIENT_ID_OAUTH"
-client_secret = "CLIENT_SECRET_OAUTH"
-refresh_token = "REFRESH_TOKEN"
-```
-
-1. **Token de GitHub**: fine-grained, limitado **solo** al repo privado de datos, `Contents: Read and write` y `Metadata: Read-only`. Nunca en el código, logs, errores, issues ni el repo público. La app rechaza cualquier otro repositorio, exige que el repo sea privado y que la rama exista.
-2. **Rama protegida**: `main`/`master` se rechazan salvo `allow_default_branch = true`, que solo debe activarse tras aprobar el merge de datos.
-3. **OIDC**: la URI de retorno de Streamlit es `/oauth2callback`. El proveedor debe devolver `email` y `email_verified`. El primer acceso del correo `app.admin_email` solicita confirmación y se registra como `Lider`; el resto de personas las agrega un líder (sin contraseñas).
-4. **Local**: `.streamlit/secrets.toml` (ignorado por Git). No subas secretos al repositorio.
-
-## Google Docs y Sheets
-
-Funciona **solo** con OAuth (APIs de Docs y Sheets activadas, scopes `documents` y `spreadsheets`, refresh token válido y permiso de la cuenta autorizada sobre cada archivo). Es **una identidad compartida** configurada por el administrador: no es coedición por empleado ni sincronización en tiempo real; la app lee y reemplaza de forma explícita. En Sheets se escribe como **valores** (`RAW`, no fórmulas) en `A1:Z50` y reemplaza fórmulas existentes por su valor; en Docs reemplaza el texto del documento. Timeout de 20 s, reintentos acotados ante 429/5xx y errores visibles (API desactivada, permisos, cuota). Sin credenciales válidas queda desactivado con un mensaje claro; no se simula éxito. Los archivos editables son solo los vinculados en `5_Workspace_Google` y visibles para la persona.
-
-## Word
-
-Soporte básico de **párrafos**: vista previa de texto de un `.docx` y exportación de texto a `.docx`. No garantiza tablas, imágenes, estilos ni fidelidad de Microsoft Word. El `.docx` original se guarda y se descarga intacto; para editarlo usa Word o Google Docs.
-
-## Calendario
-
-Es un calendario **local** del workbook. **No** se sincroniza con Google Calendar, **no** envía invitaciones ni recordatorios y no hay flujo de correo (`correo_enviado` siempre es `False`; `google_event_id` queda vacío). Las horas son de Colombia (COT). Implementar la sincronización exigiría scopes de Calendar, aprobación y pruebas en un sandbox privado.
-
-## Finanzas
-
-Solo para líderes. Los valores comerciales se leen de `0_Parametros` (clave/valor versionados); si faltan, la app lo indica y un líder puede cargar los valores base documentados (v2026.1), de forma auditada:
-Stock licencia COP 4.000.000; Stock suscripción COP 950.000 + Care COP 85.000/mes; Flow desde COP 800.000 + Care COP 85.000/mes; Setup COP 400.000; reparto 60 % CEO / 40 % bolsa de equipo; comisiones (ventas 1 y 2: 10 % + 5 % bono grupal; desde la 3.ª: 13 % + 7 %; cierre del CEO solo genera bono grupal; Care no comisiona); contratistas 10 h/mes y hora extra autorizada COP 13.000; alerta preventiva al 80 % del tope de 3.500 UVT (COP 183.309.000 con UVT 2026 = 52.374). La alerta suma `monto_recaudado_cop` del año y es informativa, no asesoría tributaria. **No se calculan comisiones ni pagos** (faltan `vendedor_id` y ledger). SAVA no factura ante la DIAN: complementa el facturador del cliente.
-
-## Respaldo, retención y recuperación
-
-El historial de Git **no basta** como respaldo. Programa copias periódicas del workbook y de `documentos/` en almacenamiento privado y cifrado, y prueba la restauración. *Administración → Respaldo* permite a un líder descargar una copia (queda registrada en la bitácora; `password_hash` se exporta en blanco). Restaurar = commit normal del archivo en la rama de datos (nunca force-push). Define por escrito la retención conforme a la Ley 1581 de 2012; el historial Git conserva versiones anteriores, así que borrar datos personales requiere un procedimiento propio.
-
-## Despliegue (Streamlit Community Cloud u otro)
-
-1. Conecta el repo público y la rama aprobada; archivo principal `app.py`; Python 3.11+ con `requirements.txt`.
-2. Carga los Secrets de arriba en el panel del servicio (no en el repo).
-3. Configura el cliente OIDC con la URI `https://TU_APP/oauth2callback`.
-4. Abre la app con la cuenta `admin_email`, registra el primer Líder y agrega al equipo.
-
-Las cuotas, planes y disponibilidad gratuitos de GitHub, Google y Streamlit pueden cambiar: no se promete gratuidad permanente.
+Solo con OAuth real (APIs de Docs, Sheets y Calendar activadas; `scripts/google_oauth_token.py` genera el refresh token con los scopes `documents`, `spreadsheets` y `calendar.events`). Es **una identidad compartida**, no coedición por empleado.
+- **Calendar:** crea el evento con invitados, recordatorios y enlace de Meet; **Google envía las invitaciones** (la app no envía correos; no hay Gmail). Si Google falla, la reunión local ya está guardada y se avisa.
+- **Docs/Sheets:** lee y reemplaza de forma explícita (Sheets como valores `RAW`, sin fórmulas, en `A1:Z50`); también puede crear Docs.
+- Timeout 20 s, reintentos acotados ante 429/5xx y errores visibles. Probado con servicios simulados; **contra Google real depende de tus credenciales** (no probado).
 
 ## Pruebas
 
@@ -137,9 +84,11 @@ Las cuotas, planes y disponibilidad gratuitos de GitHub, Google y Streamlit pued
 python -m pip install -r requirements.txt
 python -m unittest discover -s tests -v
 ```
+166 pruebas offline (GitHub falso con ramas/`sha`/409/422/429/timeouts/blobs, Google simulado, `AppTest` pulsando formularios) que pasan con **pandas 2.3 + Streamlit 1.67** (requisitos fijados) y con **pandas 3.1 + Streamlit 1.66**. Prueba opcional con copia local del workbook real: `SAVA_REAL_WORKBOOK_COPY=ruta\al\sava_company.xlsx`. Además se ejecutó una batería de integración **real** en el repo sandbox (migración v1→v2, concurrencia, archivos de 1,5 MB, cierre mensual y la Action en los servidores de GitHub).
 
-Las pruebas son offline: usan un GitHub falso (ramas, `sha`, 409, 422, 429, timeouts, blobs) y servicios de Google simulados; no llaman a ninguna API ni usan credenciales. Cubren el esquema exacto (incluida una huella de cabeceras del workbook real), permisos, Kanban, reuniones privadas, errores de secrets (ausentes, parciales y mal formados), `BytesIO`, SHA/409/idempotencia y límites de Word/Google/calendario. Prueba opcional con una copia local del workbook real: `SAVA_REAL_WORKBOOK_COPY=ruta\al\sava_company.xlsx`. Las pruebas de integración con APIs reales solo deben hacerse en un repositorio privado de **sandbox** con credenciales de prueba.
+## Qué falta / límites
 
-## Qué falta antes de producción
-
-Verificar con configuración real: token fine-grained de permisos mínimos, OIDC (`email_verified`), escrituras de varios usuarios simultáneos, restauración desde respaldo y, si se desea, Google OAuth. Fuera de alcance hoy: sincronización con Google Calendar/invitaciones/recordatorios/correo, comisiones y pagos, coedición en tiempo real, fidelidad Word y migraciones de esquema.
+- Verificar con tu configuración real: token de permisos mínimos, OIDC, Google OAuth y una restauración desde respaldo.
+- Word: solo texto de párrafos (el `.docx` original se conserva intacto). Sin Gmail ni envío de correos. Sin integración con facturadores (Alegra/Siigo).
+- El slug `SAVA_SOFTWRE_COMPANY` conserva su typo (renombrarlo es una decisión aparte).
+- Cuotas y planes gratuitos de GitHub, Google y Streamlit pueden cambiar: no se promete gratuidad permanente.

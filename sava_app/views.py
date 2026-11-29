@@ -46,6 +46,9 @@ STYLE = """
 [data-testid="stMetric"] { border: 1px solid #E2E8F0; background: #FFFFFF; padding: .9rem 1rem; border-radius: 14px; }
 [data-testid="stSidebar"] { border-right: 1px solid #E2E8F0; }
 [data-testid="stImage"] { display: inline-block; padding: .5rem; background: #fff; border-radius: 12px; }
+[data-testid="stMetricValue"] { font-size: 1.5rem; }
+[data-testid="stMetricValue"] > div { white-space: normal; overflow: visible; text-overflow: clip; }
+[data-testid="stMetricLabel"] { color: #475569; }
 h1, h2, h3 { letter-spacing: -.01em; }
 div[data-testid="stExpander"] { border-radius: 12px; }
 @media (max-width: 700px) { .block-container { padding: 1rem .7rem; } }
@@ -584,7 +587,7 @@ def _google_editor(ctx, link):
 
 def my_payroll_view(ctx):
     rows = (ctx.live.get("liquidacion") or {}).get("filas", [])
-    st.subheader(f"Mi liquidación · {ctx.live.get('periodo', '')}")
+    st.subheader(f"Periodo {ctx.live.get('periodo', '')}")
     if ctx.live.get("error"):
         st.info("La liquidación del mes aún no está disponible.")
     elif rows:

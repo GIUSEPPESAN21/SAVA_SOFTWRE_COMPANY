@@ -62,9 +62,13 @@ def audit_view(ctx):
 def team_view(ctx):
     data, user = ctx.data, ctx.user
     users = data["1_Usuarios"]
-    st.subheader("Equipo")
-    team = users.drop(columns=["password_hash"])
-    show_table(team, ["user_id", "nombre_completo", "rol", "area", "contrato_cps", "honorarios_mes_cop", "fecha_inicio", "fecha_baja", "activo"])
+    st.subheader("Personas")
+    team = users.drop(columns=["password_hash"]).copy()
+    team["honorarios_mes_cop"] = team["honorarios_mes_cop"].map(lambda v: cop(to_number(v)) if to_number(v) else "")
+    team["activo"] = team["activo"].map(lambda v: "Sí" if truthy(v) else "No")
+    show_table(team, ["user_id", "nombre_completo", "rol", "area", "contrato_cps", "honorarios_mes_cop", "fecha_inicio", "fecha_baja", "activo"],
+               {"user_id": "ID", "nombre_completo": "Nombre", "rol": "Rol", "area": "Área", "contrato_cps": "Contrato",
+                "honorarios_mes_cop": "Honorarios/mes", "fecha_inicio": "Inicio", "fecha_baja": "Baja", "activo": "Activo"})
     parameters = rules.read_parameters(data["0_Parametros"])
     with st.expander("Agregar persona"):
         with st.form(form_key("user")):
@@ -209,7 +213,10 @@ def _open_period(ctx, period):
         "nombre": "Persona", "honorarios_cop": "Honorarios", "comision_cop": "Comisión", "bono_equipo_cop": "Bono equipo",
         "horas_extra_cop": "Horas extra", "total_cop": "Total"})
     if not rows.empty:
-        st.dataframe(rows.drop(columns="user_id"), hide_index=True)
+        shown = rows.drop(columns="user_id").copy()
+        for column in ("Honorarios", "Comisión", "Bono equipo", "Horas extra", "Total"):
+            shown[column] = shown[column].map(cop)
+        st.dataframe(shown, hide_index=True)
         st.download_button("Descargar liquidación (CSV)", rows.drop(columns="user_id").to_csv(index=False).encode("utf-8"),
                            file_name=f"liquidacion-{period}.csv", mime="text/csv")
     _close_month_box(ctx, period)
