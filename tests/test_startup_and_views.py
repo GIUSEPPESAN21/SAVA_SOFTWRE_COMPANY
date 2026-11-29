@@ -106,6 +106,18 @@ class ConfigTests(unittest.TestCase):
 
 
 class StartupScreenTests(unittest.TestCase):
+    def setUp(self):
+        # Aislamiento: que un .streamlit/secrets.toml REAL (de desarrollo) no contamine las pruebas de «sin secrets».
+        import os, tempfile  # noqa: E401
+        self._cwd = os.getcwd()
+        self._tmp = tempfile.TemporaryDirectory()
+        os.chdir(self._tmp.name)
+
+    def tearDown(self):
+        import os
+        os.chdir(self._cwd)
+        self._tmp.cleanup()
+
     def run_app(self, secrets=None):
         app = AppTest.from_file(APP_PATH, default_timeout=30)
         for key, value in (secrets or {}).items():
