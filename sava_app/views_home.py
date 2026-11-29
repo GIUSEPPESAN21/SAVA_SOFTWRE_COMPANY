@@ -1,10 +1,10 @@
 """Inicio: Centro de mando (perfil maestro) y Mi día (equipo), más el buscador global."""
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import pandas as pd
 import streamlit as st
 
-from sava_app import auth, dialogs, insights, rules, tables, theme
+from sava_app import agenda, auth, dialogs, insights, rules, tables, theme
 from sava_app.schema import COT, text, to_number
 from sava_app.ui import cop, kpi_row, person_name, today
 
@@ -17,7 +17,7 @@ def greeting(user):
 
 def quick_actions(ctx):
     """Atajos de un clic: abren el diálogo correspondiente con valores inteligentes ya puestos."""
-    columns = st.columns([1.3, 1.2, 1.3, 3])
+    columns = st.columns([1.6, 1.3, 1.6, 2.5])
     if columns[0].button("➕ Nuevo prospecto", type="primary", key="qa_prospect"):
         dialogs.prospect_wizard(ctx)
     if columns[1].button("✅ Nueva tarea", key="qa_task"):
@@ -26,36 +26,47 @@ def quick_actions(ctx):
         dialogs.event_dialog(ctx)
 
 
+def _funnel(ctx):
+    counts = insights.funnel(ctx.data["2_Clientes_Ventas"])
+    rows = [(stage, reached, pct, theme.TONES[tables.STAGE_TONES.get(stage, "info")][3]) for stage, reached, pct in insights.conversion(counts)]
+    st.markdown(theme.funnel_html(rows), unsafe_allow_html=True)
+    st.caption("Cuántas ventas llegaron a cada etapa (o más lejos) y qué porcentaje pasó desde la etapa anterior.")
+
+
+def _team_tabs(ctx, parameters):
+    data = ctx.data
+    tab_progress, tab_hours = st.tabs(["Avance del equipo", "Horas del mes"])
+    with tab_progress:
+        progress = rules.personal_progress(data["3_Tareas"], data["1_Usuarios"])
+        tables.rich_table([{"key": "Persona", "label": "Persona", "kind": "person"}, {"key": "Tareas", "label": "Tareas", "kind": "number"},
+                           {"key": "Abiertas", "label": "Abiertas", "kind": "number"}, {"key": "Avance promedio", "label": "Avance promedio", "kind": "progress"}],
+                          progress, empty=("Aún no hay tareas asignadas", ""), icon="✅")
+    with tab_hours:
+        usage = rules.hours_usage(data["3_Tareas"], data["1_Usuarios"], parameters, today().strftime("%Y-%m"))
+        rows = [dict(r, uso=round(100 * r["Horas del mes"] / r["Horas base"]) if r["Horas base"] else 0) for r in usage]
+        tables.rich_table([{"key": "Persona", "label": "Persona", "kind": "person"}, {"key": "Horas del mes", "label": "Horas del mes", "kind": "number"},
+                           {"key": "Horas base", "label": "Horas base", "kind": "number"},
+                           {"key": "uso", "label": "Uso del cupo", "kind": "progress", "tone": "warning"}],
+                          rows, empty=("Aún no hay horas registradas este mes", ""), icon="⏱️")
+
+
 def command_center(ctx):
     data, user, live = ctx.data, ctx.user, ctx.live
     parameters = rules.read_parameters(data["0_Parametros"])
     period = live.get("periodo", insights.current_period(today()))
     theme.hero("Centro de mando · perfil maestro", greeting(user),
-               "Así va SAVA hoy: ventas frente a la meta, escalón de comisión, embudo y equipo.",
+               "Así va SAVA hoy: ventas frente a la meta, escalón de comisión, embudo, agenda y equipo.",
                (today().strftime("%d/%m/%Y"), f"Periodo {period}", "Controla tu inventario. Vende más."))
     quick_actions(ctx)
-
-    alerts = insights.smart_alerts(data, parameters, today())
-    if live.get("error"):
-        alerts.insert(0, ("info", "Para ver comisiones, bono y reserva del mes: Administración → Parámetros → cargar parámetros base.", ""))
-    if alerts:
-        theme.section("Requiere tu atención", f"{len(alerts)} alerta(s), de mayor a menor gravedad")
-        for level, message, sub in alerts[:4]:
-            theme.alert_card(level, message, sub)
-        if len(alerts) > 4:
-            with st.expander(f"Ver {len(alerts) - 4} alerta(s) más"):
-                for level, message, sub in alerts[4:]:
-                    theme.alert_card(level, message, sub)
 
     summary = (live.get("liquidacion") or {}).get("resumen", {})
     goal = to_number(parameters.get("meta.ventas_mes_cop")) or 0
     sales_now = summary.get("ventas_pago_unico_cop", 0)
     deltas = insights.kpi_deltas(data, period)
-    mrr = insights.care_mrr(data["2_Clientes_Ventas"])
     kpi_row([
         ("Ventas del mes (pago único)", cop(sales_now), deltas.get("ventas", (0, None))[1] or (f"{round(100 * sales_now / goal)} % de la meta" if goal else None)),
         ("Cierres del mes", live["escalon"]["cierres"], deltas.get("cierres", (0, None))[1] or f"meta {parameters.get('meta.cierres_mes', '—')}"),
-        ("SAVA Care (MRR)", cop(mrr), None),
+        ("SAVA Care (MRR)", cop(insights.care_mrr(data["2_Clientes_Ventas"])), None),
         ("Queda al CEO (60 % + reserva)", cop(summary.get("queda_ceo_cop", 0)), None),
     ])
     if goal:
@@ -66,37 +77,48 @@ def command_center(ctx):
     else:
         theme.alert_card("success", "🚀 Escalón superior activo: 13 % de comisión y 7 % de bono de equipo.")
 
+    alerts = insights.smart_alerts(data, parameters, today())
+    if live.get("error"):
+        alerts.insert(0, ("info", "Para ver comisiones, bono y reserva del mes: Administración → Parámetros → cargar parámetros base.", ""))
     left, right = st.columns([3, 2])
     with left:
-        theme.section("Embudo de ventas", "cantidad y conversión por etapa")
-        funnel = insights.funnel(data["2_Clientes_Ventas"])
-        st.bar_chart(pd.DataFrame({"Ventas": list(funnel.values())}, index=list(funnel)), horizontal=True, color="#2F6BFF")
-        conv = pd.DataFrame([{"Etapa": stage, "Llegaron": count, "Conversión": pct} for stage, count, pct in insights.conversion(funnel)])
-        st.dataframe(conv, hide_index=True, column_config={"Conversión": tables.progress_column("Conversión vs etapa anterior")})
+        theme.section("Requiere tu atención", f"{len(alerts)} alerta(s), de mayor a menor gravedad" if alerts else "")
+        if not alerts:
+            theme.alert_card("success", "Todo en orden: no hay cuellos de botella ni pendientes urgentes.")
+        for level, message, sub in alerts[:5]:
+            theme.alert_card(level, message, sub)
+        if len(alerts) > 5:
+            with st.expander(f"Ver {len(alerts) - 5} alerta(s) más"):
+                for level, message, sub in alerts[5:]:
+                    theme.alert_card(level, message, sub)
     with right:
-        theme.section("Metas del equipo", "avance del mes")
-        goals = live.get("metas", [])
-        if goals:
-            frame = pd.DataFrame([{"Persona": g["Persona"], "Indicador": g["Indicador"], "Logro": f"{g['Logrado']:,.0f} / {g['Objetivo']:,.0f}".replace(",", "."),
-                                   "Avance %": g["Avance %"]} for g in goals])
-            st.dataframe(frame, hide_index=True, column_config={"Avance %": tables.progress_column("Avance")})
-        else:
-            st.caption("Aún no hay metas del mes (Administración → Metas del equipo).")
+        _upcoming(ctx, days=7, title="Agenda de la semana")
 
-    theme.section("Equipo", "tareas y horas")
-    tab_progress, tab_hours = st.tabs(["Avance del equipo", "Horas del mes"])
-    with tab_progress:
-        progress = pd.DataFrame(rules.personal_progress(data["3_Tareas"], data["1_Usuarios"]))
-        st.dataframe(progress, hide_index=True, column_config={"Avance promedio": tables.progress_column("Avance promedio")})
-    with tab_hours:
-        usage = rules.hours_usage(data["3_Tareas"], data["1_Usuarios"], parameters, today().strftime("%Y-%m"))
-        if usage:
-            frame = pd.DataFrame(usage).drop(columns="id")
-            frame["Uso del cupo"] = [round(100 * r["Horas del mes"] / r["Horas base"]) if r["Horas base"] else 0 for r in usage]
-            st.dataframe(frame, hide_index=True, column_config={"Uso del cupo": tables.progress_column("Uso del cupo")})
-        else:
-            st.caption("Aún no hay horas registradas este mes.")
-    _upcoming(ctx)
+    theme.section("Embudo de ventas", "ventas que llegaron a cada etapa")
+    _funnel(ctx)
+
+    theme.section("Metas del equipo", "avance del mes")
+    tables.goal_table(live.get("metas", []))
+
+    history = insights.revenue_history(data, period, 6)
+    left, right = st.columns([5, 3])
+    with left:
+        theme.section("Equipo", "tareas y horas")
+        _team_tabs(ctx, parameters)
+    with right:
+        if sum(1 for _, value in history if value) >= 2:
+            theme.section("Evolución de ventas", "pago único por mes")
+            st.bar_chart(pd.DataFrame({"Ventas (COP)": [v for _, v in history]}, index=[p for p, _ in history]), color="#1D4ED8")
+        theme.section("Actividad reciente", "lo último que pasó")
+        _activity(ctx)
+
+
+def _activity(ctx):
+    items = insights.recent_activity(ctx.data, 8)
+    if items:
+        st.markdown(theme.timeline_html(items), unsafe_allow_html=True)
+    else:
+        theme.empty_state("Todavía no hay actividad", "", "🕘")
 
 
 def my_day(ctx):
@@ -106,46 +128,51 @@ def my_day(ctx):
     quick_actions(ctx)
     overdue, due_today, upcoming = insights.tasks_due(data["3_Tareas"], user["id"], today())
     own_row = (live.get("liquidacion") or {}).get("filas", [])
-    if overdue:
-        theme.alert_card("error" if len(overdue) >= 3 else "warning", f"Tienes {len(overdue)} tarea(s) vencida(s)", "Ábrelas en Tareas y metas y actualiza su etapa.")
     kpi_row([
         ("Vencidas", len(overdue), None), ("Para hoy", len(due_today), None), ("Próximos 7 días", len(upcoming), None),
         ("Mi pago estimado del mes", cop(own_row[0]["total_cop"]) if own_row else "—", None),
     ])
+    if overdue:
+        theme.alert_card("error" if len(overdue) >= 3 else "warning", f"Tienes {len(overdue)} tarea(s) vencida(s)", "Ábrelas en Tareas y metas y actualiza su etapa.")
     tier = live["escalon"]
     theme.alert_card("info", f"Equipo: {tier['cierres']} cierre(s) este mes." + (
         f" Con {tier['faltan_para_escalon_2']} más, todos suben a 13 % / 7 %." if tier["escalon"] == 1 else " 🚀 Escalón 13 % / 7 % activo."))
     badges = insights.achievements(data, user["id"], live["periodo"], today())
     if badges:
         st.markdown("  ".join(f"**{insights.BADGES[k][0]}** ({v})" for k, v in badges.items()))
-    for label, rows in (("Vencidas", overdue), ("Para hoy", due_today), ("Próximos 7 días", upcoming)):
-        if rows:
-            theme.section(label)
-            st.dataframe(pd.DataFrame([{"Tarea": text(t["titulo"]), "Vence": tables.to_date(t["fecha_limite"]), "Prioridad": tables.with_emoji(t["prioridad"], tables.PRIORITY_EMOJI),
-                                        "Etapa": tables.with_emoji(t["estado"], tables.TASK_EMOJI)} for t in rows]),
-                         hide_index=True, column_config={"Vence": tables.date_column("Vence")})
-    goals = live.get("metas", [])
-    if goals:
-        theme.section("Mis metas del mes")
-        for goal in goals:
-            st.progress(min(goal["Avance %"] / 100, 1.0), text=f"{goal['Indicador']}: {goal['Logrado']:.0f} / {goal['Objetivo']:.0f}")
+    left, right = st.columns([3, 2])
+    with left:
+        for label, rows in (("Vencidas", overdue), ("Para hoy", due_today), ("Próximos 7 días", upcoming)):
+            if rows:
+                theme.section(label, f"{len(rows)} tarea(s)")
+                tables.rich_table([{"key": "t", "label": "Tarea", "kind": "strong"}, {"key": "v", "label": "Vence", "kind": "date"},
+                                   {"key": "p", "label": "Prioridad", "kind": "pill", "tones": theme.PRIORITY_TONES},
+                                   {"key": "e", "label": "Etapa", "kind": "pill", "tones": theme.STATE_TONES}],
+                                  [{"t": text(t["titulo"]), "v": text(t["fecha_limite"])[:10], "p": text(t["prioridad"]), "e": text(t["estado"])} for t in rows])
+        if not (overdue or due_today or upcoming):
+            theme.empty_state("Sin tareas pendientes", "Disfruta el día o crea una tarea con «✅ Nueva tarea».", "🎉")
+        goals = live.get("metas", [])
+        if goals:
+            theme.section("Mis metas del mes")
+            tables.goal_table(goals, with_person=False)
+    with right:
+        _upcoming(ctx, days=7, title="Mi agenda")
     if own_row:
         row = own_row[0]
         with st.expander("Detalle de mi liquidación del mes"):
             st.write(f"Honorarios {cop(row['honorarios_cop'])} · Comisión {cop(row['comision_cop'])} · "
                      f"Bono de equipo {cop(row['bono_equipo_cop'])} · Horas extra {cop(row['horas_extra_cop'])}")
             st.caption("Estimado con los pagos recibidos hasta hoy; se paga con los honorarios del último día hábil del mes.")
-    _upcoming(ctx)
 
 
-def _upcoming(ctx):
-    from sava_app.views import events_frame
-    theme.section("Próximos eventos", "siguientes 14 días")
-    upcoming = events_frame(ctx, days=14)
-    if upcoming.empty:
-        st.caption("No hay reuniones próximas visibles para ti.")
-    else:
-        st.dataframe(upcoming, hide_index=True)
+def _upcoming(ctx, days=7, title="Próximos eventos"):
+    """Agenda compacta de los próximos días: reuniones, vencimientos de tareas y cierres que la persona puede ver."""
+    theme.section(title, f"próximos {days} días")
+    start = today()
+    items = agenda.collect_items(ctx.data, start, start + timedelta(days=days), today=start)
+    st.markdown(agenda.agenda_html(items[:8], start, "No hay reuniones ni vencimientos próximos."), unsafe_allow_html=True)
+    if len(items) > 8:
+        st.caption(f"+{len(items) - 8} más en Calendario.")
 
 
 def search_results(ctx, query):

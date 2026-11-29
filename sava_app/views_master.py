@@ -10,7 +10,7 @@ from sava_app.data import DataError, append_unique, replace_values, verify_log_c
 from sava_app.schema import (
     SCHEMA_VERSION, META_INDICATORS, serialize_workbook, text, to_number, truthy,
 )
-from sava_app.ui import active_users, attempt, cop, form_key, kpi_row, pending_id, person_name, show_table, today
+from sava_app.ui import active_users, attempt, cop, form_key, kpi_row, pending_id, person_name, today
 
 
 # --- Auditoría ----------------------------------------------------------------------------
@@ -39,8 +39,13 @@ def audit_view(ctx):
     view = log.head(500).copy()
     view["Persona"] = view["usuario_id"].map(lambda v: names.get(text(v), text(v)))
     st.write(f"{len(log)} registros (se muestran los 500 más recientes).")
-    show_table(view, ["timestamp_cot", "Persona", "modulo", "accion", "entidad_id", "detalle_cambio"],
-               {"timestamp_cot": "Fecha (COT)", "modulo": "Módulo", "accion": "Acción", "entidad_id": "Entidad", "detalle_cambio": "Detalle"})
+    tables.rich_table([
+        {"key": "t", "label": "Fecha (COT)", "kind": "muted"}, {"key": "persona", "label": "Persona", "kind": "person"},
+        {"key": "modulo", "label": "Módulo", "kind": "pill", "tone": "info"}, {"key": "accion", "label": "Acción", "kind": "strong"},
+        {"key": "entidad", "label": "Entidad", "kind": "muted"}, {"key": "detalle", "label": "Detalle", "kind": "text"}],
+        [{"t": text(r["timestamp_cot"]).replace("T", " ")[:19], "persona": r["Persona"], "modulo": text(r["modulo"]), "accion": text(r["accion"]),
+          "entidad": text(r["entidad_id"]), "detalle": text(r["detalle_cambio"])} for _, r in view.iterrows()], limit=200,
+        empty=("No hay registros con esos filtros", ""), icon="🛡️")
     st.download_button("Descargar bitácora filtrada (CSV)", log.drop(columns="_t").to_csv(index=False).encode("utf-8"),
                        file_name=f"bitacora-sava-{today().isoformat()}.csv", mime="text/csv")
     tab_log.__exit__(None, None, None)
@@ -54,7 +59,11 @@ def audit_view(ctx):
     else:
         activity = recent.groupby("usuario_id").size().rename("Acciones").reset_index()
         activity["Persona"] = activity["usuario_id"].map(lambda v: names.get(text(v), text(v)))
-        st.dataframe(activity[["Persona", "Acciones"]].sort_values("Acciones", ascending=False), hide_index=True)
+        top = int(activity["Acciones"].max()) or 1
+        tables.rich_table([{"key": "p", "label": "Persona", "kind": "person"}, {"key": "n", "label": "Acciones", "kind": "number"},
+                           {"key": "w", "label": "Actividad", "kind": "progress"}],
+                          [{"p": r["Persona"], "n": int(r["Acciones"]), "w": round(100 * r["Acciones"] / top)}
+                           for _, r in activity.sort_values("Acciones", ascending=False).iterrows()])
     tab_activity.__exit__(None, None, None)
     tab_integrity.__enter__()
     st.markdown("Cada fila de la bitácora guarda el hash de la anterior: si alguien edita o borra filas, la cadena deja de coincidir.")
@@ -95,6 +104,19 @@ def _people_table(ctx, users):
     if pending:
         theme.alert_card("warning", f"{pending} persona(s) sin correo de Google: no pueden iniciar sesión",
                          "Escríbelo en «Gestionar una persona → Editar datos laborales».")
+    if not tables.edit_toggle("tm_edit"):
+        def access(r):
+            return "Sin acceso" if not truthy(r["activo"]) else ("Correo pendiente" if text(r["correo"]).endswith("@sava.invalid") else "Activo")
+        rows = [{"nombre": text(r["nombre_completo"]), "rol": text(r["rol"]), "area": text(r["area"]), "contrato": text(r["contrato_cps"]),
+                 "fee": to_number(r["honorarios_mes_cop"]), "horas": to_number(r["horas_mes_base"]), "inicio": text(r["fecha_inicio"]), "acceso": access(r)}
+                for _, r in users.iterrows()]
+        tables.rich_table([
+            {"key": "nombre", "label": "Persona", "kind": "person"}, {"key": "rol", "label": "Rol", "kind": "pill", "tones": {"Lider": "violet", "Empleado": "info"}},
+            {"key": "area", "label": "Área", "kind": "text"}, {"key": "contrato", "label": "Contrato CPS", "kind": "muted"},
+            {"key": "fee", "label": "Honorarios/mes", "kind": "money"}, {"key": "inicio", "label": "Inicio", "kind": "date"},
+            {"key": "acceso", "label": "Acceso", "kind": "pill", "tones": {"Activo": "success", "Correo pendiente": "warning", "Sin acceso": "neutral"}}], rows)
+        st.caption("Activa «Editar en tabla» para corregir área, contrato, honorarios u horas base (las horas base solo se ven en ese modo).")
+        return
     frame = pd.DataFrame({
         "user_id": users["user_id"].map(text), "Nombre": users["nombre_completo"].map(text), "Rol": users["rol"].map(text),
         "Área": users["area"].map(text), "Contrato": users["contrato_cps"].map(text),
@@ -232,8 +254,11 @@ def _open_period(ctx, period):
         shown = rows.drop(columns="user_id").copy()
         total = max(1, int(shown["Total"].max()))
         shown["Peso"] = (100 * shown["Total"] / total).round().astype(int)
-        money = {c: tables.money_column(f"{c} (COP)") for c in ("Honorarios", "Comisión", "Bono equipo", "Horas extra", "Total")}
-        st.dataframe(shown, hide_index=True, column_config=money | {"Peso": tables.progress_column("Frente al mayor pago")})
+        tables.rich_table([
+            {"key": "Persona", "label": "Persona", "kind": "person"}, {"key": "Honorarios", "label": "Honorarios", "kind": "money"},
+            {"key": "Comisión", "label": "Comisión", "kind": "money"}, {"key": "Bono equipo", "label": "Bono equipo", "kind": "money"},
+            {"key": "Horas extra", "label": "Horas extra", "kind": "money"}, {"key": "Total", "label": "Total", "kind": "money"},
+            {"key": "Peso", "label": "Frente al mayor pago", "kind": "progress"}], shown.to_dict("records"))
         st.download_button("Descargar liquidación (CSV)", rows.drop(columns="user_id").to_csv(index=False).encode("utf-8"),
                            file_name=f"liquidacion-{period}.csv", mime="text/csv")
     _close_month_box(ctx, period)
@@ -283,7 +308,7 @@ def _closed_period(ctx, period, close):
     liq = ctx.data["12_Liquidaciones"]
     liq = liq[liq["periodo"].map(text) == period].copy()
     liq["Persona"] = liq["user_id"].map(lambda v: person_name(ctx.data["1_Usuarios"], v))
-    show_table(liq, ["Persona", "honorarios_cop", "comision_cop", "bono_equipo_cop", "horas_extra_cop", "total_cop", "estado", "pagado_en"])
+    tables.liquidation_table(liq, ctx.data["1_Usuarios"])
     if (liq["estado"].map(text) == "Calculada").any() and st.button("Marcar todas como pagadas", key=f"paid-{period}"):
         if attempt(ctx, lambda: monthly.mark_paid(ctx.store, ctx.user, period), ok="Liquidaciones marcadas como pagadas"):
             st.rerun()
@@ -302,6 +327,21 @@ def _annual_cap(ctx):
 
 
 # --- Administración -----------------------------------------------------------------------
+
+
+def _parameter_editor(ctx, visible):
+    """Edición en línea de parámetros: valores guardados juntos, autorizados contra el libro fresco (solo dirección)."""
+    st.caption("Edita el valor directamente en la tabla (precios, porcentajes, metas) y guarda los cambios juntos.")
+    frame = pd.DataFrame({"clave": visible["clave"].map(text), "Valor": visible["valor"].map(text), "Descripción": visible["descripcion"].map(text)})
+    changes = tables.editable_table(frame, "clave", ["Valor"], {"clave": st.column_config.TextColumn("Parámetro")}, "pm_editor")
+    if tables.save_bar(changes):
+        mapped = {rid: {"valor": str(cols["Valor"]).strip()[:200]} for rid, cols in changes.items()}
+        if any(not v["valor"] for v in mapped.values()):
+            st.error("Un valor no puede quedar vacío.")
+        elif attempt(ctx, lambda: actions.apply_inline_changes(
+                ctx.store, ctx.user, "0_Parametros", "clave", mapped, lambda sheets, fresh, rid, cols: auth.check_leader(fresh),
+                "edición en línea de parámetros"), ok="Parámetros actualizados"):
+            st.rerun()
 
 def admin_view(ctx):
     data, user = ctx.data, ctx.user
@@ -323,17 +363,13 @@ def admin_view(ctx):
                 st.rerun()
     visible = params[~params["clave"].map(text).str.startswith(auth.GOAL_PREFIX)]
     if not visible.empty:
-        st.caption("Edita el valor directamente en la tabla (precios, porcentajes, metas) y guarda los cambios juntos.")
-        frame = pd.DataFrame({"clave": visible["clave"].map(text), "Valor": visible["valor"].map(text), "Descripción": visible["descripcion"].map(text)})
-        changes = tables.editable_table(frame, "clave", ["Valor"], {"clave": st.column_config.TextColumn("Parámetro")}, "pm_editor")
-        if tables.save_bar(changes):
-            mapped = {rid: {"valor": str(cols["Valor"]).strip()[:200]} for rid, cols in changes.items()}
-            if any(not v["valor"] for v in mapped.values()):
-                st.error("Un valor no puede quedar vacío.")
-            elif attempt(ctx, lambda: actions.apply_inline_changes(
-                    ctx.store, user, "0_Parametros", "clave", mapped, lambda sheets, fresh, rid, cols: auth.check_leader(fresh),
-                    "edición en línea de parámetros"), ok="Parámetros actualizados"):
-                st.rerun()
+        if not tables.edit_toggle("pm_edit"):
+            tables.rich_table([{"key": "k", "label": "Parámetro", "kind": "strong"}, {"key": "v", "label": "Valor", "kind": "pill", "tone": "info"},
+                               {"key": "d", "label": "Descripción", "kind": "muted"}],
+                              [{"k": text(r["clave"]), "v": text(r["valor"]), "d": text(r["descripcion"])} for _, r in visible.iterrows()])
+            st.caption("Activa «Editar en tabla» para cambiar precios, porcentajes o metas (se guardan juntos).")
+        else:
+            _parameter_editor(ctx, visible)
     tab_params.__exit__(None, None, None)
     with tab_goals:
         _goals_admin(ctx)
@@ -341,7 +377,8 @@ def admin_view(ctx):
     st.write(f"Contrato `{SCHEMA_VERSION}` · rama `{ctx.config.branch}` · archivo `{ctx.config.workbook_path}`")
     st.write("Cifrado de datos confidenciales: " + ("✅ activo" if ctx.config.data_key else "⚠️ desactivado (falta security.data_key)"))
     st.write("Google Workspace: " + ("✅ configurado" if ctx.config.google else "⚠️ desactivado"))
-    st.dataframe(pd.DataFrame([{"Hoja": n, "Filas": len(f)} for n, f in data.items()]), hide_index=True)
+    tables.rich_table([{"key": "h", "label": "Hoja", "kind": "strong"}, {"key": "n", "label": "Filas", "kind": "number"}],
+                      [{"h": n, "n": len(f)} for n, f in data.items()])
     for warning in ctx.warnings:
         st.warning(warning)
     theme.section("Respaldo")
@@ -380,4 +417,4 @@ def _goals_admin(ctx):
                     st.rerun()
     goals = payroll.goal_progress(data, today().strftime("%Y-%m"))
     if goals:
-        st.dataframe(pd.DataFrame(goals)[["Persona", "Indicador", "Objetivo", "Logrado", "Avance %"]], hide_index=True)
+        tables.goal_table(goals)

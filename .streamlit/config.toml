@@ -1,19 +1,21 @@
+# Tema claro de SAVA SOFTWARE (inspirado en el sistema de diseño del Laboratorio UNIMINUTO):
+# fondo claro, tarjetas blancas, azul rey de acción y barra lateral azul marino.
 [theme]
-# Tema ejecutivo azul marino de SAVA SOFTWARE (se adapta a los widgets nativos: campos, tablas, pestañas).
-base = "dark"
-primaryColor = "#2F6BFF"
-backgroundColor = "#0B1220"
-secondaryBackgroundColor = "#111B2E"
-textColor = "#E6EDF7"
-borderColor = "#223152"
+base = "light"
+primaryColor = "#1D4ED8"
+backgroundColor = "#F3F6FC"
+secondaryBackgroundColor = "#FFFFFF"
+textColor = "#0E1A33"
+borderColor = "#D5DDEC"
+font = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap"
 
 [theme.sidebar]
-backgroundColor = "#080E1A"
-secondaryBackgroundColor = "#101A2E"
-textColor = "#CBD5E1"
+backgroundColor = "#0A1B45"
+secondaryBackgroundColor = "#13296A"
+textColor = "#EAF0FC"
+borderColor = "#27408A"
 
 [client]
-# No mostrar trazas ni valores en la interfaz: pueden contener datos privados.
 showErrorDetails = "none"
 toolbarMode = "minimal"
 
