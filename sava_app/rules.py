@@ -1,56 +1,185 @@
-from datetime import date
+"""Reglas de negocio deterministas (sin IA ni servicios de pago).
+
+Los valores comerciales NO se codifican en la lógica: se leen de ``0_Parametros``. Este módulo
+define las claves esperadas y los valores base documentados (``PARAMETER_DEFAULTS``) solo para
+poder cargarlos una vez, de forma auditada y versionada, o para detectar los que faltan.
+No se calculan comisiones ni pagos: el contrato actual no tiene ``vendedor_id`` ni un registro
+de pagos/cuotas (ver ``docs/migracion_propuesta.md``).
+"""
+from sava_app.schema import CLOSED_STAGES, ROLE_EMPLOYEE, normalize_role, text, to_number, today_cot, truthy
+
+PARAMETERS_VERSION = "2026.2"
+
+# clave -> (valor, descripción)
+PARAMETER_DEFAULTS = {
+    "parametros.version": (PARAMETERS_VERSION, "Versión del conjunto de parámetros comerciales."),
+    "precio.stock_licencia_cop": ("4000000", "SAVA Stock licencia (pago único, COP)."),
+    "precio.stock_suscripcion_cop": ("950000", "SAVA Stock suscripción (pago único, COP) + Care mensual."),
+    "precio.flow_desde_cop": ("800000", "SAVA Flow desde (pago único, COP) + Care mensual."),
+    "precio.setup_cop": ("400000", "SAVA Setup (COP)."),
+    "precio.care_mensual_cop": ("85000", "SAVA Care mensual (COP). No comisiona."),
+    "reparto.ceo_pct": ("60", "Porcentaje del reparto documentado para CEO."),
+    "reparto.bolsa_equipo_pct": ("40", "Porcentaje del reparto documentado para la bolsa de equipo."),
+    "comision.cerrador_1_2_pct": ("10", "Comisión del cerrador en las ventas 1 y 2 del mes."),
+    "comision.bono_grupal_1_2_pct": ("5", "Bono grupal en las ventas 1 y 2 del mes."),
+    "comision.cerrador_3_mas_pct": ("13", "Comisión del cerrador desde la tercera venta del mes."),
+    "comision.bono_grupal_3_mas_pct": ("7", "Bono grupal desde la tercera venta del mes."),
+    "contratista.horas_mes_base": ("10", "Horas mensuales base por contratista."),
+    "contratista.hora_extra_cop": ("13000", "Valor de la hora extra autorizada (COP)."),
+    "tope.uvt_cantidad": ("3500", "Tope en UVT."),
+    "tope.uvt_valor_cop": ("52374", "Valor de la UVT 2026 (COP)."),
+    "tope.alerta_pct": ("80", "Porcentaje del tope en el que se emite la alerta preventiva."),
+    "contratista.honorarios_mes_cop": ("130000", "Honorarios mensuales por contratista (cláusula sexta, COP)."),
+    "meta.ventas_mes_cop": ("6850000", "Meta de ventas de pago único del mes (diciembre 2026: 4 clientes, COP)."),
+    "meta.cierres_mes": ("4", "Meta de cierres del mes (diciembre 2026)."),
+    "cierre.automatico": ("false", "true = GitHub Actions cierra el mes anterior solo; false = lo cierra un líder."),
+}
+REQUIRED_PARAMETERS = tuple(PARAMETER_DEFAULTS)
+
+# Avance por etapa del Kanban: cálculo determinista y documentado (no hay % manual en el contrato).
+STAGE_PROGRESS = {"Pendiente": 0, "En progreso": 50, "En revisión": 80, "Completada": 100}
+CLOSING_STAGE_PREFIX = "5"  # compatibilidad; ver CLOSED_STAGES
 
 
-TASK_STATES = ("Pendiente", "En progreso", "En revisión", "Completada")
-PRIORITIES = ("Baja", "Media", "Alta", "Urgente")
+def read_parameters(frame):
+    """Diccionario clave -> valor (texto) de las filas de parámetros de negocio."""
+    return {text(row["clave"]): text(row["valor"]) for _, row in frame.iterrows() if text(row["clave"])}
 
 
-def summarize(tasks, users, clients, today=None):
-    today = today or date.today()
-    open_tasks = tasks[~tasks["estado"].fillna("").astype(str).str.lower().eq("completada")]
-    due = open_tasks["fecha_limite"].fillna("").astype(str).str[:10]
-    overdue = sum(bool(value) and value < today.isoformat() for value in due)
-    progress = (
-        sum(_number(value) for value in tasks["progreso"]) / len(tasks)
-        if len(tasks) else 0
+def missing_parameters(frame):
+    present = read_parameters(frame)
+    return [key for key in REQUIRED_PARAMETERS if key not in present]
+
+
+def parameter_number(parameters, key):
+    return to_number(parameters.get(key))
+
+
+def tope_cop(parameters):
+    uvt, value = parameter_number(parameters, "tope.uvt_cantidad"), parameter_number(parameters, "tope.uvt_valor_cop")
+    return None if uvt is None or value is None else uvt * value
+
+
+def collected_in_year(workbook, year):
+    """Recaudo del año = pagos activos del año + recaudo de los meses ya cerrados (archivados).
+
+    Los pagos se archivan al cerrar el mes y su total pasa a ``11_Cierres_Mensuales``, por lo que
+    no hay doble conteo.
+    """
+    total = 0.0
+    for _, payment in workbook["8_Pagos"].iterrows():
+        if text(payment["fecha_pago"])[:4] == str(year):
+            total += to_number(payment["monto_cop"]) or 0.0
+    for _, close in workbook["11_Cierres_Mensuales"].iterrows():
+        if text(close["periodo"])[:4] == str(year):
+            total += to_number(close["recaudo_total_cop"]) or 0.0
+    return total
+
+
+def threshold_alert(workbook, parameters, today=None):
+    """Alerta preventiva del tope. Devuelve None si faltan parámetros (no inventa valores)."""
+    today = today or today_cot()
+    limit, alert_pct = tope_cop(parameters), parameter_number(parameters, "tope.alerta_pct")
+    if not limit or alert_pct is None:
+        return None
+    collected = collected_in_year(workbook, today.year)
+    ratio = collected / limit
+    if ratio >= 1:
+        level = "excedido"
+    elif ratio >= alert_pct / 100:
+        level = "preventiva"
+    else:
+        level = "normal"
+    return {"recaudado_cop": collected, "tope_cop": limit, "porcentaje": round(ratio * 100, 1), "nivel": level}
+
+
+def sale_values(parameters, product, setup, care):
+    """(pago_unico, mensualidad, care_obligatorio) según la lista oficial de precios (0_Parametros).
+
+    SAVA Care es obligatorio con la suscripción y con SAVA Flow; con la licencia es opcional.
+    """
+    price = {
+        "SAVA Stock (Licencia)": parameter_number(parameters, "precio.stock_licencia_cop"),
+        "SAVA Stock (Suscripción)": parameter_number(parameters, "precio.stock_suscripcion_cop"),
+        "SAVA Flow": parameter_number(parameters, "precio.flow_desde_cop"),
+        "SAVA Setup": parameter_number(parameters, "precio.setup_cop"),
+    }.get(product) or 0.0
+    if setup and product != "SAVA Setup":
+        price += parameter_number(parameters, "precio.setup_cop") or 0.0
+    forced = product in ("SAVA Stock (Suscripción)", "SAVA Flow", "SAVA Care")
+    monthly = (parameter_number(parameters, "precio.care_mensual_cop") or 0.0) if (care or forced) else 0.0
+    return price, monthly, forced
+
+
+def task_progress(state):
+    return STAGE_PROGRESS.get(text(state), 0)
+
+
+def summarize(tasks, users, ventas, today=None):
+    today = today or today_cot()
+    states = tasks["estado"].map(text)
+    open_tasks = tasks[states != "Completada"]
+    overdue = sum(
+        bool(text(value)) and text(value)[:10] < today.isoformat() for value in open_tasks["fecha_limite"]
     )
+    progress = sum(task_progress(value) for value in states) / len(tasks) if len(tasks) else 0
     return {
         "total_tareas": len(tasks),
         "tareas_abiertas": len(open_tasks),
-        "tareas_vencidas": overdue,
-        "progreso_promedio": round(progress),
-        "empleados_activos": sum(_truthy(value) for value in users["activo"]),
-        "clientes_activos": sum(
-            str(value).strip().lower() not in ("cerrado", "perdido", "inactivo")
-            for value in clients["estado"]
-        ),
+        "tareas_vencidas": int(overdue),
+        "avance_promedio": round(progress),
+        "personas_activas": int(sum(truthy(value) for value in users["activo"])),
+        "ventas_en_embudo": int(sum(
+            text(stage) not in CLOSED_STAGES and text(stage) != "Perdido" for stage in ventas["etapa_embudo"]
+        )),
+        "ventas_cerradas": int(sum(text(stage) in CLOSED_STAGES for stage in ventas["etapa_embudo"])),
     }
 
 
 def personal_progress(tasks, users):
     result = []
-    active = users[users["activo"].map(_truthy)]
-    for _, user in active.iterrows():
-        assigned = tasks[tasks["asignado_a"].fillna("").astype(str) == str(user["usuario_id"])]
+    for _, person in users[users["activo"].map(truthy)].iterrows():
+        assigned = tasks[tasks["asignado_a_id"].map(text) == text(person["user_id"])]
+        states = assigned["estado"].map(text)
         result.append({
-            "Empleado": user["nombre"],
+            "Persona": text(person["nombre_completo"]),
             "Tareas": len(assigned),
-            "Abiertas": int(
-                (~assigned["estado"].fillna("").astype(str).str.lower().eq("completada")).sum()
-            ),
-            "Progreso promedio": round(
-                sum(_number(value) for value in assigned["progreso"]) / len(assigned)
+            "Abiertas": int((states != "Completada").sum()),
+            "Avance promedio": round(
+                sum(task_progress(value) for value in states) / len(assigned)
             ) if len(assigned) else 0,
         })
     return result
 
 
-def _number(value):
-    try:
-        return max(0, min(100, float(value)))
-    except (TypeError, ValueError):
-        return 0
+def hours_usage(tasks, users, parameters, month_prefix):
+    """Horas reales por persona en el mes (YYYY-MM) frente a su cupo; avisa al 80 %.
 
-
-def _truthy(value):
-    return str(value).strip().lower() in ("true", "1", "si", "sí", "yes")
+    El mes de una tarea es el de ``fecha_completada`` o, si no hay, el de ``fecha_asignacion``.
+    Las horas marcadas como extra (``es_hora_extra``) se reportan aparte: solo cuentan si un
+    líder las autorizó.
+    """
+    default_base = parameter_number(parameters, "contratista.horas_mes_base")
+    rows = []
+    for _, person in users[users["activo"].map(truthy)].iterrows():
+        if normalize_role(person["rol"]) != ROLE_EMPLOYEE:
+            continue  # el cupo de 10 h/mes es de contratistas, no de la dirección
+        base = to_number(person["horas_mes_base"])
+        base = default_base if base is None else base
+        regular = extra = 0.0
+        mine = tasks[tasks["asignado_a_id"].map(text) == text(person["user_id"])]
+        for _, task in mine.iterrows():
+            reference = text(task["fecha_completada"]) or text(task["fecha_asignacion"])
+            hours = to_number(task["horas_reales"]) or 0.0
+            if reference[:7] != month_prefix:
+                continue
+            if truthy(task["es_hora_extra"]):
+                extra += hours
+            else:
+                regular += hours
+        rows.append({
+            "id": text(person["user_id"]), "Persona": text(person["nombre_completo"]),
+            "Horas base": base, "Horas del mes": regular, "Horas extra autorizadas": extra,
+            "Alerta": bool(base) and regular >= 0.8 * base,
+        })
+    return rows
