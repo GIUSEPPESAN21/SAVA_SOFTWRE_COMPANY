@@ -129,15 +129,15 @@ def task_dialog(ctx, sale_id=""):
     people = _people(ctx, only_self=not auth.is_leader(ctx.user))
     sales = ctx.data["2_Clientes_Ventas"]
     sale_ids = [""] + [text(v) for v in sales["venta_id"]]
-    title = st.text_input("¿Qué hay que hacer?", placeholder="Ej. Visitar Ferretería Central para el diagnóstico", key="tk_title")
-    left, right = st.columns(2)
+    title = st.text_input("¿Qué hay que hacer?", placeholder="Ej. Lista de 15 pymes con inventario físico, cargadas en el CRM", key="tk_title")
+    left, right = st.columns(2, gap="medium")
     assignee = left.selectbox("Responsable", list(people), format_func=people.get, index=list(people).index(ctx.user["id"]) if ctx.user["id"] in people else 0, key="tk_who")
     priority = right.selectbox("Prioridad", PRIORITIES, index=1, key="tk_prio")
     due = left.date_input("Fecha límite", value=today() + timedelta(days=3), key="tk_due")
     hours = right.number_input("Horas estimadas", min_value=0.0, max_value=500.0, step=0.5, key="tk_hours")
     sale = st.selectbox("Venta relacionada (opcional)", sale_ids, index=sale_ids.index(sale_id) if sale_id in sale_ids else 0,
                         format_func=lambda v: sale_label(sales, v), key="tk_sale")
-    description = st.text_area("Detalle (opcional)", key="tk_desc", height=80)
+    description = st.text_area("Detalle (opcional)", key="tk_desc", height=100, placeholder="Contexto, entregable y criterio de listo.")
     if st.button("Crear tarea", type="primary", key="tk_save"):
         fields = {"id": pending_id("task", "TASK"), "titulo": title, "descripcion": description, "asignado_a_id": assignee, "venta_id": sale,
                   "prioridad": priority, "fecha_limite": due, "horas_estimadas": hours}

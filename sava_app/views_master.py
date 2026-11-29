@@ -115,7 +115,7 @@ def _people_table(ctx, users):
             {"key": "area", "label": "Área", "kind": "text"}, {"key": "contrato", "label": "Contrato CPS", "kind": "muted"},
             {"key": "fee", "label": "Honorarios/mes", "kind": "money"}, {"key": "inicio", "label": "Inicio", "kind": "date"},
             {"key": "acceso", "label": "Acceso", "kind": "pill", "tones": {"Activo": "success", "Correo pendiente": "warning", "Sin acceso": "neutral"}}], rows)
-        st.caption("Activa «Editar en tabla» para corregir área, contrato, honorarios u horas base (las horas base solo se ven en ese modo).")
+        st.caption("Activa «Editar en lote» para corregir área, contrato, honorarios u horas base (las horas base solo se ven en ese modo).")
         return
     frame = pd.DataFrame({
         "user_id": users["user_id"].map(text), "Nombre": users["nombre_completo"].map(text), "Rol": users["rol"].map(text),
@@ -367,7 +367,7 @@ def admin_view(ctx):
             tables.rich_table([{"key": "k", "label": "Parámetro", "kind": "strong"}, {"key": "v", "label": "Valor", "kind": "pill", "tone": "info"},
                                {"key": "d", "label": "Descripción", "kind": "muted"}],
                               [{"k": text(r["clave"]), "v": text(r["valor"]), "d": text(r["descripcion"])} for _, r in visible.iterrows()])
-            st.caption("Activa «Editar en tabla» para cambiar precios, porcentajes o metas (se guardan juntos).")
+            st.caption("Activa «Editar en lote» para cambiar precios, porcentajes o metas (se guardan juntos).")
         else:
             _parameter_editor(ctx, visible)
     tab_params.__exit__(None, None, None)

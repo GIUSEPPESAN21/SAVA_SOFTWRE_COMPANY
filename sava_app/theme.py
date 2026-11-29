@@ -46,7 +46,8 @@ html, body, .stApp, button, input, textarea, select { font-family:'Inter', syste
 .stApp { background: radial-gradient(900px 420px at 90% -8%, rgba(29,78,216,.08), transparent 62%), var(--bg); color: var(--ink); }
 header[data-testid="stHeader"] { background: rgba(243,246,252,.82); backdrop-filter: blur(8px); }
 #MainMenu, footer { visibility: hidden; }
-.block-container { max-width: 1360px; padding-top: 4.2rem; padding-bottom: 4rem; }
+.block-container { max-width: 1440px; padding-top: 3.6rem; padding-bottom: 4rem; }
+[data-testid="stHorizontalBlock"] { gap: .85rem; align-items: stretch; }
 h1, h2, h3, h4 { color: var(--ink); letter-spacing: -.025em; }
 h2 { font-weight: 800 !important; font-size: 1.35rem !important; }
 h3 { font-weight: 700 !important; font-size: 1.1rem !important; }
@@ -150,11 +151,13 @@ hr { border-color:var(--line); }
 [data-testid="stSidebar"] [role="radiogroup"] label:has(input:checked) p, [data-testid="stSidebar"] [data-testid="stRadioOption"][data-selected="true"] p { color:#fff !important; }
 
 /* Tablero y tarjetas de trabajo */
-.kb-col { display:flex; align-items:center; justify-content:space-between; padding:10px 14px; border-radius:12px; background:var(--surface); border:1px solid var(--line); margin-bottom:10px; font-weight:800; font-size:.86rem; box-shadow:var(--sh-xs); }
-.kb-col .count { font-size:.74rem; font-weight:800; padding:2px 9px; border-radius:999px; color:#fff; }
-.kb-pill { display:inline-block; font-size:.68rem; font-weight:800; letter-spacing:.06em; text-transform:uppercase; padding:3px 9px; border-radius:999px; }
-.kb-title { font-weight:700; font-size:.95rem; line-height:1.25; margin:6px 0 2px 0; color:var(--ink); }
-.kb-meta { color:var(--muted); font-size:.78rem; }
+.kb-wrap { background:var(--surface2); border:1px solid var(--line); border-radius:16px; padding:10px 10px 14px; min-height:100%; }
+.kb-col { display:flex; align-items:center; justify-content:space-between; padding:10px 12px; border-radius:12px; background:var(--surface); border:1px solid var(--line); margin-bottom:10px; font-weight:800; font-size:.82rem; box-shadow:var(--sh-xs); }
+.kb-col .count { font-size:.72rem; font-weight:800; padding:2px 8px; border-radius:999px; color:#fff; min-width:1.6rem; text-align:center; }
+.kb-pill { display:inline-block; font-size:.65rem; font-weight:800; letter-spacing:.06em; text-transform:uppercase; padding:3px 8px; border-radius:999px; }
+.kb-title { font-weight:700; font-size:.9rem; line-height:1.35; margin:6px 0 4px 0; color:var(--ink); display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
+.kb-meta { color:var(--muted); font-size:.76rem; line-height:1.35; }
+.kb-meta.late { color:#DC2626; font-weight:700; }
 .sv-card { background:var(--surface); border:1px solid var(--line); border-radius:var(--r); padding:14px 16px; margin-bottom:10px; box-shadow:var(--sh-xs); transition:box-shadow .16s ease, transform .16s ease; }
 .sv-card:hover { box-shadow:var(--sh-sm); transform:translateY(-1px); }
 .sv-card .t { font-weight:800; font-size:.95rem; letter-spacing:-.01em; color:var(--ink); }
@@ -180,26 +183,42 @@ hr { border-color:var(--line); }
 .sv-empty .big { font-size:2rem; }
 .sv-empty b { display:block; color:var(--ink); margin:6px 0 2px 0; }
 
-/* Tabla rica */
-.sv-table-wrap { border:1px solid var(--line); border-radius:var(--r-lg); background:var(--surface); box-shadow:var(--sh-sm); overflow:auto; max-height:640px; margin:.2rem 0 .8rem 0; }
-table.sv-table { width:100%; border-collapse:separate; border-spacing:0; font-size:.88rem; color:var(--ink); }
-table.sv-table thead th { position:sticky; top:0; z-index:1; background:var(--surface2); color:var(--muted); font-size:.68rem; font-weight:800; letter-spacing:.09em; text-transform:uppercase;
-  text-align:left; padding:12px 12px; border-bottom:1px solid var(--line); white-space:nowrap; }
-table.sv-table tbody td { padding:11px 12px; border-bottom:1px solid var(--line); vertical-align:middle; }
+/* Tabla de trabajo (columnas fijas, títulos completos, sin recortes tipo «Ho») */
+.sv-stats { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; margin:0 0 1rem 0; }
+.sv-stat { background:var(--surface); border:1px solid var(--line); border-radius:14px; padding:12px 14px; box-shadow:var(--sh-xs); min-height:74px; display:flex; flex-direction:column; justify-content:center; }
+.sv-stat .k { font-size:.68rem; font-weight:800; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); }
+.sv-stat .n { font-size:1.45rem; font-weight:800; letter-spacing:-.03em; color:var(--ink); line-height:1.15; margin-top:2px; }
+.sv-stat.warn .n { color:#B45309; } .sv-stat.danger .n { color:#DC2626; } .sv-stat.ok .n { color:#16A34A; }
+.sv-table-wrap { border:1px solid var(--line); border-radius:16px; background:var(--surface); box-shadow:var(--sh-sm); overflow:auto; max-height:min(70vh,720px); margin:.2rem 0 .8rem 0; }
+table.sv-table { width:100%; table-layout:fixed; border-collapse:separate; border-spacing:0; font-size:.86rem; color:var(--ink); }
+table.sv-table thead th { position:sticky; top:0; z-index:1; background:#F4F7FC; color:#64748B; font-size:.66rem; font-weight:800; letter-spacing:.08em; text-transform:uppercase;
+  text-align:left; padding:11px 14px; border-bottom:1px solid var(--line); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+table.sv-table tbody td { padding:12px 14px; border-bottom:1px solid var(--line); vertical-align:middle; height:56px; }
 table.sv-table tbody tr:last-child td { border-bottom:none; }
-table.sv-table tbody tr:hover td { background:var(--hover); }
+table.sv-table tbody tr:hover td { background:#F5F8FF; }
+table.sv-table tbody tr.is-late td { background:#FFF7F7; }
+table.sv-table tbody tr.is-late td:first-child { box-shadow:inset 3px 0 0 #DC2626; }
+table.sv-table tbody tr.is-done td { opacity:.72; }
 table.sv-table .num, table.sv-table th.num { text-align:right; font-variant-numeric:tabular-nums; }
 table.sv-table td.nw { white-space:nowrap; }
-table.sv-table .strong { font-weight:700; }
+table.sv-table td .sv-pill { display:inline-block; max-width:100%; overflow:hidden; text-overflow:ellipsis; vertical-align:middle; }
+table.sv-table .strong, .sv-title { font-weight:650; color:var(--ink); }
+.sv-stack { display:flex; flex-direction:column; gap:2px; min-width:0; }
+.sv-title { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; white-space:normal; line-height:1.35; word-break:break-word; }
+.sv-stack .sub { color:var(--muted); font-size:.75rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 table.sv-table .muted { color:var(--muted); }
 table.sv-table .money { font-weight:700; font-variant-numeric:tabular-nums; white-space:nowrap; }
-.sv-person { display:flex; align-items:center; gap:9px; white-space:nowrap; }
+.sv-due { font-variant-numeric:tabular-nums; font-weight:650; white-space:nowrap; }
+.sv-due.due-late { color:#DC2626; } .sv-due.due-today { color:#C2410C; } .sv-due.due-ok { color:var(--ink); }
+.sv-person { display:flex; align-items:center; gap:8px; min-width:0; }
+.sv-person span:last-child { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .sv-person .av { width:28px; height:28px; border-radius:50%; display:grid; place-items:center; color:#fff; font-size:.68rem; font-weight:800; flex:none; }
-.sv-bar { display:flex; align-items:center; gap:9px; min-width:96px; }
-.sv-bar .track { flex:1; height:8px; border-radius:999px; background:#E3E9F5; overflow:hidden; }
+.sv-bar { display:flex; align-items:center; gap:8px; min-width:0; }
+.sv-bar .track { flex:1; height:7px; border-radius:999px; background:#E3E9F5; overflow:hidden; }
 .sv-bar .fill { height:100%; border-radius:999px; background:linear-gradient(90deg,#1D4ED8,#3B6CF0); }
-.sv-bar .pct { font-size:.76rem; font-weight:700; color:var(--muted); min-width:36px; text-align:right; font-variant-numeric:tabular-nums; }
+.sv-bar .pct { font-size:.74rem; font-weight:700; color:var(--muted); min-width:32px; flex:none; text-align:right; font-variant-numeric:tabular-nums; }
 .sv-table-foot { color:var(--muted); font-size:.78rem; margin:-.4rem 0 .8rem 4px; }
+@media (max-width:900px) { .sv-stats { grid-template-columns:repeat(2,minmax(0,1fr)); } }
 
 /* Embudo */
 .sv-funnel .row { display:grid; grid-template-columns:minmax(120px,190px) 1fr 140px; align-items:center; gap:12px; margin:7px 0; }
@@ -279,9 +298,10 @@ def tone_style(tone):
     return f"color:{fg};background:{bg};border-color:{border}"
 
 
-def pill_html(text_, tone="neutral", icon=""):
+def pill_html(text_, tone="neutral", icon="", title=""):
     prefix = f"{escape(icon)} " if icon else ""
-    return f'<span class="sv-pill" style="{tone_style(tone)}">{prefix}{escape(str(text_))}</span>'
+    tip = f' title="{escape(title)}"' if title else ""
+    return f'<span class="sv-pill"{tip} style="{tone_style(tone)}">{prefix}{escape(str(text_))}</span>'
 
 
 def avatar_html(name, size=28):
@@ -291,7 +311,7 @@ def avatar_html(name, size=28):
 def person_html(name):
     if not name:
         return '<span class="muted">—</span>'
-    return f'<span class="sv-person">{avatar_html(name)}<span>{escape(name)}</span></span>'
+    return f'<span class="sv-person" title="{escape(name)}">{avatar_html(name)}<span>{escape(name)}</span></span>'
 
 
 def bar_html(percent, tone="info"):
@@ -355,6 +375,15 @@ def sidebar_brand(name, role_label):
         f'<div class="sv-side-logo"><img src="{logo}" alt="SAVA SOFTWARE"></div>'
         f'<div class="sv-user"><div class="sv-avatar">{escape(initials(name))}</div>'
         f'<div><div class="n">{escape(name)}</div><div class="r">{escape(role_label)}</div></div></div>', unsafe_allow_html=True)
+
+
+def stat_strip(items):
+    """items: [(etiqueta, valor, tono|'')]. Cuatro cajas simétricas encima de un tablero."""
+    cells = []
+    for label, value, tone in items:
+        cells.append(f'<div class="sv-stat {escape(tone or "")}"><div class="k">{escape(str(label))}</div>'
+                     f'<div class="n">{escape(str(value))}</div></div>')
+    st.markdown(f'<div class="sv-stats">{"".join(cells)}</div>', unsafe_allow_html=True)
 
 
 def kanban_header(state, count):

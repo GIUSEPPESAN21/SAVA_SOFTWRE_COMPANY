@@ -95,7 +95,7 @@ def active_users(users):
 
 
 def kpi_row(items):
-    for column, (label, value, delta) in zip(st.columns(len(items)), items):
+    for column, (label, value, delta) in zip(st.columns(len(items), gap="small"), items):
         column.metric(label, value, delta)
 
 
