@@ -1,6 +1,7 @@
 import streamlit as st
 
 from sava_app.auth import resolve_user
+from sava_app.branding import BRAND_NAME, ICON_PATH, load_logo
 from sava_app.data import append_row, new_id
 from sava_app.github_store import GitHubWorkbookStore, StoreError
 from sava_app.schema import create_empty_workbook, validate_workbook
@@ -8,8 +9,8 @@ from sava_app.views import render_app
 
 
 st.set_page_config(
-    page_title="SAVA · Espacio de trabajo",
-    page_icon="🗂️",
+    page_title=f"{BRAND_NAME} · Espacio de trabajo",
+    page_icon=str(ICON_PATH),
     layout="wide",
     initial_sidebar_state="expanded",
 )
@@ -23,7 +24,9 @@ def _secret(section, key, default=""):
 
 
 def _show_login():
-    st.title("SAVA · Espacio de trabajo")
+    st.image(load_logo(), width=250)
+    st.title(BRAND_NAME)
+    st.caption("Espacio interno de trabajo")
     st.write("Inicia sesión con la cuenta corporativa autorizada para acceder.")
     if not getattr(st.user, "is_logged_in", False):
         if st.button("Iniciar sesión", type="primary"):

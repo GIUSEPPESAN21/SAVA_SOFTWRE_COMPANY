@@ -1,6 +1,8 @@
-# SAVA · Espacio interno de trabajo
+# SAVA SOFTWARE · Aplicación interna
 
 Aplicación interna en español para tareas, metas, Kanban, reuniones, calendario, expedientes de clientes, documentos y métricas. Es un MVP modular de Streamlit/Python; los indicadores y resúmenes son cálculos locales deterministas, sin IA generativa, automatizaciones hospedadas ni servicios de pago.
+
+La interfaz y el icono usan los archivos oficiales `logo_oscuro.png` y `icono.png` publicados en los assets del sitio de SAVA Software: [GIUSEPPESAN21/sava-web/assets](https://github.com/GIUSEPPESAN21/sava-web/tree/main/assets). El logo se presenta sobre una superficie blanca para mantener contraste también con temas oscuros.
 
 ## Alcance funcional
 

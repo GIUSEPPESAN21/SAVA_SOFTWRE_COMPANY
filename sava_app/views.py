@@ -5,9 +5,10 @@ import pandas as pd
 import streamlit as st
 
 from sava_app.auth import can_edit_task, can_view_event, filter_user_tasks
+from sava_app.branding import BRAND_NAME, load_logo
 from sava_app.data import append_row, new_id, parse_goals, utc_now, write_audit, write_change
 from sava_app.github_store import StoreError
-from sava_app.google_workspace import GoogleWorkspace
+from sava_app.google_workspace import GoogleWorkspace, StreamlitSecretNotFoundError
 from sava_app.rules import PRIORITIES, TASK_STATES, personal_progress, summarize
 
 
@@ -18,13 +19,15 @@ def render_app(streamlit, store, workbook, user):
         .block-container { max-width: 1440px; padding-top: 1.5rem; }
         [data-testid="stMetric"] { border: 1px solid #e6e9ef; padding: 1rem; border-radius: 12px; }
         [data-testid="stSidebar"] { border-right: 1px solid #e6e9ef; }
+        [data-testid="stImage"] { display: inline-block; padding: .5rem; background: #fff; border-radius: 12px; }
         @media (max-width: 700px) { .block-container { padding: 1rem .7rem; } }
         </style>
         """,
         unsafe_allow_html=True,
     )
     with st.sidebar:
-        st.title("SAVA")
+        st.image(load_logo(), width=210)
+        st.title(BRAND_NAME)
         st.caption("Espacio interno de trabajo")
         st.write(f"**{user['nombre']}**")
         st.caption("Líder" if user["rol"] == "lider" else "Empleado")
@@ -456,11 +459,12 @@ def _google_editor(workbook, store, user, client_id):
 
 def _google_api():
     try:
-        config = st.secrets.get("google", {})
-        return GoogleWorkspace(config.get("client_id"), config.get("client_secret"),
-                              config.get("refresh_token"))
-    except (KeyError, AttributeError) as exc:
-        raise StoreError("Configura OAuth de Google en Streamlit Secrets.") from exc
+        secrets = st.secrets
+    except StreamlitSecretNotFoundError as exc:
+        raise StoreError(
+            "La integración de Google está desactivada: configura OAuth en Streamlit Secrets."
+        ) from exc
+    return GoogleWorkspace.from_secrets(secrets)
 
 
 def _update_task(store, user, task_id, **changes):

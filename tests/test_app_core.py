@@ -3,13 +3,18 @@ import io
 import json
 import urllib.error
 import unittest
+from pathlib import Path
 
 import pandas as pd
+from streamlit.testing.v1 import AppTest
+from streamlit.errors import StreamlitSecretNotFoundError
 
 from sava_app.auth import can_view_event, filter_user_tasks, resolve_user
+from sava_app.branding import BRAND_NAME, ICON_PATH, load_logo
 from sava_app.data import append_row
 from sava_app.github_store import GitHubWorkbookStore
 from sava_app.google_workspace import GoogleWorkspace
+from sava_app.github_store import StoreError
 from sava_app.rules import personal_progress, summarize
 from sava_app.schema import (
     SHEET_SCHEMAS,
@@ -185,6 +190,31 @@ class GoogleLinkTests(unittest.TestCase):
             GoogleWorkspace.document_id("https://example.test/not-a-doc")
         with self.assertRaisesRegex(Exception, "URL válida"):
             GoogleWorkspace.document_id("https://attacker.test/document/d/abc-123/edit")
+
+    def test_missing_google_secrets_show_explicit_disabled_configuration(self):
+        with self.assertRaisesRegex(StoreError, "Google.*desactivada"):
+            GoogleWorkspace.from_secrets({})
+
+        class MissingSecrets:
+            def get(self, key, default=None):
+                raise StreamlitSecretNotFoundError("Secrets file missing")
+
+        with self.assertRaisesRegex(StoreError, "configura OAuth en Streamlit Secrets"):
+            GoogleWorkspace.from_secrets(MissingSecrets())
+
+
+class BrandingTests(unittest.TestCase):
+    def test_official_brand_identity_and_logo_assets_load(self):
+        self.assertEqual(BRAND_NAME, "SAVA SOFTWARE")
+        self.assertTrue(load_logo().startswith(b"\x89PNG\r\n\x1a\n"))
+        self.assertTrue(ICON_PATH.is_file())
+        self.assertTrue(ICON_PATH.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"))
+
+    def test_login_screen_displays_sava_software_without_auth_secrets(self):
+        app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "app.py")).run()
+        self.assertFalse(app.exception)
+        self.assertIn(BRAND_NAME, [item.value for item in app.title])
+        self.assertEqual([item.label for item in app.button], ["Iniciar sesión"])
 
 
 if __name__ == "__main__":

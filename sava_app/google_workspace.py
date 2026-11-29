@@ -1,10 +1,22 @@
 import re
 from urllib.parse import urlparse
 
+from streamlit.errors import StreamlitSecretNotFoundError
+
 from sava_app.github_store import StoreError
 
 
 class GoogleWorkspace:
+    @classmethod
+    def from_secrets(cls, secrets):
+        try:
+            config = secrets.get("google", {})
+        except StreamlitSecretNotFoundError as exc:
+            raise StoreError(
+                "La integración de Google está desactivada: configura OAuth en Streamlit Secrets."
+            ) from exc
+        return cls(config.get("client_id"), config.get("client_secret"), config.get("refresh_token"))
+
     def __init__(self, client_id, client_secret, refresh_token):
         if not client_id or not client_secret or not refresh_token:
             raise StoreError(
