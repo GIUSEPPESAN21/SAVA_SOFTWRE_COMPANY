@@ -182,7 +182,7 @@ def agenda_item_html(item):
 
 def agenda_html(items, today=None, empty="No hay nada programado."):
     if not items:
-        return f'<div class="sv-empty"><div class="big">🗓️</div><b>{escape(empty)}</b></div>'
+        return f'<div class="sv-empty"><div class="big"><span class="msi" aria-hidden="true">event_busy</span></div><b>{escape(empty)}</b></div>'
     out = []
     for day, day_items in group_by_day(items).items():
         tag = " · hoy" if today and day == today else ""

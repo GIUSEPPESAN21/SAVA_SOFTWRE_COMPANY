@@ -77,7 +77,7 @@ def audit_view(ctx):
 
 def team_view(ctx):
     users = ctx.data["1_Usuarios"]
-    if st.button("➕ Agregar persona", type="primary", key="tm_new"):
+    if st.button(":material/person_add: Agregar persona", type="primary", key="tm_new"):
         dialogs.person_dialog(ctx)
     tab_people, tab_manage = st.tabs(["Personas", "Gestionar una persona"])
     with tab_people:
@@ -329,6 +329,13 @@ def _annual_cap(ctx):
 # --- Administración -----------------------------------------------------------------------
 
 
+def _param_value(key, value):
+    """Valor legible: moneda con separador de miles y porcentajes con su símbolo."""
+    if key.endswith("_cop"):
+        return tables.money_text(value)
+    return f"{value} %" if key.endswith("_pct") and value else value
+
+
 def _parameter_editor(ctx, visible):
     """Edición en línea de parámetros: valores guardados juntos, autorizados contra el libro fresco (solo dirección)."""
     st.caption("Edita el valor directamente en la tabla (precios, porcentajes, metas) y guarda los cambios juntos.")
@@ -364,9 +371,10 @@ def admin_view(ctx):
     visible = params[~params["clave"].map(text).str.startswith(auth.GOAL_PREFIX)]
     if not visible.empty:
         if not tables.edit_toggle("pm_edit"):
-            tables.rich_table([{"key": "k", "label": "Parámetro", "kind": "strong"}, {"key": "v", "label": "Valor", "kind": "pill", "tone": "info"},
-                               {"key": "d", "label": "Descripción", "kind": "muted"}],
-                              [{"k": text(r["clave"]), "v": text(r["valor"]), "d": text(r["descripcion"])} for _, r in visible.iterrows()])
+            tables.rich_table([{"key": "d", "label": "Parámetro", "kind": "strong", "width": "44%"}, {"key": "v", "label": "Valor", "kind": "pill", "tone": "info", "width": "20%"},
+                               {"key": "k", "label": "Clave técnica", "kind": "muted", "width": "36%"}],
+                              [{"k": text(r["clave"]), "v": _param_value(text(r["clave"]), text(r["valor"])), "d": text(r["descripcion"]) or text(r["clave"])}
+                               for _, r in visible.iterrows()])
             st.caption("Activa «Editar en lote» para cambiar precios, porcentajes o metas (se guardan juntos).")
         else:
             _parameter_editor(ctx, visible)
@@ -375,8 +383,8 @@ def admin_view(ctx):
         _goals_admin(ctx)
     tab_diag.__enter__()
     st.write(f"Contrato `{SCHEMA_VERSION}` · rama `{ctx.config.branch}` · archivo `{ctx.config.workbook_path}`")
-    st.write("Cifrado de datos confidenciales: " + ("✅ activo" if ctx.config.data_key else "⚠️ desactivado (falta security.data_key)"))
-    st.write("Google Workspace: " + ("✅ configurado" if ctx.config.google else "⚠️ desactivado"))
+    st.write("Cifrado de datos confidenciales: " + (":material/check_circle: activo" if ctx.config.data_key else ":material/warning: desactivado (falta security.data_key)"))
+    st.write("Google Workspace: " + (":material/check_circle: configurado" if ctx.config.google else ":material/warning: desactivado"))
     tables.rich_table([{"key": "h", "label": "Hoja", "kind": "strong"}, {"key": "n", "label": "Filas", "kind": "number"}],
                       [{"h": n, "n": len(f)} for n, f in data.items()])
     for warning in ctx.warnings:

@@ -26,8 +26,25 @@ def today():
     return datetime.now(COT).date()
 
 
+MONTHS = ("enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre")
+
+
 def cop(value):
-    return f"COP {value:,.0f}".replace(",", ".")
+    """Moneda en toda la app: «$ 1.234.567» (pesos colombianos), igual que en las tablas."""
+    return f"$ {value:,.0f}".replace(",", ".")
+
+
+def long_date(day):
+    return f"{day.day} de {MONTHS[day.month - 1]} de {day.year}"
+
+
+def period_label(period):
+    """«2026-11» -> «Noviembre 2026»; si no es un periodo válido lo deja igual."""
+    try:
+        year, month = str(period)[:7].split("-")
+        return f"{MONTHS[int(month) - 1].capitalize()} {int(year)}"
+    except (ValueError, IndexError):
+        return str(period)
 
 
 def attempt(ctx, operation, clear=None, ok=None):
@@ -46,7 +63,7 @@ def attempt(ctx, operation, clear=None, ok=None):
             st.session_state.pop(f"_pending_{clear}", None)
             st.session_state[f"_gen_{clear}"] = st.session_state.get(f"_gen_{clear}", 0) + 1  # reinicia el formulario
         if ok:
-            st.toast(ok, icon="✅")
+            st.toast(ok, icon=":material/check_circle:")
         return result if result is not None else True
     return False
 

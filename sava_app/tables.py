@@ -136,7 +136,7 @@ def rich_table_html(columns, rows, limit=500):
         cls = _row_class(row)
         attr = f' class="{cls}"' if cls else ""
         body.append(f"<tr{attr}>{cells}</tr>")
-    min_width = max(420, min(1000, 112 * len(columns)))  # tablas angostas caben en su columna; las anchas se desplazan en vez de aplastarse
+    min_width = max(420, min(1120, 140 * len(columns)))  # tablas angostas caben en su columna; las anchas se desplazan en vez de aplastarse
     return (f'<div class="sv-table-wrap"><table class="sv-table" style="min-width:{min_width}px"><colgroup>{colgroup}</colgroup>'
             f'<thead><tr>{head}</tr></thead><tbody>{"".join(body)}</tbody></table></div>')
 
@@ -181,7 +181,7 @@ def liquidation_table(liq, users):
         rows, empty=("Sin liquidaciones guardadas", ""), icon="💰")
 
 
-def edit_toggle(key, label="✏️ Editar en lote"):
+def edit_toggle(key, label=":material/edit: Editar en lote"):
     """Interruptor para pasar de la vista de lectura a la edición en línea."""
     return st.toggle(label, key=key, help="Cambia celdas directamente y guarda todo junto.")
 

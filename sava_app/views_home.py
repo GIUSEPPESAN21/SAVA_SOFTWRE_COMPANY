@@ -6,7 +6,7 @@ import streamlit as st
 
 from sava_app import agenda, auth, dialogs, insights, rules, tables, theme
 from sava_app.schema import COT, text, to_number
-from sava_app.ui import cop, kpi_row, person_name, today
+from sava_app.ui import cop, kpi_row, long_date, period_label, person_name, today
 
 
 def greeting(user):
@@ -17,12 +17,12 @@ def greeting(user):
 
 def quick_actions(ctx):
     """Atajos de un clic: abren el diálogo correspondiente con valores inteligentes ya puestos."""
-    columns = st.columns([1.6, 1.3, 1.6, 2.5])
-    if columns[0].button("➕ Nuevo prospecto", type="primary", key="qa_prospect"):
+    columns = st.columns(4, gap="small")
+    if columns[0].button(":material/person_add: Nuevo prospecto", type="primary", key="qa_prospect", use_container_width=True):
         dialogs.prospect_wizard(ctx)
-    if columns[1].button("✅ Nueva tarea", key="qa_task"):
+    if columns[1].button(":material/add_task: Nueva tarea", key="qa_task", use_container_width=True):
         dialogs.task_dialog(ctx)
-    if columns[2].button("📅 Agendar reunión", key="qa_event"):
+    if columns[2].button(":material/event: Agendar reunión", key="qa_event", use_container_width=True):
         dialogs.event_dialog(ctx)
 
 
@@ -56,7 +56,7 @@ def command_center(ctx):
     period = live.get("periodo", insights.current_period(today()))
     theme.hero("Centro de mando · perfil maestro", greeting(user),
                "Así va SAVA hoy: ventas frente a la meta, escalón de comisión, embudo, agenda y equipo.",
-               (today().strftime("%d/%m/%Y"), f"Periodo {period}", "Controla tu inventario. Vende más."))
+               (long_date(today()), period_label(period), "Controla tu inventario. Vende más."))
     quick_actions(ctx)
 
     summary = (live.get("liquidacion") or {}).get("resumen", {})
@@ -73,22 +73,22 @@ def command_center(ctx):
         st.progress(min(sales_now / goal, 1.0), text=f"Meta del mes: {cop(goal)}")
     tier = live["escalon"]
     if tier["escalon"] == 1:
-        theme.alert_card("info", f"Llevan {tier['cierres']} cierre(s). {tier['faltan_para_escalon_2']} más y sube al escalón del 13 % de comisión + 7 % de bono.")
+        theme.alert_card("info", f"Llevan {tier['cierres']} {'cierre' if tier['cierres'] == 1 else 'cierres'}. {tier['faltan_para_escalon_2']} más y sube al escalón del 13 % de comisión + 7 % de bono.")
     else:
-        theme.alert_card("success", "🚀 Escalón superior activo: 13 % de comisión y 7 % de bono de equipo.")
+        theme.alert_card("success", "Escalón superior activo: 13 % de comisión y 7 % de bono de equipo.")
 
     alerts = insights.smart_alerts(data, parameters, today())
     if live.get("error"):
         alerts.insert(0, ("info", "Para ver comisiones, bono y reserva del mes: Administración → Parámetros → cargar parámetros base.", ""))
     left, right = st.columns([3, 2])
     with left:
-        theme.section("Requiere tu atención", f"{len(alerts)} alerta(s), de mayor a menor gravedad" if alerts else "")
+        theme.section("Requiere tu atención", f"{len(alerts)} {'alerta' if len(alerts) == 1 else 'alertas'}, de mayor a menor gravedad" if alerts else "")
         if not alerts:
             theme.alert_card("success", "Todo en orden: no hay cuellos de botella ni pendientes urgentes.")
         for level, message, sub in alerts[:5]:
             theme.alert_card(level, message, sub)
         if len(alerts) > 5:
-            with st.expander(f"Ver {len(alerts) - 5} alerta(s) más"):
+            with st.expander(f"Ver {len(alerts) - 5} {'alerta' if len(alerts) - 5 == 1 else 'alertas'} más"):
                 for level, message, sub in alerts[5:]:
                     theme.alert_card(level, message, sub)
     with right:
@@ -124,7 +124,7 @@ def _activity(ctx):
 def my_day(ctx):
     data, user, live = ctx.data, ctx.user, ctx.live
     theme.hero("Mi día", greeting(user), "Tus tareas, tus metas y tu pago estimado, en un solo lugar.",
-               (today().strftime("%d/%m/%Y"), f"Periodo {live.get('periodo', '')}", user.get("area") or "Equipo SAVA"))
+               (long_date(today()), period_label(live.get('periodo', '')), user.get("area") or "Equipo SAVA"))
     quick_actions(ctx)
     overdue, due_today, upcoming = insights.tasks_due(data["3_Tareas"], user["id"], today())
     own_row = (live.get("liquidacion") or {}).get("filas", [])
@@ -133,10 +133,10 @@ def my_day(ctx):
         ("Mi pago estimado del mes", cop(own_row[0]["total_cop"]) if own_row else "—", None),
     ])
     if overdue:
-        theme.alert_card("error" if len(overdue) >= 3 else "warning", f"Tienes {len(overdue)} tarea(s) vencida(s)", "Ábrelas en Tareas y metas y actualiza su etapa.")
+        theme.alert_card("error" if len(overdue) >= 3 else "warning", f"Tienes {len(overdue)} {'tarea vencida' if len(overdue) == 1 else 'tareas vencidas'}", "Ábrelas en Tareas y metas y actualiza su etapa.")
     tier = live["escalon"]
-    theme.alert_card("info", f"Equipo: {tier['cierres']} cierre(s) este mes." + (
-        f" Con {tier['faltan_para_escalon_2']} más, todos suben a 13 % / 7 %." if tier["escalon"] == 1 else " 🚀 Escalón 13 % / 7 % activo."))
+    theme.alert_card("info", f"Equipo: {tier['cierres']} {'cierre' if tier['cierres'] == 1 else 'cierres'} este mes." + (
+        f" Con {tier['faltan_para_escalon_2']} más, todos suben a 13 % / 7 %." if tier["escalon"] == 1 else " Escalón 13 % / 7 % activo."))
     badges = insights.achievements(data, user["id"], live["periodo"], today())
     if badges:
         st.markdown("  ".join(f"**{insights.BADGES[k][0]}** ({v})" for k, v in badges.items()))
@@ -144,7 +144,7 @@ def my_day(ctx):
     with left:
         for label, rows in (("Vencidas", overdue), ("Para hoy", due_today), ("Próximos 7 días", upcoming)):
             if rows:
-                theme.section(label, f"{len(rows)} tarea(s)")
+                theme.section(label, f"{len(rows)} {'tarea' if len(rows) == 1 else 'tareas'}")
                 tables.rich_table([{"key": "t", "label": "Tarea", "kind": "stack", "width": "46%"},
                                    {"key": "v", "label": "Vence", "kind": "due", "width": "16%"},
                                    {"key": "p", "label": "Prioridad", "kind": "pill", "tones": theme.PRIORITY_TONES, "width": "18%"},
@@ -152,7 +152,8 @@ def my_day(ctx):
                                   [{"t": text(t["titulo"]), "v": text(t["fecha_limite"]), "p": text(t["prioridad"]), "e": text(t["estado"]),
                                     "estado": text(t["estado"]), "late": label == "Vencidas", "due_today": label == "Para hoy"} for t in rows])
         if not (overdue or due_today or upcoming):
-            theme.empty_state("Sin tareas pendientes", "Disfruta el día o crea una tarea con «✅ Nueva tarea».", "🎉")
+            theme.section("Mis tareas", "próximos 7 días")
+            theme.empty_state("Sin tareas pendientes", "Disfruta el día o crea una tarea con «Nueva tarea».", "🎉")
         goals = live.get("metas", [])
         if goals:
             theme.section("Mis metas del mes")
