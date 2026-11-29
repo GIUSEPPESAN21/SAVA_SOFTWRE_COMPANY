@@ -1,6 +1,6 @@
 """Piezas compartidas de la interfaz: contexto, escritura segura con mensajes, formularios y utilidades."""
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime
 
 import pandas as pd
 import streamlit as st
@@ -8,7 +8,7 @@ import streamlit as st
 from sava_app import auth
 from sava_app.data import COT, DataError, new_id
 from sava_app.github_store import StoreError
-from sava_app.schema import text, truthy
+from sava_app.schema import text, to_number, truthy
 
 
 @dataclass
@@ -27,7 +27,48 @@ def today():
 
 
 def cop(value):
-    return f"COP {value:,.0f}".replace(",", ".")
+    number = to_number(value)
+    if number is None:
+        return "—"
+    return "$ " + f"{number:,.0f}".replace(",", ".")
+
+
+MONTHS_SHORT_ES = ("ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic")
+
+
+def date_short(value):
+    if isinstance(value, datetime):
+        day = value.date()
+    elif isinstance(value, date):
+        day = value
+    else:
+        try:
+            day = date.fromisoformat(text(value)[:10])
+        except ValueError:
+            return "—"
+    return f"{day.day} {MONTHS_SHORT_ES[day.month - 1]} {day.year}"
+
+
+def percentage(value, decimals=0):
+    number = to_number(value)
+    if number is None:
+        return "—"
+    shown = f"{number:.{decimals}f}".replace(".", ",") if decimals else f"{number:.0f}"
+    return f"{shown} %"
+
+
+def plural(count, singular, plural_form=None):
+    word = singular
+    if count != 1:
+        if plural_form:
+            word = plural_form
+        elif singular.endswith("z"):
+            word = singular[:-1] + "ces"
+        elif singular[-1:].lower() in "aeiouáéó":
+            word = singular + "s"
+        else:
+            word = singular + "es"
+    return f"{count} {word}"
 
 
 def attempt(ctx, operation, clear=None, ok=None):
@@ -46,7 +87,7 @@ def attempt(ctx, operation, clear=None, ok=None):
             st.session_state.pop(f"_pending_{clear}", None)
             st.session_state[f"_gen_{clear}"] = st.session_state.get(f"_gen_{clear}", 0) + 1  # reinicia el formulario
         if ok:
-            st.toast(ok, icon="✅")
+            st.toast(ok, icon=":material/check_circle:")
         return result if result is not None else True
     return False
 

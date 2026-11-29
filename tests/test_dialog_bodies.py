@@ -65,6 +65,26 @@ def render_close_box(break_data):
         views_master._close_month_box(context, "2026-12")
 
 
+def render_offboarding():
+    import streamlit as st
+    from sava_app.config import AppConfig
+    from sava_app.ui import Context
+    from sava_app.views_master import _offboarding
+    from support import make_store
+    from test_master_features import december_store
+
+    if "fake" not in st.session_state:
+        st.session_state["fake"] = december_store()[0]
+    store = make_store(st.session_state["fake"])
+    data = store.load()
+    user = {"id": "USR-CEO", "nombre": "CEO", "email": "ceo@example.test", "rol": "Lider", "area": ""}
+    config = AppConfig("t" * 30, "GIUSEPPESAN21/SAVA_SOFTWARE_COMPANY_DATABASE", "rama-de-prueba", "data/sava_company.xlsx", "a@example.test")
+    context = Context(store=store, user=user, data=data, config=config, invalidate=lambda: None, warnings=[], live={})
+    people = {str(row["user_id"]): str(row["nombre_completo"]) for _, row in data["1_Usuarios"].iterrows()}
+    row = data["1_Usuarios"].query("user_id == 'USR-C06'").iloc[0]
+    _offboarding(context, "USR-C06", people, row)
+
+
 class CloseAssistantUITests(unittest.TestCase):
     def test_clean_month_shows_review_summary_and_enables_close_after_confirmation(self):
         app = AppTest.from_function(render_close_box, args=(False,), default_timeout=40).run()
@@ -119,11 +139,11 @@ class DialogBodyTests(unittest.TestCase):
         self.ok(app)
         self.assertTrue(any("1.350.000" in m.value or "950.000" in m.value for m in app.metric) or app.metric)  # cotización en vivo visible
         metrics = {m.label: m.value for m in app.metric}
-        self.assertEqual(metrics["Pago único"], "COP 950.000")
-        self.assertEqual(metrics["Mensualidad Care"], "COP 85.000")  # Care obligatorio con la suscripción
+        self.assertEqual(metrics["Pago único"], "$ 950.000")
+        self.assertEqual(metrics["Mensualidad Care"], "$ 85.000")  # Care obligatorio con la suscripción
         self.assertTrue(app.checkbox(key="wz_care_True").disabled)
         app.checkbox(key="wz_setup").check().run()
-        self.assertEqual({m.label: m.value for m in app.metric}["Pago único"], "COP 1.350.000")  # + Setup
+        self.assertEqual({m.label: m.value for m in app.metric}["Pago único"], "$ 1.350.000")  # + Setup
         self.click(app, "wz_next2")
         self.assertEqual(app.session_state["_wiz_prospect"]["step"], 3)
         self.click(app, "wz_create")  # sin consentimiento no guarda
@@ -231,10 +251,27 @@ class DialogBodyTests(unittest.TestCase):
         self.assertIn("TSK-VTA-SEED-SETUP", task_ids)
         self.assertIn("TSK-VTA-SEED-CARE7", task_ids)
 
+    def test_loss_action_requires_an_explicit_confirmation(self):
+        app = self.run_dialog("ceo", "advance_dialog", args=("VTA-SEED", "perdida"), seed="prospect")
+        self.assertTrue(app.button(key="ad_ok").disabled)
+        self.assertNotEqual(str(self.workbook(app)["2_Clientes_Ventas"].query("venta_id == 'VTA-SEED'").iloc[0]["etapa_embudo"]), "Perdido")
+        app.checkbox(key="ad_loss_confirm_VTA-SEED").check().run()
+        self.assertFalse(app.button(key="ad_ok").disabled)
+        self.click(app, "ad_ok")
+        sale = self.workbook(app)["2_Clientes_Ventas"].query("venta_id == 'VTA-SEED'").iloc[0]
+        self.assertEqual(str(sale["etapa_embudo"]), "Perdido")
+
     def test_every_quick_action_dialog_renders_without_errors(self):
         for action in ("diagnostico", "propuesta", "cerrar", "instalar", "care", "perdida"):
             with self.subTest(action=action):
                 self.run_dialog("ceo", "advance_dialog", args=("VTA-SEED", action), seed="prospect")
+
+    def test_offboarding_requires_confirmation_before_deactivation(self):
+        app = AppTest.from_function(render_offboarding, default_timeout=40).run()
+        self.assertFalse(app.exception, [e.value for e in app.exception])
+        self.assertTrue(app.button(key="baja-USR-C06").disabled)
+        app.checkbox(key="baja-confirm-USR-C06").check().run()
+        self.assertFalse(app.button(key="baja-USR-C06").disabled)
 
 
 if __name__ == "__main__":

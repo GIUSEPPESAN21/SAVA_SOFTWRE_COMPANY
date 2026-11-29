@@ -21,7 +21,7 @@ from sava_app.schema import (
     INSTITUTIONAL_DOC_TYPES, EVENT_STATES, PRIORITIES, TASK_STATES, text, to_number, truthy,
 )
 from sava_app.ui import (
-    Context, attempt, authorize_fresh, cop, form_key, kpi_row, pending_id, person_name, sale_label, today,
+    Context, attempt, authorize_fresh, cop, form_key, kpi_row, pending_id, person_name, plural, sale_label, today,
 )
 from sava_app.views_home import command_center, my_day, render_search
 from sava_app.views_master import admin_view, audit_view, payroll_view, team_view
@@ -41,20 +41,20 @@ CALENDAR_NOTICE = (
     "crearlas también en Google Calendar con invitados, recordatorios y enlace de Meet (Google envía las invitaciones; "
     "la app no envía correos). Una reunión «Privada Interna» solo la ven su responsable, sus invitados y las personas líderes."
 )
-# sección -> (icono del menú, emoji del encabezado, etiqueta superior, subtítulo)
+# sección -> (icono Material, etiqueta superior, subtítulo)
 NAV = {
-    "Centro de mando": ("space_dashboard", "🧭", "Dirección", "Todo el negocio de un vistazo"),
-    "Mi día": ("today", "☀️", "Mi espacio", "Lo que importa hoy"),
-    "Tareas y metas": ("task_alt", "✅", "Trabajo", "Lista, tablero y edición en lote del trabajo del mes"),
-    "Ventas y clientes": ("storefront", "🤝", "Comercial", "Embudo, prospectos, pagos y propuestas"),
-    "Calendario": ("calendar_month", "📅", "Agenda", "Reuniones del equipo y de clientes"),
-    "Documentos y Google": ("folder_open", "📁", "Archivos", "Documentos de venta y Google Workspace"),
-    "Liquidación": ("payments", "💰", "Finanzas", "Honorarios, comisiones, reparto y cierre mensual"),
-    "Mi liquidación": ("payments", "💰", "Finanzas", "Tu pago del mes, claro y detallado"),
-    "Equipo": ("groups", "👥", "Personas", "Altas, bajas y datos confidenciales cifrados"),
-    "Auditoría": ("fact_check", "🛡️", "Seguridad", "Quién hizo qué, con cadena de verificación"),
-    "Administración": ("tune", "⚙️", "Sistema", "Parámetros, metas, diagnóstico y respaldo"),
-    "Mis datos": ("badge", "🔐", "Mi perfil", "Tus datos confidenciales, cifrados"),
+    "Centro de mando": ("space_dashboard", "Dirección", "Todo el negocio de un vistazo"),
+    "Mi día": ("today", "Mi espacio", "Lo que importa hoy"),
+    "Tareas y metas": ("task_alt", "Trabajo", "Lista, tablero y edición en lote del trabajo del mes"),
+    "Ventas y clientes": ("storefront", "Comercial", "Embudo, prospectos, pagos y propuestas"),
+    "Calendario": ("calendar_month", "Agenda", "Reuniones del equipo y de clientes"),
+    "Documentos y Google": ("folder_open", "Archivos", "Documentos de venta y Google Workspace"),
+    "Liquidación": ("payments", "Finanzas", "Honorarios, comisiones, reparto y cierre mensual"),
+    "Mi liquidación": ("payments", "Finanzas", "Tu pago del mes, claro y detallado"),
+    "Equipo": ("groups", "Personas", "Altas, bajas y datos confidenciales cifrados"),
+    "Auditoría": ("fact_check", "Seguridad", "Quién hizo qué, con cadena de verificación"),
+    "Administración": ("tune", "Sistema", "Parámetros, metas, diagnóstico y respaldo"),
+    "Mis datos": ("badge", "Mi perfil", "Tus datos confidenciales, cifrados"),
 }
 
 
@@ -76,9 +76,9 @@ def render_app(ctx, refresh):
             st.rerun()
         if st.button("Cerrar sesión"):
             st.logout()
-    icon, emoji, kicker, subtitle = NAV[section]
+    icon, kicker, subtitle = NAV[section]
     if section not in ("Centro de mando", "Mi día"):
-        theme.page_header(emoji, kicker, section, subtitle)
+        theme.page_header(icon, kicker, section, subtitle)
     if query.strip():
         render_search(ctx, query)
     {
@@ -108,7 +108,7 @@ def tasks_view(ctx):
     data, user = ctx.data, ctx.user
     tasks, users, sales = data["3_Tareas"], data["1_Usuarios"], data["2_Clientes_Ventas"]
     bar = st.columns([1.15, 1.6, 2.25])
-    if bar[0].button("➕ Nueva tarea", type="primary", key="tk_new"):
+    if bar[0].button("Nueva tarea", type="primary", icon=":material/add:", key="tk_new"):
         dialogs.task_dialog(ctx)
     if auth.is_leader(user):
         scope = bar[1].radio("Alcance", ["Todas", "Mis tareas"], horizontal=True, key="tk_scope")
@@ -169,27 +169,21 @@ def _task_rows(view, users, today_):
 def _task_list(ctx, tasks, users):
     """Lista de trabajo profesional + edición en lote (mismos campos y autorización de siempre)."""
     if tasks.empty:
-        theme.empty_state("No hay tareas todavía", "Crea la primera con «➕ Nueva tarea».", "✅")
+        theme.empty_state("No hay tareas todavía", "Crea la primera con «Nueva tarea».", "task_alt")
         return
     today_ = today().isoformat()
-    search_row = st.columns([3, 2.4])
-    needle = search_row[0].text_input("Buscar", placeholder="Título, responsable o detalle…", key="tk_search", label_visibility="collapsed")
-    with search_row[1]:
-        try:
-            group = st.segmented_control("Agrupar", ["Por fecha", "Por estado"], default="Por fecha", key="tk_group", label_visibility="collapsed") or "Por fecha"
-        except Exception:  # Streamlit sin segmented_control
-            group = "Por fecha"
-    filter_row = st.columns([3, 2.4])
-    with filter_row[0]:
-        states = tables.pill_filter("Estado", [tables.with_emoji(s, tables.TASK_EMOJI) for s in TASK_STATES], key="tk_filter")
-    with filter_row[1]:
-        priorities = tables.pill_filter("Prioridad", [tables.with_emoji(p, tables.PRIORITY_EMOJI) for p in PRIORITIES], key="tk_prio_filter")
+    toolbar = st.columns([3, 1])
+    needle = toolbar[0].text_input("Buscar", placeholder="Título, responsable o detalle…", key="tk_search", label_visibility="collapsed")
+    with toolbar[1].popover("Filtros", icon=":material/filter_list:"):
+        group = st.radio("Agrupar", ["Por fecha", "Por estado"], horizontal=True, key="tk_group")
+        states = tables.pill_filter("Estado", list(TASK_STATES), key="tk_filter")
+        priorities = tables.pill_filter("Prioridad", list(PRIORITIES), key="tk_prio_filter")
     view = tasks
     if states:
-        wanted = {tables.strip_emoji(s, tables.TASK_EMOJI) for s in states}
+        wanted = set(states)
         view = view[view["estado"].map(text).isin(wanted)]
     if priorities:
-        wanted_p = {tables.strip_emoji(p, tables.PRIORITY_EMOJI) for p in priorities}
+        wanted_p = set(priorities)
         view = view[view["prioridad"].map(text).isin(wanted_p)]
     needle = (needle or "").strip().lower()
     if needle:
@@ -211,19 +205,20 @@ def _task_list(ctx, tasks, users):
                     continue
                 any_rows = True
                 theme.section(state, f"{len(chunk)}")
-                tables.rich_table(TASK_COLUMNS, chunk, empty=(" ", ""), icon="✅")
+                tables.rich_table(TASK_COLUMNS, chunk, empty=(" ", ""), icon="task_alt")
             if not any_rows:
-                theme.empty_state("No hay tareas con ese filtro", "Quita un filtro o crea una tarea nueva.", "✅")
+                theme.empty_state("No hay tareas con ese filtro", "Quita un filtro o crea una tarea nueva.", "filter_alt_off")
         else:
-            tables.rich_table(TASK_COLUMNS, rows, empty=("No hay tareas con ese filtro", "Quita un filtro o crea una tarea nueva."), icon="✅")
+            tables.rich_table(TASK_COLUMNS, rows, empty=("No hay tareas con ese filtro", "Quita un filtro o crea una tarea nueva."), icon="filter_alt_off")
         overdue = sum(1 for r in rows if r["late"]) if not editing else 0
-        st.caption(f"{len(view)} tarea(s)" + (f" · {overdue} vencida(s)" if overdue else "") + ". Activa «Editar en lote» para cambiar título, estado, prioridad, fecha u horas.")
+        st.caption(plural(len(view), "tarea") + (f" · {plural(overdue, 'tarea vencida', 'tareas vencidas')}" if overdue else "") +
+                   ". Activa «Editar en lote» para cambiar título, estado, prioridad, fecha u horas.")
         return
     frame = pd.DataFrame({
         "tarea_id": view["tarea_id"].map(text), "Tarea": view["titulo"].map(text),
         "Responsable": view["asignado_a_id"].map(lambda v: person_name(users, v)),
-        "Estado": view["estado"].map(lambda v: tables.with_emoji(v, tables.TASK_EMOJI)),
-        "Prioridad": view["prioridad"].map(lambda v: tables.with_emoji(v, tables.PRIORITY_EMOJI)),
+        "Estado": view["estado"].map(text),
+        "Prioridad": view["prioridad"].map(text),
         "Vence": view["fecha_limite"].map(tables.to_date), "Horas reales": view["horas_reales"].map(lambda v: tables.number_or_none(v) or 0.0),
         "Avance": view["estado"].map(lambda v: rules.task_progress(text(v))),
     })
@@ -231,8 +226,8 @@ def _task_list(ctx, tasks, users):
         "tarea_id": None,
         "Tarea": st.column_config.TextColumn("Tarea", width="large", max_chars=200, help="Qué hay que hacer"),
         "Responsable": st.column_config.TextColumn("Responsable", width="medium"),
-        "Estado": tables.select_column("Estado", [tables.with_emoji(s, tables.TASK_EMOJI) for s in TASK_STATES]),
-        "Prioridad": tables.select_column("Prioridad", [tables.with_emoji(p, tables.PRIORITY_EMOJI) for p in PRIORITIES]),
+        "Estado": tables.select_column("Estado", TASK_STATES),
+        "Prioridad": tables.select_column("Prioridad", PRIORITIES),
         "Vence": tables.date_column("Vence", editable=True), "Avance": tables.progress_column("Avance"),
         "Horas reales": st.column_config.NumberColumn("Horas reales", min_value=0.0, max_value=500.0, step=0.5),
     }
@@ -244,7 +239,7 @@ def _task_list(ctx, tasks, users):
             for column, value in cols.items():
                 field = TASK_INLINE[column]
                 if field in ("estado", "prioridad"):
-                    clean[field] = tables.strip_emoji(value, tables.TASK_EMOJI if field == "estado" else tables.PRIORITY_EMOJI)
+                    clean[field] = text(value)
                 elif field == "titulo":
                     clean[field] = text(value)[:200]
                 else:
@@ -290,7 +285,7 @@ def _task_card(ctx, task, state, users, sales):
                     ctx.store, ctx.user, "3_Tareas", lambda frame: replace_values(frame, "tarea_id", task_id, changes),
                     "actualizar tarea", task_id, "Campos: " + ", ".join(sorted(changes)),
                     check=lambda sheets, fresh: auth.check_edit_task(sheets, fresh, task_id, changes),
-                ), ok="Tarea completada ✅" if next_state == "Completada" else "Tarea actualizada"):
+                ), ok="Tarea completada" if next_state == "Completada" else "Tarea actualizada"):
                     if next_state == "Completada":
                         st.balloons()
                     st.rerun()
@@ -354,7 +349,7 @@ def _event_row(event, data):
         "Inicio": text(event["fecha_inicio_iso"]).replace("T", " "), "Fin": text(event["fecha_fin_iso"])[11:], "Reunión": text(event["titulo"]),
         "Tipo": text(event["tipo_evento"]), "Modalidad": text(event["modalidad"]), "Lugar o enlace": text(event["ubicacion_o_link"]),
         "Responsable": person_name(data["1_Usuarios"], event["responsable_id"]),
-        "Venta": sale_label(data["2_Clientes_Ventas"], event["venta_id"]), "Estado": tables.with_emoji(event["estado"], tables.EVENT_EMOJI),
+        "Venta": sale_label(data["2_Clientes_Ventas"], event["venta_id"]), "Estado": text(event["estado"]),
     }
 
 
@@ -417,26 +412,27 @@ def calendar_view(ctx):
 
 def _calendar_panel(ctx):
     cursor, mode = st.session_state["cal_cursor"], st.session_state["cal_mode"]
-    top = st.columns([0.55, 0.9, 0.55, 3, 2])
-    top[0].button("◀", key="cal_prev", on_click=_cal_move, args=(-1,), help="Anterior")
-    top[1].button("Hoy", key="cal_today", on_click=_cal_today)
-    top[2].button("▶", key="cal_next", on_click=_cal_move, args=(1,), help="Siguiente")
+    top = st.columns([1.5, 2, 2.7], vertical_alignment="center")
+    navigation = top[0].columns([1, 1, 1])
+    navigation[0].button("◂", key="cal_prev", on_click=_cal_move, args=(-1,), help="Periodo anterior")
+    navigation[1].button("Hoy", key="cal_today", on_click=_cal_today)
+    navigation[2].button("▸", key="cal_next", on_click=_cal_move, args=(1,), help="Periodo siguiente")
     title = agenda.month_title(cursor.year, cursor.month) if mode == "Mes" else (
         f"Semana del {agenda.week_days(cursor)[0].day} de {agenda.MONTHS_ES[agenda.week_days(cursor)[0].month - 1]}" if mode == "Semana" else "Próximos 30 días")
-    top[3].markdown(f'<div class="sv-cal-title">{escape(title)}</div>', unsafe_allow_html=True)
-    if top[4].button("➕ Agendar reunión", type="primary", key="ev_new"):
-        dialogs.event_dialog(ctx, day=cursor)
-    options = st.columns([3, 4.5, 2])
-    options[0].radio("Vista", CAL_MODES, horizontal=True, key="cal_mode", label_visibility="collapsed")
-    with options[1]:
+    top[1].markdown(f'<div class="sv-cal-title" style="text-align:center">{escape(title)}</div>', unsafe_allow_html=True)
+    actions = top[2].columns([2.4, 1, 1.8], vertical_alignment="center")
+    actions[0].radio("Vista", CAL_MODES, horizontal=True, key="cal_mode", label_visibility="collapsed")
+    with actions[1].popover("Filtros", icon=":material/filter_list:"):
         shown = tables.pill_filter("Mostrar", list(agenda.KIND_LABELS.values()), key="cal_kinds", default=list(agenda.KIND_LABELS.values()))
-    options[2].date_input("Ir a una fecha", key="cal_goto", on_change=_cal_goto, label_visibility="collapsed", format="DD/MM/YYYY")
+        st.date_input("Ir a una fecha", key="cal_goto", on_change=_cal_goto, format="DD/MM/YYYY")
+        st.markdown(agenda.legend_html(), unsafe_allow_html=True)
+    if actions[2].button("Agendar reunión", type="primary", icon=":material/calendar_add_on:", key="ev_new"):
+        dialogs.event_dialog(ctx, day=cursor)
     cursor, mode = st.session_state["cal_cursor"], st.session_state["cal_mode"]
     wanted = {k for k, label in agenda.KIND_LABELS.items() if not shown or label in shown}
     start, end = agenda.view_range(cursor, mode)
     items = agenda.collect_items(ctx.data, start, end, wanted, today())
     by_day = agenda.group_by_day(items)
-    st.markdown(agenda.legend_html(wanted), unsafe_allow_html=True)
     if mode == "Mes":
         st.markdown(agenda.month_html(cursor.year, cursor.month, by_day, today(), cursor), unsafe_allow_html=True)
     elif mode == "Semana":
@@ -448,7 +444,7 @@ def _calendar_panel(ctx):
     for column, day in zip(strip, agenda.week_days(cursor)):
         column.button(f"{agenda.WEEKDAYS_SHORT[day.weekday()]} {day.day}", key=f"cal_day_{day.isoformat()}", on_click=_cal_set, args=(day,),
                       type="primary" if day == cursor else "secondary", use_container_width=True)
-    theme.section(agenda.long_date(cursor), f"{len(by_day.get(cursor, []))} elemento(s)")
+    theme.section(agenda.long_date(cursor), plural(len(by_day.get(cursor, [])), "elemento"))
     st.markdown(agenda.agenda_html(by_day.get(cursor, []), today(), "Día libre: no hay nada programado."), unsafe_allow_html=True)
 
 
@@ -456,7 +452,7 @@ def _meeting_list(ctx):
     data = ctx.data
     events = data["6_Calendario_Eventos"]
     if events.empty:
-        theme.empty_state("Aún no hay reuniones visibles para ti", "Agenda la primera con «➕ Agendar reunión».", "🗓️")
+        theme.empty_state("Aún no hay reuniones visibles para ti", "Agenda la primera con «Agendar reunión».", "event")
         return
     ordered = events.assign(_s=events["fecha_inicio_iso"].map(text)).sort_values("_s")
     rows = [{"inicio": text(r["fecha_inicio_iso"])[:10], "hora": text(r["fecha_inicio_iso"])[11:16], "titulo": text(r["titulo"]), "tipo": text(r["tipo_evento"]),
@@ -478,7 +474,7 @@ def _meeting_follow_up(ctx):
     events = data["6_Calendario_Eventos"]
     mine = events[(events["responsable_id"].map(text) == user["id"]) | (auth.is_leader(user))]
     if mine.empty:
-        theme.empty_state("No tienes reuniones por actualizar", "", "✅")
+        theme.empty_state("No tienes reuniones por actualizar", "", "task_alt")
         return
     labels = {text(r["evento_id"]): f"{text(r['titulo'])} · {text(r['fecha_inicio_iso'])}" for _, r in mine.iterrows()}
     with st.form("update-meeting"):

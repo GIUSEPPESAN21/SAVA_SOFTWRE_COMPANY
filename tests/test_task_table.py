@@ -20,7 +20,7 @@ class TableColumnTests(unittest.TestCase):
         html = tables.rich_table_html(columns, [{"e": "4. Demo 48h y Propuesta"}])
         self.assertIn(">Demo 48h y Propuesta<", html)
         self.assertIn('title="4. Demo 48h y Propuesta"', html)
-        self.assertIn("#9A3412", html)  # el tono se busca con el nombre completo (naranja)
+        self.assertIn("#7A4B00", html)  # el tono de alerta usa la paleta semántica
 
     def test_nowrap_widths_and_minimum_width_are_emitted(self):
         columns = [{"key": "t", "label": "Teléfono", "kind": "muted", "nowrap": True, "width": "12%"}, {"key": "n", "label": "N", "kind": "number", "suffix": " h"}]

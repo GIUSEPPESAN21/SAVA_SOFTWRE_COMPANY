@@ -46,11 +46,10 @@ class DiffRowsTests(unittest.TestCase):
         empty = pd.DataFrame({"id": [], "Estado": []})
         self.assertEqual(tables.diff_rows(empty, empty.copy(), "id", ["Estado"]), {})
 
-    def test_emoji_labels_round_trip(self):
-        labelled = tables.with_emoji("Completada", tables.TASK_EMOJI)
-        self.assertNotEqual(labelled, "Completada")
-        self.assertEqual(tables.strip_emoji(labelled, tables.TASK_EMOJI), "Completada")
-        self.assertEqual(tables.strip_emoji("Algo sin emoji", tables.TASK_EMOJI), "Algo sin emoji")
+    def test_state_pills_use_plain_labels_and_semantic_colors(self):
+        pill = tables._cell_html({"kind": "pill", "tones": {"Completada": "success"}}, "Completada")
+        self.assertIn(">Completada</span>", pill)
+        self.assertEqual(tables.STAGE_TONES["4. Demo 48h y Propuesta"], "warning")
 
 
 class InlineEditTests(unittest.TestCase):

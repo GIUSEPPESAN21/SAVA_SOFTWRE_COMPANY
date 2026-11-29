@@ -10,7 +10,7 @@ from sava_app.data import DataError, append_unique, replace_values, verify_log_c
 from sava_app.schema import (
     SCHEMA_VERSION, META_INDICATORS, serialize_workbook, text, to_number, truthy,
 )
-from sava_app.ui import active_users, attempt, cop, form_key, kpi_row, pending_id, person_name, today
+from sava_app.ui import active_users, attempt, cop, form_key, kpi_row, pending_id, percentage, person_name, plural, today
 
 
 # --- Auditoría ----------------------------------------------------------------------------
@@ -38,14 +38,14 @@ def audit_view(ctx):
     log = log.assign(_t=log["timestamp_cot"].map(text)).sort_values("_t", ascending=False)
     view = log.head(500).copy()
     view["Persona"] = view["usuario_id"].map(lambda v: names.get(text(v), text(v)))
-    st.write(f"{len(log)} registros (se muestran los 500 más recientes).")
+    st.write(f"{plural(len(log), 'registro')} (se muestran los 500 más recientes).")
     tables.rich_table([
         {"key": "t", "label": "Fecha (COT)", "kind": "muted"}, {"key": "persona", "label": "Persona", "kind": "person"},
         {"key": "modulo", "label": "Módulo", "kind": "pill", "tone": "info"}, {"key": "accion", "label": "Acción", "kind": "strong"},
         {"key": "entidad", "label": "Entidad", "kind": "muted"}, {"key": "detalle", "label": "Detalle", "kind": "text"}],
         [{"t": text(r["timestamp_cot"]).replace("T", " ")[:19], "persona": r["Persona"], "modulo": text(r["modulo"]), "accion": text(r["accion"]),
           "entidad": text(r["entidad_id"]), "detalle": text(r["detalle_cambio"])} for _, r in view.iterrows()], limit=200,
-        empty=("No hay registros con esos filtros", ""), icon="🛡️")
+        empty=("No hay registros con esos filtros", ""), icon="security")
     st.download_button("Descargar bitácora filtrada (CSV)", log.drop(columns="_t").to_csv(index=False).encode("utf-8"),
                        file_name=f"bitacora-sava-{today().isoformat()}.csv", mime="text/csv")
     tab_log.__exit__(None, None, None)
@@ -77,7 +77,7 @@ def audit_view(ctx):
 
 def team_view(ctx):
     users = ctx.data["1_Usuarios"]
-    if st.button("➕ Agregar persona", type="primary", key="tm_new"):
+    if st.button("Agregar persona", type="primary", icon=":material/person_add:", key="tm_new"):
         dialogs.person_dialog(ctx)
     tab_people, tab_manage = st.tabs(["Personas", "Gestionar una persona"])
     with tab_people:
@@ -102,7 +102,7 @@ def _people_table(ctx, users):
     """Tabla del equipo con edición en línea de los datos laborales (solo dirección)."""
     pending = int(users["correo"].map(lambda v: text(v).endswith("@sava.invalid")).sum())
     if pending:
-        theme.alert_card("warning", f"{pending} persona(s) sin correo de Google: no pueden iniciar sesión",
+        theme.alert_card("warning", f"{plural(pending, 'persona')} sin correo de Google: no pueden iniciar sesión",
                          "Escríbelo en «Gestionar una persona → Editar datos laborales».")
     if not tables.edit_toggle("tm_edit"):
         def access(r):
@@ -111,7 +111,7 @@ def _people_table(ctx, users):
                  "fee": to_number(r["honorarios_mes_cop"]), "horas": to_number(r["horas_mes_base"]), "inicio": text(r["fecha_inicio"]), "acceso": access(r)}
                 for _, r in users.iterrows()]
         tables.rich_table([
-            {"key": "nombre", "label": "Persona", "kind": "person"}, {"key": "rol", "label": "Rol", "kind": "pill", "tones": {"Lider": "violet", "Empleado": "info"}},
+            {"key": "nombre", "label": "Persona", "kind": "person"}, {"key": "rol", "label": "Rol", "kind": "pill", "tones": {"Lider": "info", "Empleado": "neutral"}},
             {"key": "area", "label": "Área", "kind": "text"}, {"key": "contrato", "label": "Contrato CPS", "kind": "muted"},
             {"key": "fee", "label": "Honorarios/mes", "kind": "money"}, {"key": "inicio", "label": "Inicio", "kind": "date"},
             {"key": "acceso", "label": "Acceso", "kind": "pill", "tones": {"Activo": "success", "Correo pendiente": "warning", "Sin acceso": "neutral"}}], rows)
@@ -122,7 +122,7 @@ def _people_table(ctx, users):
         "Área": users["area"].map(text), "Contrato": users["contrato_cps"].map(text),
         "Honorarios/mes": users["honorarios_mes_cop"].map(tables.number_or_none), "Horas base": users["horas_mes_base"].map(tables.number_or_none),
         "Inicio": users["fecha_inicio"].map(tables.to_date),
-        "Acceso": users.apply(lambda r: "⛔ Sin acceso" if not truthy(r["activo"]) else ("⏳ Correo pendiente" if text(r["correo"]).endswith("@sava.invalid") else "✅ Activo"), axis=1),
+        "Acceso": users.apply(lambda r: "Sin acceso" if not truthy(r["activo"]) else ("Correo pendiente" if text(r["correo"]).endswith("@sava.invalid") else "Activo"), axis=1),
     })
     config = {"user_id": None, "Honorarios/mes": tables.money_column("Honorarios/mes (COP)"), "Inicio": tables.date_column("Inicio"),
               "Horas base": st.column_config.NumberColumn("Horas base", min_value=0.0, max_value=300.0, step=1.0)}
@@ -199,7 +199,8 @@ def _offboarding(ctx, target, people, row):
     with st.expander("Baja o eliminación"):
         reassign = st.selectbox("Pasar sus tareas abiertas a", [""] + list(others), format_func=lambda v: others.get(v, "— (no tiene tareas abiertas) —"), key=f"reassign-{target}")
         if truthy(row["activo"]):
-            if st.button("Dar de baja (sin acceso, conserva su historial)", key=f"baja-{target}"):
+            confirmed = st.checkbox(f"Confirmo dar de baja a {people[target]}; conservará su historial.", key=f"baja-confirm-{target}")
+            if st.button("Dar de baja (sin acceso, conserva su historial)", key=f"baja-{target}", disabled=not confirmed):
                 if attempt(ctx, lambda: personal.deactivate_user(ctx.store, user, target, reassign), ok="Baja registrada"):
                     st.rerun()
         else:
@@ -329,13 +330,35 @@ def _annual_cap(ctx):
 # --- Administración -----------------------------------------------------------------------
 
 
+def _parameter_value(key, value):
+    if key.endswith("_cop"):
+        return cop(value)
+    if key.endswith("_pct"):
+        return percentage(value)
+    if key == "cierre.automatico":
+        return "Activado" if truthy(value) else "Desactivado"
+    number = to_number(value)
+    if number is not None and key in ("contratista.horas_mes_base", "setup.horas_estimadas"):
+        return f"{number:g} h"
+    if number is not None and key == "tope.uvt_cantidad":
+        return f"{number:,.0f}".replace(",", ".") + " UVT"
+    return text(value)
+
+
 def _parameter_editor(ctx, visible):
     """Edición en línea de parámetros: valores guardados juntos, autorizados contra el libro fresco (solo dirección)."""
-    st.caption("Edita el valor directamente en la tabla (precios, porcentajes, metas) y guarda los cambios juntos.")
-    frame = pd.DataFrame({"clave": visible["clave"].map(text), "Valor": visible["valor"].map(text), "Descripción": visible["descripcion"].map(text)})
-    changes = tables.editable_table(frame, "clave", ["Valor"], {"clave": st.column_config.TextColumn("Parámetro")}, "pm_editor")
+    st.caption("Revisa el valor actual con su unidad y escribe el nuevo valor sin símbolo; se guardarán juntos.")
+    frame = pd.DataFrame({
+        "clave": visible["clave"].map(text),
+        "Parámetro": visible["descripcion"].map(text),
+        "Valor actual": [_parameter_value(text(row["clave"]), row["valor"]) for _, row in visible.iterrows()],
+        "Nuevo valor": visible["valor"].map(text),
+    })
+    config = {"clave": None, "Parámetro": None, "Valor actual": None,
+              "Nuevo valor": st.column_config.TextColumn("Nuevo valor", help="Escribe el número o texto sin formato de moneda ni porcentaje.")}
+    changes = tables.editable_table(frame, "clave", ["Nuevo valor"], config, "pm_editor")
     if tables.save_bar(changes):
-        mapped = {rid: {"valor": str(cols["Valor"]).strip()[:200]} for rid, cols in changes.items()}
+        mapped = {rid: {"valor": str(cols["Nuevo valor"]).strip()[:200]} for rid, cols in changes.items()}
         if any(not v["valor"] for v in mapped.values()):
             st.error("Un valor no puede quedar vacío.")
         elif attempt(ctx, lambda: actions.apply_inline_changes(
@@ -351,7 +374,7 @@ def admin_view(ctx):
     parameters = rules.read_parameters(params)
     missing = rules.missing_parameters(params)
     if missing:
-        st.warning(f"Faltan {len(missing)} parámetros comerciales.")
+        st.warning(f"Faltan {plural(len(missing), 'parámetro comercial', 'parámetros comerciales')}.")
         if st.button(f"Cargar parámetros base (v{rules.PARAMETERS_VERSION})"):
             def update(frame):
                 for key in missing:
@@ -359,15 +382,15 @@ def admin_view(ctx):
                     frame = append_unique(frame, "clave", {"clave": key, "valor": value, "descripcion": description})
                 return frame
             if attempt(ctx, lambda: write_change(ctx.store, user, "0_Parametros", update, "cargar parámetros", rules.PARAMETERS_VERSION,
-                                                 f"{len(missing)} parámetros", check=lambda s, f: auth.check_leader(f)), ok="Parámetros cargados"):
+                                                 plural(len(missing), "parámetro"), check=lambda s, f: auth.check_leader(f)), ok="Parámetros cargados"):
                 st.rerun()
     visible = params[~params["clave"].map(text).str.startswith(auth.GOAL_PREFIX)]
     if not visible.empty:
         if not tables.edit_toggle("pm_edit"):
-            tables.rich_table([{"key": "k", "label": "Parámetro", "kind": "strong"}, {"key": "v", "label": "Valor", "kind": "pill", "tone": "info"},
-                               {"key": "d", "label": "Descripción", "kind": "muted"}],
-                              [{"k": text(r["clave"]), "v": text(r["valor"]), "d": text(r["descripcion"])} for _, r in visible.iterrows()])
-            st.caption("Activa «Editar en lote» para cambiar precios, porcentajes o metas (se guardan juntos).")
+            tables.rich_table([{"key": "p", "label": "Parámetro", "kind": "strong"}, {"key": "v", "label": "Valor actual", "kind": "strong"}],
+                              [{"p": text(r["descripcion"]) or "Parámetro adicional",
+                                "v": _parameter_value(text(r["clave"]), r["valor"])} for _, r in visible.iterrows()])
+            st.caption("Activa «Editar en lote» para cambiar precios, porcentajes, horas o metas (se guardan juntos).")
         else:
             _parameter_editor(ctx, visible)
     tab_params.__exit__(None, None, None)
@@ -375,8 +398,8 @@ def admin_view(ctx):
         _goals_admin(ctx)
     tab_diag.__enter__()
     st.write(f"Contrato `{SCHEMA_VERSION}` · rama `{ctx.config.branch}` · archivo `{ctx.config.workbook_path}`")
-    st.write("Cifrado de datos confidenciales: " + ("✅ activo" if ctx.config.data_key else "⚠️ desactivado (falta security.data_key)"))
-    st.write("Google Workspace: " + ("✅ configurado" if ctx.config.google else "⚠️ desactivado"))
+    st.write("Cifrado de datos confidenciales: " + ("Activo" if ctx.config.data_key else "Desactivado (falta security.data_key)"))
+    st.write("Google Workspace: " + ("Configurado" if ctx.config.google else "Desactivado"))
     tables.rich_table([{"key": "h", "label": "Hoja", "kind": "strong"}, {"key": "n", "label": "Filas", "kind": "number"}],
                       [{"h": n, "n": len(f)} for n, f in data.items()])
     for warning in ctx.warnings:

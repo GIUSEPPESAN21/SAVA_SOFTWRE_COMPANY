@@ -13,52 +13,25 @@ import streamlit as st
 
 from sava_app import theme
 from sava_app.schema import text, to_number
-
-STAGE_EMOJI = {
-    "1. Prospecto nuevo": "🔵", "2. Contacto": "🟣", "3. Diagnóstico 30m": "🟡", "4. Demo 48h y Propuesta": "🟠",
-    "5. Cierre": "🟢", "6. Instalación": "🛠️", "7. SAVA Care": "💙", "Perdido": "⚫",
-}
-TASK_EMOJI = {"Pendiente": "⚪", "En progreso": "🔵", "En revisión": "🟠", "Completada": "🟢"}
-PRIORITY_EMOJI = {"Urgente": "🔴", "Alta": "🟠", "Media": "🔵", "Baja": "⚪"}
-EVENT_EMOJI = {"Programada": "🗓️", "Realizada": "✅", "Cancelada": "✖️"}
-
-
-def with_emoji(value, mapping):
-    value = text(value)
-    return f"{mapping.get(value, '')} {value}".strip()
-
-
-def strip_emoji(value, mapping):
-    """Inversa de ``with_emoji``: devuelve el valor del contrato."""
-    value = text(value)
-    for known in mapping:
-        if value.endswith(known):
-            return known
-    return value
-
+from sava_app.ui import cop, date_short, plural
 
 # --- tabla rica (HTML) ------------------------------------------------------------------------------------
 
-MONTHS_SHORT_ES = ("ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic")
 STAGE_TONES = {
-    "1. Prospecto nuevo": "violet", "2. Contacto": "info", "3. Diagnóstico 30m": "warning", "4. Demo 48h y Propuesta": "orange",
-    "5. Cierre": "success", "6. Instalación": "teal", "7. SAVA Care": "info", "Perdido": "neutral",
+    "1. Prospecto nuevo": "info", "2. Contacto": "info", "3. Diagnóstico 30m": "warning", "4. Demo 48h y Propuesta": "warning",
+    "5. Cierre": "success", "6. Instalación": "success", "7. SAVA Care": "success", "Perdido": "neutral",
 }
 EVENT_TONES = {"Programada": "info", "Realizada": "success", "Cancelada": "neutral"}
 
 
 def money_text(value):
     """1350000 -> «$ 1.350.000» (puntos de miles, sin decimales); vacío -> «—»."""
-    number = number_or_none(value)
-    if number is None:
-        return "—"
-    return "$ " + f"{number:,.0f}".replace(",", ".")
+    return cop(value)
 
 
 def date_text(value):
     """ISO/datetime/date -> «20 nov 2026»; vacío o inválido -> «—»."""
-    day = value if isinstance(value, date) and not isinstance(value, datetime) else (value.date() if isinstance(value, datetime) else to_date(value))
-    return f"{day.day} {MONTHS_SHORT_ES[day.month - 1]} {day.year}" if day else "—"
+    return date_short(value)
 
 
 _WIDTHS = {
@@ -141,14 +114,14 @@ def rich_table_html(columns, rows, limit=500):
             f'<thead><tr>{head}</tr></thead><tbody>{"".join(body)}</tbody></table></div>')
 
 
-def rich_table(columns, rows, empty=("No hay datos todavía", ""), limit=500, icon="📭"):
+def rich_table(columns, rows, empty=("No hay datos todavía", ""), limit=500, icon="inventory_2"):
     """Dibuja la tabla rica; sin filas muestra un estado vacío amable en vez de una grilla en blanco."""
     if not rows:
         theme.empty_state(empty[0], empty[1], icon)
         return
     st.markdown(rich_table_html(columns, rows, limit), unsafe_allow_html=True)
     if len(rows) > limit:
-        st.caption(f"Mostrando {limit} de {len(rows)} filas.")
+        st.caption(f"Mostrando {limit} de {plural(len(rows), 'fila')}.")
 
 
 def _thousands(value):
@@ -163,7 +136,7 @@ def goal_table(goals, with_person=True):
     columns = ([{"key": "persona", "label": "Persona", "kind": "person"}] if with_person else []) + [
         {"key": "indicador", "label": "Indicador", "kind": "strong"}, {"key": "logro", "label": "Logrado / objetivo", "kind": "text"},
         {"key": "avance", "label": "Avance", "kind": "progress", "tone": "info"}]
-    rich_table(columns, rows, empty=("Aún no hay metas este mes", "Las define una persona líder en Administración → Metas del equipo."), icon="🎯")
+    rich_table(columns, rows, empty=("Aún no hay metas este mes", "Las define una persona líder en Administración → Metas del equipo."), icon="flag")
 
 
 def liquidation_table(liq, users):
@@ -178,10 +151,10 @@ def liquidation_table(liq, users):
         {"key": "bono", "label": "Bono equipo", "kind": "money"}, {"key": "extra", "label": "Horas extra", "kind": "money"},
         {"key": "total", "label": "Total", "kind": "money"},
         {"key": "estado", "label": "Estado", "kind": "pill", "tones": {"Calculada": "warning", "Pagada": "success"}}, {"key": "pagado", "label": "Pagado el", "kind": "date"}],
-        rows, empty=("Sin liquidaciones guardadas", ""), icon="💰")
+        rows, empty=("Sin liquidaciones guardadas", ""), icon="payments")
 
 
-def edit_toggle(key, label="✏️ Editar en lote"):
+def edit_toggle(key, label="Editar en lote"):
     """Interruptor para pasar de la vista de lectura a la edición en línea."""
     return st.toggle(label, key=key, help="Cambia celdas directamente y guarda todo junto.")
 
@@ -197,7 +170,7 @@ def money_column(label, help=None):  # noqa: A002
 
 
 def progress_column(label, maximum=100):
-    return st.column_config.ProgressColumn(label, min_value=0, max_value=maximum, format="%d%%")
+    return st.column_config.ProgressColumn(label, min_value=0, max_value=maximum, format="%d %%")
 
 
 def date_column(label, editable=False):
@@ -284,8 +257,8 @@ def save_bar(changes, label="Guardar cambios"):
         st.caption("Haz clic en una celda, cámbiala y guarda todo junto. Las columnas en gris no se editan aquí.")
         return False
     columns = sorted({c for v in changes.values() for c in v})
-    st.info(f"{len(changes)} fila(s) con cambios en: {', '.join(columns)}")
-    return st.button(f"{label} ({len(changes)})", type="primary")
+    st.info(f"{plural(len(changes), 'fila')} con cambios en: {', '.join(columns)}")
+    return st.button(f"{label} ({len(changes)})", type="primary", icon=":material/save:")
 
 
 def show_dataframe(frame, config=None, height=None):

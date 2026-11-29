@@ -245,6 +245,14 @@ class ViewSmokeTests(unittest.TestCase):
         self.assertNotIn("$2b$12$hashdeprueba", admin)
         self.assertIn("password_hash", admin)  # aviso de diagnóstico: la columna tiene un valor heredado
 
+    def test_admin_parameters_use_human_labels_and_formatted_units(self):
+        admin = rendered_text(self.open_section("lider", "Administración"))
+        self.assertIn("Care", admin)
+        self.assertIn("$ 85.000", admin)
+        self.assertNotIn("precio.care_mensual_cop", admin)
+        from sava_app.views_master import _parameter_value
+        self.assertEqual(_parameter_value("reparto.ceo_pct", "60"), "60 %")
+
     def test_calendar_states_its_real_limits(self):
         text = rendered_text(self.open_section("empleado", "Calendario"))
         self.assertIn("la app no envía correos", text)
@@ -356,10 +364,10 @@ class FormSubmitTests(unittest.TestCase):
     def test_sales_view_offers_dialog_entry_points_and_quick_actions(self):
         app = self.open_section("lider", "Ventas y clientes")
         labels = [item.label for item in app.button]
-        self.assertIn("➕ Nuevo prospecto", labels)
-        self.assertIn("💰 Registrar pago", labels)
+        self.assertIn("Nuevo prospecto", labels)
+        self.assertIn("Registrar pago", labels)
         calendar = self.open_section("lider", "Calendario")
-        self.assertIn("➕ Agendar reunión", [item.label for item in calendar.button])
+        self.assertIn("Agendar reunión", [item.label for item in calendar.button])
 
     def test_employee_moves_own_card_and_cannot_see_authorize_extra_hours(self):
         app = self.open_section("empleado", "Tareas y metas")
@@ -424,11 +432,11 @@ class DecemberScenarioTests(unittest.TestCase):
 
     def test_leader_command_center_and_payroll_show_the_plan_numbers(self):
         center = rendered_text(self.open_section("ceo", "Centro de mando"))
-        self.assertIn("COP 6.850.000", center)           # ventas del mes = meta de diciembre
-        self.assertIn("COP 4.795.000", center)           # queda al CEO (60 % + reserva)
+        self.assertIn("$ 6.850.000", center)           # ventas del mes = meta de diciembre
+        self.assertIn("$ 4.795.000", center)           # queda al CEO (60 % + reserva)
         self.assertIn("Escalón superior", center)        # 4 cierres: ya vende al 13 % / 7 %
         payroll = self.open_section("ceo", "Liquidación")
-        self.assertTrue(any(str(m.value) == "COP 685.000" for m in payroll.metric) or "COP 685.000" in rendered_text(payroll))
+        self.assertTrue(any(str(m.value) == "$ 685.000" for m in payroll.metric) or "$ 685.000" in rendered_text(payroll))
 
     def test_leader_audit_verifies_chain_and_team_view_lists_everyone(self):
         audit = self.open_section("ceo", "Auditoría")
@@ -457,10 +465,10 @@ class DecemberScenarioTests(unittest.TestCase):
     def test_seller_sees_only_her_data_her_own_pay_and_cannot_register_payments(self):
         for section in ("Mi día", "Ventas y clientes", "Mi liquidación", "Tareas y metas", "Calendario"):
             text_ = rendered_text(self.open_section("isabela", section))
-            for secret in ("Cliente V2", "Cliente V3", "Cliente V4", "723.583", "COP 4.795.000", "COP 685.000", "ceo@example.test"):
+            for secret in ("Cliente V2", "Cliente V3", "Cliente V4", "723.583", "$ 4.795.000", "$ 685.000", "ceo@example.test"):
                 self.assertNotIn(secret, text_, f"{secret!r} visible en «{section}»")
         mine = rendered_text(self.open_section("isabela", "Mi liquidación"))
-        self.assertIn("COP 298.583", mine)  # su total, igual que la tabla del plan comercial
+        self.assertIn("$ 298.583", mine)  # su total, igual que la tabla del plan comercial
         sales = self.open_section("isabela", "Ventas y clientes")
         self.assertNotIn("Monto recibido (COP)", [i.label for i in sales.number_input])
 

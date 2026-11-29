@@ -17,8 +17,8 @@ WEEKDAYS_SHORT = ("Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom")
 KIND_MEETING, KIND_TASK, KIND_CLOSE = "reunion", "tarea", "cierre"
 KIND_LABELS = {KIND_MEETING: "Reuniones", KIND_TASK: "Vencimientos de tareas", KIND_CLOSE: "Cierres de venta"}
 EVENT_TONES = {
-    "Privada Interna": "violet", "Sesión Quincenal Equipo": "teal", "Diagnóstico Cliente (30m)": "info",
-    "Demo Cliente (48h)": "orange", "Instalación SAVA Setup": "pink",
+    "Privada Interna": "info", "Sesión Quincenal Equipo": "success", "Diagnóstico Cliente (30m)": "info",
+    "Demo Cliente (48h)": "warning", "Instalación SAVA Setup": "danger",
 }
 MAX_CHIPS = 3
 
@@ -182,7 +182,7 @@ def agenda_item_html(item):
 
 def agenda_html(items, today=None, empty="No hay nada programado."):
     if not items:
-        return f'<div class="sv-empty"><div class="big">🗓️</div><b>{escape(empty)}</b></div>'
+        return f'<div class="sv-empty" role="status"><b>{escape(empty)}</b></div>'
     out = []
     for day, day_items in group_by_day(items).items():
         tag = " · hoy" if today and day == today else ""

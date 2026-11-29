@@ -1,10 +1,12 @@
 """Calendario (lógica pura y pantalla), tabla rica en HTML y componentes del tema. Todo offline."""
 import unittest
+import re
 from datetime import date
 
 from streamlit.testing.v1 import AppTest
 
 from sava_app import agenda, insights, tables, theme
+from sava_app import ui
 from support import sample_workbook
 from test_startup_and_views import rendered_text
 from test_master_features import december_store
@@ -85,7 +87,7 @@ class RichTableTests(unittest.TestCase):
         html = tables.rich_table_html(self.COLUMNS, [{"n": '<img src=x onerror=alert(1)>', "e": "Activo", "m": 1350000, "p": 140, "d": "2026-11-20"}])
         self.assertNotIn("<img", html)
         self.assertIn("&lt;img", html)
-        for expected in ("$ 1.350.000", "20 nov 2026", "100%", "#14532D"):  # progreso acotado a 100 % y tono «success» de la pastilla
+        for expected in ("$ 1.350.000", "20 nov 2026", "100 %", "#14532D"):  # progreso acotado a 100 % y tono «success» de la pastilla
             self.assertIn(expected, html)
 
     def test_empty_values_become_dashes_and_unknown_tones_are_neutral(self):
@@ -120,15 +122,29 @@ class ThemeComponentTests(unittest.TestCase):
         self.assertNotIn("<b>", theme.pill_html("<b>x</b>", "danger"))
         funnel = theme.funnel_html([("Etapa <i>", 4, None, "#123456"), ("Siguiente", 2, 50, "#654321")])
         self.assertNotIn("<i>", funnel)
-        self.assertIn("50% de la anterior", funnel)
+        self.assertIn("50 % de la anterior", funnel)
         self.assertNotIn("<u>", theme.timeline_html([("hoy", "<u>hizo algo</u>", "Ana")]))
         self.assertIn("&lt;u&gt;", theme.timeline_html([("hoy", "<u>hizo algo</u>", "Ana")]))
 
     def test_bar_is_clamped_and_avatar_is_stable(self):
         self.assertIn("width:100%", theme.bar_html(250))
+        self.assertIn("100 %", theme.bar_html(250))
         self.assertIn("width:0%", theme.bar_html(-5))
         self.assertEqual(theme.avatar_color("Ana"), theme.avatar_color("Ana"))
         self.assertEqual(theme.initials("ana maría pérez"), "AM")
+
+    def test_shared_localized_formats_and_real_spanish_plurals(self):
+        self.assertEqual(ui.cop(1234567), "$ 1.234.567")
+        self.assertEqual(ui.date_short(date(2026, 11, 20)), "20 nov 2026")
+        self.assertEqual(ui.percentage(60), "60 %")
+        self.assertEqual(ui.plural(1, "cierre"), "1 cierre")
+        self.assertEqual(ui.plural(4, "cierre"), "4 cierres")
+
+    def test_theme_uses_only_semantic_tones_and_font_tokens(self):
+        self.assertEqual(set(theme.TONES), {"info", "success", "warning", "danger", "neutral"})
+        self.assertNotRegex(theme.CSS, r"font-size:\s*[\d.]+(?:rem|px)")
+        used_sizes = set(re.findall(r"font-size:\s*var\(--font-(\d+)\)", theme.CSS))
+        self.assertLessEqual(len(used_sizes), 7)
 
 
 class InsightsExtrasTests(unittest.TestCase):
