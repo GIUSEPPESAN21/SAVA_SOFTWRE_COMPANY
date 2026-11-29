@@ -104,19 +104,17 @@ def _people_table(ctx, users):
     if pending:
         theme.alert_card("warning", f"{pending} persona(s) sin correo de Google: no pueden iniciar sesión",
                          "Escríbelo en «Gestionar una persona → Editar datos laborales».")
-    if not tables.edit_toggle("tm_edit"):
-        def access(r):
-            return "Sin acceso" if not truthy(r["activo"]) else ("Correo pendiente" if text(r["correo"]).endswith("@sava.invalid") else "Activo")
-        rows = [{"nombre": text(r["nombre_completo"]), "rol": text(r["rol"]), "area": text(r["area"]), "contrato": text(r["contrato_cps"]),
-                 "fee": to_number(r["honorarios_mes_cop"]), "horas": to_number(r["horas_mes_base"]), "inicio": text(r["fecha_inicio"]), "acceso": access(r)}
-                for _, r in users.iterrows()]
-        tables.rich_table([
-            {"key": "nombre", "label": "Persona", "kind": "person"}, {"key": "rol", "label": "Rol", "kind": "pill", "tones": {"Lider": "violet", "Empleado": "info"}},
-            {"key": "area", "label": "Área", "kind": "text"}, {"key": "contrato", "label": "Contrato CPS", "kind": "muted"},
-            {"key": "fee", "label": "Honorarios/mes", "kind": "money"}, {"key": "inicio", "label": "Inicio", "kind": "date"},
-            {"key": "acceso", "label": "Acceso", "kind": "pill", "tones": {"Activo": "success", "Correo pendiente": "warning", "Sin acceso": "neutral"}}], rows)
-        st.caption("Activa «Editar en lote» para corregir área, contrato, honorarios u horas base (las horas base solo se ven en ese modo).")
-        return
+    def access(r):
+        return "Sin acceso" if not truthy(r["activo"]) else ("Correo pendiente" if text(r["correo"]).endswith("@sava.invalid") else "Activo")
+    rows = [{"nombre": text(r["nombre_completo"]), "rol": text(r["rol"]), "area": text(r["area"]), "contrato": text(r["contrato_cps"]),
+             "fee": to_number(r["honorarios_mes_cop"]), "horas": to_number(r["horas_mes_base"]), "inicio": text(r["fecha_inicio"]), "acceso": access(r)}
+            for _, r in users.iterrows()]
+    tables.rich_table([
+        {"key": "nombre", "label": "Persona", "kind": "person"}, {"key": "rol", "label": "Rol", "kind": "pill", "tones": {"Lider": "violet", "Empleado": "info"}},
+        {"key": "area", "label": "Área", "kind": "text"}, {"key": "contrato", "label": "Contrato CPS", "kind": "muted"},
+        {"key": "fee", "label": "Honorarios/mes", "kind": "money"}, {"key": "inicio", "label": "Inicio", "kind": "date"},
+        {"key": "acceso", "label": "Acceso", "kind": "pill", "tones": {"Activo": "success", "Correo pendiente": "warning", "Sin acceso": "neutral"}}], rows)
+    st.caption("Para corregir área, contrato, honorarios u horas base, elige a la persona abajo.")
     frame = pd.DataFrame({
         "user_id": users["user_id"].map(text), "Nombre": users["nombre_completo"].map(text), "Rol": users["rol"].map(text),
         "Área": users["area"].map(text), "Contrato": users["contrato_cps"].map(text),
@@ -366,7 +364,7 @@ def _parameter_editor(ctx, visible):
                         st.column_config.NumberColumn("Valor", format="%g %%", min_value=0, max_value=100) if kind == "pct" else
                         st.column_config.TextColumn("Valor"))
         config = {"clave": None, "Parámetro": st.column_config.TextColumn("Parámetro", width="large"), "Valor": value_column}
-        changes.update(tables.editable_table(frame, "clave", ["Valor"], config, f"pm_editor_{kind}", height=48 + 36 * len(frame)))
+        changes.update(tables.editable_table(frame, "clave", ["Valor"], config, f"pm_editor_{kind}", all_rows=True))
     if tables.save_bar(changes):
         mapped = {rid: {"valor": _param_text(rid, cols["Valor"])} for rid, cols in changes.items()}
         if any(not v["valor"] for v in mapped.values()):

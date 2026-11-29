@@ -117,24 +117,22 @@ def _table(ctx, sales):
             return round(100 * (1 - actions.pending_amount(row, data["8_Pagos"]) / value))
         return None
 
-    if not bar[1].toggle(":material/edit: Editar en lote", key="sv_edit", help="Cambia celdas directamente y guarda todo junto."):
-        rows = [{"empresa": text(r["empresa_nombre"]), "etapa": text(r["etapa_embudo"]), "producto": text(r["producto"]), "valor": to_number(r["valor_unico_cop"]),
-                 "cobro": collected_pct(r), "vendedor": person_name(data["1_Usuarios"], r["vendedor_id"]) if text(r["vendedor_id"]) else "",
-                 "decisor": text(r["contacto_nombre"]), "telefono": text(r["telefono"]), "pago": text(r["forma_pago"]), "cierre": text(r["fecha_cierre"])}
-                for _, r in view.iterrows()]
-        tables.rich_table([
-            {"key": "empresa", "label": "Cliente", "kind": "stack", "extra": "producto", "width": "17%"},
-            {"key": "etapa", "label": "Etapa", "kind": "pill", "tones": tables.STAGE_TONES, "strip_prefix": True, "width": "18%"},
-            {"key": "valor", "label": "Valor", "kind": "money", "width": "11%"},
-            {"key": "cobro", "label": "Cobrado", "kind": "progress", "tone": "success", "width": "9%"},
-            {"key": "vendedor", "label": "Vendedor", "kind": "person", "width": "11%"},
-            {"key": "decisor", "label": "Decisor", "kind": "text", "width": "10%"},
-            {"key": "telefono", "label": "Teléfono", "kind": "muted", "nowrap": True, "width": "12%"},
-            {"key": "cierre", "label": "Cierre", "kind": "date", "width": "12%"}],
-            rows,
-            empty=("No hay ventas con esos filtros", "Quita un filtro o crea un prospecto nuevo."), icon="🔎")
-        st.caption(f"{len(rows)} venta(s). Activa «Editar en lote» para corregir decisor, teléfono o forma de pago.")
-        return
+    rows = [{"empresa": text(r["empresa_nombre"]), "etapa": text(r["etapa_embudo"]), "producto": text(r["producto"]), "valor": to_number(r["valor_unico_cop"]),
+             "cobro": collected_pct(r), "vendedor": person_name(data["1_Usuarios"], r["vendedor_id"]) if text(r["vendedor_id"]) else "",
+             "decisor": text(r["contacto_nombre"]), "telefono": text(r["telefono"]), "pago": text(r["forma_pago"]), "cierre": text(r["fecha_cierre"])}
+            for _, r in view.iterrows()]
+    tables.rich_table([
+        {"key": "empresa", "label": "Cliente", "kind": "stack", "extra": "producto", "width": "17%"},
+        {"key": "etapa", "label": "Etapa", "kind": "pill", "tones": tables.STAGE_TONES, "strip_prefix": True, "width": "18%"},
+        {"key": "valor", "label": "Valor", "kind": "money", "width": "11%"},
+        {"key": "cobro", "label": "Cobrado", "kind": "progress", "tone": "success", "width": "9%"},
+        {"key": "vendedor", "label": "Vendedor", "kind": "person", "width": "11%"},
+        {"key": "decisor", "label": "Decisor", "kind": "text", "width": "10%"},
+        {"key": "telefono", "label": "Teléfono", "kind": "muted", "nowrap": True, "width": "12%"},
+        {"key": "cierre", "label": "Cierre", "kind": "date", "width": "12%"}],
+        rows,
+        empty=("No hay ventas con esos filtros", "Quita un filtro o crea un prospecto nuevo."), icon="🔎")
+    st.caption(f"{len(rows)} {'venta' if len(rows) == 1 else 'ventas'}. Para corregir decisor, teléfono o forma de pago, elige la venta abajo.")
     frame = pd.DataFrame({
         "venta_id": view["venta_id"].map(text), "Empresa": view["empresa_nombre"].map(text),
         "Etapa": view["etapa_embudo"].map(lambda v: tables.with_emoji(v, tables.STAGE_EMOJI)), "Producto": view["producto"].map(text),
