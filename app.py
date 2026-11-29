@@ -2,6 +2,7 @@ import streamlit as st
 
 from sava_app import flow, session
 from sava_app.auth import AccessError, is_leader, scope_workbook
+from sava_app import theme
 from sava_app.branding import BRAND_NAME, ICON_PATH, load_logo
 from sava_app.config import SETUP_EXAMPLE, load_config
 from sava_app.data import DataError
@@ -20,7 +21,8 @@ st.set_page_config(
 
 
 def _header(subtitle):
-    st.image(load_logo(), width=250)
+    theme.inject()
+    st.image(load_logo(), width=230)
     st.title(BRAND_NAME)
     st.caption(subtitle)
 
@@ -38,16 +40,24 @@ def _show_setup(problems):
 
 
 def _require_login():
-    _header("Espacio interno de trabajo")
-    st.write("Inicia sesión con la cuenta corporativa autorizada para acceder.")
-    if st.button("Iniciar sesión", type="primary"):
-        try:
-            st.login()
-        except ModuleNotFoundError:
-            st.error("Falta la dependencia Authlib en el despliegue (requirements.txt); reinicia la app tras actualizarla.")
-        except Exception as exc:  # nunca se muestra el mensaje: podría contener valores de Secrets
-            st.error(f"El inicio de sesión OIDC no está configurado correctamente ({type(exc).__name__}); "
-                     "revisa la sección [auth] de Secrets y las URIs de redirección en Google Cloud.")
+    theme.inject()
+    left, right = st.columns([1.2, 1], gap="large")
+    with left:
+        theme.login_hero()
+    with right:
+        st.markdown("<div style='height:3.5rem'></div><p class='sv-kicker'>Acceso del equipo</p>", unsafe_allow_html=True)
+        st.title(BRAND_NAME)
+        st.write("Inicia sesión con tu cuenta de Google autorizada para entrar a tu espacio de trabajo.")
+        if st.button("Iniciar sesión", type="primary"):
+            try:
+                st.login()
+            except ModuleNotFoundError:
+                st.error("Falta la dependencia Authlib en el despliegue (requirements.txt); reinicia la app tras actualizarla.")
+            except Exception as exc:  # nunca se muestra el mensaje: podría contener valores de Secrets
+                st.error(f"El inicio de sesión OIDC no está configurado correctamente ({type(exc).__name__}); "
+                         "revisa la sección [auth] de Secrets y las URIs de redirección en Google Cloud.")
+        st.caption("¿Sin acceso? Pide a la dirección que te agregue con tu correo de Google.")
+        theme.footer()
 
 
 config, problems = load_config(st.secrets)

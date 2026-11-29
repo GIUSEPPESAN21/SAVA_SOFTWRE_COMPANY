@@ -5,7 +5,7 @@ from sava_app import auth, rules
 from sava_app.data import DataError, append_unique, replace_values, write_change, write_multi
 from sava_app.proposals import build_proposal
 from sava_app.schema import CLOSED_STAGES, PAYMENT_CONCEPTS, SALE_STAGES, filter_rows, text, to_number
-from sava_app.ui import active_users, attempt, cop, form_key, pending_id, person_name, sale_label, show_table, today
+from sava_app.ui import active_users, attempt, cop, form_key, kpi_row, pending_id, person_name, sale_label, show_table, today
 
 SALE_PRODUCTS = ("SAVA Stock (Licencia)", "SAVA Stock (Suscripción)", "SAVA Flow", "SAVA Setup", "SAVA Care")
 SEGMENTS = ("Pyme (<=10 empleados)", "Empresa (>10 empleados)")
@@ -22,26 +22,48 @@ def sales_view(ctx):
     sales = data["2_Clientes_Ventas"]
     st.caption("SAVA complementa el facturador del cliente (Alegra/Siigo): no emite factura ante la DIAN. "
                "Para que una comisión cuente, el cliente debe estar registrado a nombre del vendedor ANTES del cierre.")
-    with st.expander("Registrar prospecto o venta", expanded=sales.empty):
+    labels = ["Embudo", "Registrar prospecto", "Cambiar etapa"] + (["Pagos recibidos"] if auth.is_leader(user) else []) + ["Propuestas"]
+    tabs = st.tabs(labels)
+    tab_list, tab_new, tab_stage = tabs[0], tabs[1], tabs[2]
+    tab_pay = tabs[3] if auth.is_leader(user) else None
+    tab_prop = tabs[-1]
+    with tab_new:
         _new_sale_form(ctx)
     if sales.empty:
-        st.info("Todavía no hay ventas visibles para ti.")
+        with tab_list:
+            st.info("Todavía no hay ventas visibles para ti. Registra el primer prospecto en la pestaña «Registrar prospecto».")
         return
-    st.subheader("Ventas y oportunidades")
+    tab_list.__enter__()
     if not auth.is_leader(user):
         st.caption("Ves los prospectos que registraste con todo su detalle y, de las demás ventas ligadas a tus tareas, solo lo básico.")
-    columns = [c for c in sales.columns if c not in ("autorizacion_datos_1581",)] if auth.is_leader(user) else \
-        ["venta_id", "empresa_nombre", "ciudad", "segmento", "etapa_embudo", "producto", "contacto_nombre", "telefono"]
-    view = sales.copy()
-    view["vendedor_id"] = view["vendedor_id"].map(lambda v: person_name(data["1_Usuarios"], v) if text(v) else "")
-    show_table(view, [c for c in columns if c in view.columns])
-    with st.expander("Cambiar etapa"):
+    _pipeline_table(ctx, sales)
+    tab_list.__exit__(None, None, None)
+    with tab_stage:
         _stage_form(ctx)
-    if auth.is_leader(user):
-        with st.expander("Registrar pago recibido"):
+    if tab_pay is not None:
+        with tab_pay:
             _payment_form(ctx)
-    with st.expander("Generar propuesta (Word)"):
+    with tab_prop:
         _proposal_form(ctx)
+
+
+def _pipeline_table(ctx, sales):
+    data, user = ctx.data, ctx.user
+    open_sales = sales[~sales["etapa_embudo"].map(text).isin(CLOSED_STAGES + ("Perdido",))]
+    open_value = sum(to_number(v) or 0.0 for v in open_sales["valor_unico_cop"])
+    kpi_row([("En el embudo", len(open_sales), None),
+             ("Cerradas", int(sales["etapa_embudo"].map(text).isin(CLOSED_STAGES).sum()), None),
+             ("Valor en el embudo", cop(open_value) if open_value else "—", None)])
+    view = sales.copy()
+    view["Vendedor"] = view["vendedor_id"].map(lambda v: person_name(data["1_Usuarios"], v) if text(v) else "")
+    view["Valor"] = view["valor_unico_cop"].map(lambda v: cop(to_number(v)) if to_number(v) else "")
+    view["Recaudado"] = view["monto_recaudado_cop"].map(lambda v: cop(to_number(v)) if to_number(v) else "")
+    if auth.is_leader(user):
+        columns = ["empresa_nombre", "contacto_nombre", "ciudad", "producto", "etapa_embudo", "Vendedor", "Valor", "Recaudado"]
+    else:
+        columns = ["empresa_nombre", "contacto_nombre", "telefono", "ciudad", "producto", "etapa_embudo", "Valor"]
+    show_table(view, columns, {"empresa_nombre": "Empresa", "contacto_nombre": "Decisor", "telefono": "Teléfono", "ciudad": "Ciudad",
+                               "producto": "Producto", "etapa_embudo": "Etapa"})
 
 
 def _new_sale_form(ctx):

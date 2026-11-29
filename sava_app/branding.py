@@ -16,3 +16,17 @@ def load_logo():
     if not image.startswith(_PNG_SIGNATURE):
         raise RuntimeError("El archivo oficial del logo de SAVA no tiene un formato PNG válido.")
     return image
+
+
+LOGO_WHITE_PATH = ASSET_DIRECTORY / "logo-sava-blanco.png"
+MARK_WHITE_PATH = ASSET_DIRECTORY / "colibri-blanco.png"
+TAGLINE = "Controla tu inventario. Vende más. Sin complicarte."
+
+
+def data_uri(path):
+    """Imagen como data-URI para incrustarla en HTML (nunca falla la página si falta el archivo)."""
+    import base64
+    try:
+        return "data:image/png;base64," + base64.b64encode(Path(path).read_bytes()).decode("ascii")
+    except OSError:
+        return ""

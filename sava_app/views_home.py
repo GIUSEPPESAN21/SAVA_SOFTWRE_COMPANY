@@ -4,7 +4,7 @@ from datetime import datetime
 import pandas as pd
 import streamlit as st
 
-from sava_app import auth, insights, rules
+from sava_app import auth, insights, rules, theme
 from sava_app.schema import COT, text, to_number
 from sava_app.ui import cop, kpi_row, person_name, today
 
@@ -18,8 +18,9 @@ def greeting(user):
 def command_center(ctx):
     data, user, live = ctx.data, ctx.user, ctx.live
     parameters = rules.read_parameters(data["0_Parametros"])
-    st.subheader(greeting(user))
-    st.caption(f"Centro de mando · {today().strftime('%d/%m/%Y')} · periodo {live.get('periodo', '')}")
+    theme.hero("Centro de mando · perfil maestro", greeting(user),
+               "Así va SAVA hoy: ventas frente a la meta, escalón de comisión, embudo y equipo.",
+               (today().strftime("%d/%m/%Y"), f"Periodo {live.get('periodo', '')}", "Controla tu inventario. Vende más."))
     for level, message in insights.month_alerts(data, parameters, today()):
         {"error": st.error, "warning": st.warning}.get(level, st.info)(message)
     if live.get("error"):
@@ -45,29 +46,33 @@ def command_center(ctx):
 
     left, right = st.columns([3, 2])
     with left:
-        st.markdown("**Embudo de ventas**")
+        theme.section("Embudo de ventas", "ventas por etapa")
         funnel = insights.funnel(data["2_Clientes_Ventas"])
-        st.bar_chart(pd.DataFrame({"Ventas": list(funnel.values())}, index=list(funnel)), horizontal=True)
+        st.bar_chart(pd.DataFrame({"Ventas": list(funnel.values())}, index=list(funnel)), horizontal=True, color="#2563EB")
     with right:
-        st.markdown("**Metas del equipo**")
+        theme.section("Metas del equipo", "avance del mes")
         goals = live.get("metas", [])
         if goals:
             st.dataframe(pd.DataFrame(goals)[["Persona", "Indicador", "Objetivo", "Logrado", "Avance %"]], hide_index=True)
         else:
             st.caption("Aún no hay metas del mes (Tareas y metas).")
-    st.markdown("**Avance del equipo**")
-    st.dataframe(pd.DataFrame(rules.personal_progress(data["3_Tareas"], data["1_Usuarios"])), hide_index=True)
-    usage = rules.hours_usage(data["3_Tareas"], data["1_Usuarios"], parameters, today().strftime("%Y-%m"))
-    if usage:
-        st.markdown("**Horas del mes**")
-        st.dataframe(pd.DataFrame(usage).drop(columns="id"), hide_index=True)
+    theme.section("Equipo", "tareas y horas")
+    tab_progress, tab_hours = st.tabs(["Avance del equipo", "Horas del mes"])
+    with tab_progress:
+        st.dataframe(pd.DataFrame(rules.personal_progress(data["3_Tareas"], data["1_Usuarios"])), hide_index=True)
+    with tab_hours:
+        usage = rules.hours_usage(data["3_Tareas"], data["1_Usuarios"], parameters, today().strftime("%Y-%m"))
+        if usage:
+            st.dataframe(pd.DataFrame(usage).drop(columns="id"), hide_index=True)
+        else:
+            st.caption("Aún no hay horas registradas este mes.")
     _upcoming(ctx)
 
 
 def my_day(ctx):
     data, user, live = ctx.data, ctx.user, ctx.live
-    st.subheader(greeting(user))
-    st.caption(f"Mi día · {today().strftime('%d/%m/%Y')}")
+    theme.hero("Mi día", greeting(user), "Tus tareas, tus metas y tu pago estimado, en un solo lugar.",
+               (today().strftime("%d/%m/%Y"), f"Periodo {live.get('periodo', '')}", user.get("area") or "Equipo SAVA"))
     overdue, due_today, upcoming = insights.tasks_due(data["3_Tareas"], user["id"], today())
     own_row = (live.get("liquidacion") or {}).get("filas", [])
     kpi_row([
@@ -88,7 +93,7 @@ def my_day(ctx):
                          hide_index=True)
     goals = live.get("metas", [])
     if goals:
-        st.markdown("**Mis metas del mes**")
+        theme.section("Mis metas del mes")
         for goal in goals:
             st.progress(min(goal["Avance %"] / 100, 1.0), text=f"{goal['Indicador']}: {goal['Logrado']:.0f} / {goal['Objetivo']:.0f}")
     if own_row:
@@ -102,7 +107,7 @@ def my_day(ctx):
 
 def _upcoming(ctx):
     from sava_app.views import events_frame
-    st.markdown("**Próximos eventos**")
+    theme.section("Próximos eventos", "siguientes 14 días")
     upcoming = events_frame(ctx, days=14)
     if upcoming.empty:
         st.caption("No hay reuniones próximas visibles para ti.")
