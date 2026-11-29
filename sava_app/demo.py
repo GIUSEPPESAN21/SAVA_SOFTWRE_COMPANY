@@ -132,4 +132,3 @@ class DemoStore:
 
     def file_exists(self, path):
         return path in self._files
-
