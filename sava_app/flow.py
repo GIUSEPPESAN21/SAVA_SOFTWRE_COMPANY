@@ -38,6 +38,8 @@ def open_session(store, config, email, state, force=False, clock=time.monotonic)
                 f"No existe `{config.workbook_path}` en la rama `{config.branch}` del repositorio privado. "
                 "Verifica la ruta/rama en Secrets; la app NO crea un segundo workbook.",
             )
+        if exc.schema:
+            return Outcome("schema_error", f"El workbook no coincide con el contrato de datos de esta versión: {exc}")
         return Outcome("error", f"No se pudo abrir la base privada: {exc}")
     except ValueError as exc:
         return Outcome("schema_error", f"El workbook no coincide con el contrato de datos de esta versión: {exc}")

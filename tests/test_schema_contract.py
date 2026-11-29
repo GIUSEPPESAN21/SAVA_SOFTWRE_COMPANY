@@ -5,8 +5,9 @@ from pathlib import Path
 import pandas as pd
 
 from sava_app.schema import (
-    SHEET_SCHEMAS, compare_headers, create_empty_workbook, is_safe_repo_path, load_workbook_bytes,
-    serialize_workbook, validate_workbook, workbook_warnings,
+    CONTRACT_V1, SHEET_SCHEMAS, V2_ADDED_COLUMNS, V2_NEW_SHEETS, compare_headers, create_empty_workbook,
+    detect_version, is_safe_repo_path, load_workbook_bytes, serialize_workbook, upgrade_to_current,
+    validate_workbook, workbook_warnings,
 )
 from support import sample_workbook
 
@@ -36,19 +37,58 @@ MASTER_CONTRACT = {
 
 
 class ContractTests(unittest.TestCase):
-    def test_schema_is_exactly_the_master_contract_in_order(self):
-        self.assertEqual(list(SHEET_SCHEMAS), list(MASTER_CONTRACT))
-        for sheet, columns in MASTER_CONTRACT.items():
-            self.assertEqual(SHEET_SCHEMAS[sheet], columns, sheet)
+    def test_v1_is_the_literal_master_contract(self):
+        self.assertEqual(CONTRACT_V1, MASTER_CONTRACT)
 
-    def test_vendedor_id_is_not_silently_added(self):
-        self.assertNotIn("vendedor_id", SHEET_SCHEMAS["2_Clientes_Ventas"])
+    def test_v2_only_appends_columns_and_sheets_never_reorders_v1(self):
+        self.assertEqual(list(SHEET_SCHEMAS)[:8], list(MASTER_CONTRACT))
+        for sheet, columns in MASTER_CONTRACT.items():
+            self.assertEqual(SHEET_SCHEMAS[sheet][:len(columns)], columns, sheet)
+            self.assertEqual(SHEET_SCHEMAS[sheet][len(columns):], V2_ADDED_COLUMNS.get(sheet, []), sheet)
+        self.assertEqual(list(SHEET_SCHEMAS)[8:], list(V2_NEW_SHEETS))
+
+    def test_vendedor_id_exists_only_from_v2_at_the_end(self):
+        self.assertNotIn("vendedor_id", CONTRACT_V1["2_Clientes_Ventas"])
+        self.assertEqual(SHEET_SCHEMAS["2_Clientes_Ventas"][-2:], ["vendedor_id", "covendedor_id"])
+
+    def test_v1_workbook_upgrades_to_v2_without_losing_data_and_is_idempotent(self):
+        v1 = {n: pd.DataFrame(columns=c) for n, c in CONTRACT_V1.items()}
+        v1["0_Parametros"] = pd.DataFrame([{"clave": "k", "valor": "v", "descripcion": "d"}])
+        self.assertEqual(detect_version(v1), "v1")
+        upgraded, changed = upgrade_to_current(v1)
+        self.assertTrue(changed)
+        self.assertEqual(detect_version(upgraded), "v2")
+        validate_workbook(upgraded)
+        self.assertEqual(upgraded["0_Parametros"].loc[0, "valor"], "v")
+        again, changed_again = upgrade_to_current(upgraded)
+        self.assertFalse(changed_again)
+        self.assertEqual(list(again), list(SHEET_SCHEMAS))
+
+    def test_unknown_layouts_are_not_upgraded(self):
+        with self.assertRaises(ValueError):
+            upgrade_to_current({"0_Parametros": pd.DataFrame(columns=["clave", "valor"])})
+
+    def test_system_actor_id_is_reserved(self):
+        workbook = sample_workbook()
+        workbook["1_Usuarios"].loc[1, "user_id"] = "SISTEMA"
+        workbook["3_Tareas"] = workbook["3_Tareas"].iloc[0:0]
+        workbook["2_Clientes_Ventas"] = workbook["2_Clientes_Ventas"].iloc[0:0]
+        workbook["4_Documentos_Venta"] = workbook["4_Documentos_Venta"].iloc[0:0]
+        workbook["5_Workspace_Google"] = workbook["5_Workspace_Google"].iloc[0:0]
+        workbook["6_Calendario_Eventos"] = workbook["6_Calendario_Eventos"].iloc[0:0]
+        with self.assertRaisesRegex(ValueError, "reservado"):
+            validate_workbook(workbook)
 
     def test_schema_matches_real_private_workbook_headers(self):
         fixture = Path(__file__).parent / "fixtures" / "contrato_headers_workbook_real.json"
         real = json.loads(fixture.read_text(encoding="utf-8"))
         self.assertEqual(real, MASTER_CONTRACT)
-        self.assertEqual(real, SHEET_SCHEMAS)
+        # El workbook real (v1) se reconoce y se actualiza a v2 sin pérdida.
+        frames = {name: pd.DataFrame(columns=columns) for name, columns in real.items()}
+        self.assertEqual(detect_version(frames), "v1")
+        upgraded, changed = upgrade_to_current(frames)
+        self.assertTrue(changed)
+        validate_workbook(upgraded)
 
     def test_empty_workbook_round_trips_with_exact_headers(self):
         loaded = load_workbook_bytes(create_empty_workbook())
@@ -60,7 +100,7 @@ class ContractTests(unittest.TestCase):
         validate_workbook(workbook)
         restored = load_workbook_bytes(serialize_workbook(workbook))
         validate_workbook(restored)
-        self.assertEqual(list(restored), list(MASTER_CONTRACT))
+        self.assertEqual(list(restored), list(SHEET_SCHEMAS))
 
     def test_extra_missing_or_reordered_columns_are_rejected(self):
         workbook = sample_workbook()

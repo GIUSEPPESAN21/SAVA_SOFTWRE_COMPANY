@@ -94,8 +94,8 @@ class ReadWriteTests(unittest.TestCase):
                 fake.on_put.append(always_conflict)
             return original_call(request, timeout)
 
-        with self.assertRaisesRegex(StoreError, "tras 3 intentos") as caught:
-            GitHubWorkbookStore(TOKEN, PRIVATE_REPOSITORY, WORKBOOK_PATH, BRANCH, opener=conflicting).update_workbook(
+        with self.assertRaisesRegex(StoreError, "tras 5 intentos") as caught:
+            GitHubWorkbookStore(TOKEN, PRIVATE_REPOSITORY, WORKBOOK_PATH, BRANCH, opener=conflicting, sleep=lambda _: None).update_workbook(
                 add_param("nunca"))
         self.assertTrue(caught.exception.conflict)
         validate_workbook(fake.workbook())

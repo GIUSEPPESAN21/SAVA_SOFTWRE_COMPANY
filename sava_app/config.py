@@ -6,7 +6,7 @@
 import re
 from dataclasses import dataclass, field
 
-from sava_app.github_store import PRIVATE_REPOSITORY, valid_branch, valid_workbook_path
+from sava_app.github_store import ALLOWED_REPOSITORIES, PRIVATE_REPOSITORY, valid_branch, valid_workbook_path
 
 DEFAULT_BRANCH = "giuseppesan21-private-database-workbook"
 DEFAULT_WORKBOOK_PATH = "data/sava_company.xlsx"
@@ -21,6 +21,12 @@ workbook_path = "data/sava_company.xlsx"
 
 [app]
 admin_email = "CORREO_DEL_ADMINISTRADOR"
+
+[security]
+# Clave Fernet para cifrar datos confidenciales del personal. Genérala con:
+#   python -m sava_app.cli genkey
+# GUARDA UNA COPIA FUERA DE LA NUBE: si se pierde, esos datos no se pueden recuperar.
+data_key = "CLAVE_FERNET_44_CARACTERES"
 
 [auth]
 redirect_uri = "https://TU_APP/oauth2callback"
@@ -46,6 +52,8 @@ class AppConfig:
     admin_email: str
     google: dict = field(default_factory=dict)  # vacío = integración Google desactivada
     google_issue: str = ""  # por qué Google está desactivado (si estaba parcialmente configurado)
+    data_key: str = ""  # vacío = datos confidenciales del personal desactivados
+    previous_keys: tuple = ()  # claves anteriores (rotación): solo para descifrar
 
 
 def _read(secrets, section):
@@ -96,7 +104,7 @@ def load_config(secrets):
             problems.append(f"[{name}]: sección {state}")
 
     token = require("github", "database_token", github, lambda v: len(v) >= 20)
-    repository = require("github", "database_repository", github, lambda v: v == PRIVATE_REPOSITORY,
+    repository = require("github", "database_repository", github, lambda v: v in ALLOWED_REPOSITORIES,
                          default=PRIVATE_REPOSITORY)
     branch = require("github", "database_branch", github, valid_branch, default=DEFAULT_BRANCH)
     path = require("github", "workbook_path", github, valid_workbook_path, default=DEFAULT_WORKBOOK_PATH)
@@ -119,6 +127,21 @@ def load_config(secrets):
     if problems:
         return None, problems
 
+    from sava_app.crypto import valid_key
+    security, security_state = _read(secrets, "security")
+    data_key, previous = "", ()
+    if security_state == "malformado":
+        return None, ["[security]: sección malformada"]
+    if security_state == "ok":
+        data_key = _string(security, "data_key")[0] or ""
+        if data_key and not valid_key(data_key):
+            return None, ["security.data_key: valor no válido (debe ser una clave Fernet de 44 caracteres)"]
+        try:
+            raw_previous = security.get("previous_data_keys") or []
+            previous = tuple(k for k in raw_previous if isinstance(k, str) and valid_key(k))
+        except Exception:
+            previous = ()
+
     google, google_issue = {}, ""
     google_section, google_state = _read(secrets, "google")
     if google_state == "malformado":
@@ -130,4 +153,5 @@ def load_config(secrets):
         else:
             missing = [key for key, value in values.items() if not value]
             google_issue = f"[google]: faltan o son inválidas {missing}; la integración de Google está desactivada."
-    return AppConfig(token, repository, branch, path, admin_email.lower(), google, google_issue), []
+    return AppConfig(token, repository, branch, path, admin_email.lower(), google, google_issue,
+                     data_key, previous), []

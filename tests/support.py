@@ -23,7 +23,7 @@ EMP2 = {"id": "USR-E2", "nombre": "Empleado Dos", "email": "dos@example.test", "
 
 
 def frame(sheet, rows):
-    return pd.DataFrame([{c: r.get(c, "") for c in SHEET_SCHEMAS[sheet]} for r in rows], columns=SHEET_SCHEMAS[sheet])
+    return pd.DataFrame([{c: r.get(c, "") for c in SHEET_SCHEMAS[sheet]} for r in rows], columns=SHEET_SCHEMAS[sheet]).astype(object)
 
 
 def sample_workbook():
@@ -183,7 +183,7 @@ class FakeGitHub:
 
 
 def make_store(fake):
-    return GitHubWorkbookStore(TOKEN, PRIVATE_REPOSITORY, WORKBOOK_PATH, BRANCH, opener=fake)
+    return GitHubWorkbookStore(TOKEN, PRIVATE_REPOSITORY, WORKBOOK_PATH, BRANCH, opener=fake, sleep=lambda _: None)
 
 
 def serialized_sample():

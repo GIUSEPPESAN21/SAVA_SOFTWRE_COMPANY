@@ -12,41 +12,51 @@ Garantías y límites (no es una base de datos transaccional):
 import base64
 import hashlib
 import json
+import random
 import re
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
 
 from sava_app.schema import (
+    SCHEMA_VERSION,
+    SCHEMA_VERSION_V1,
     frames_equal,
     is_safe_repo_path,
     load_workbook_bytes,
     serialize_workbook,
+    upgrade_to_current,
     validate_workbook,
 )
 
 PRIVATE_REPOSITORY = "GIUSEPPESAN21/SAVA_SOFTWARE_COMPANY_DATABASE"
-MAX_ATTEMPTS = 3
+SANDBOX_REPOSITORY = "GIUSEPPESAN21/SAVA_SANDBOX_DATABASE"  # repo privado de pruebas con datos ficticios
+ALLOWED_REPOSITORIES = (PRIVATE_REPOSITORY, SANDBOX_REPOSITORY)
+MAX_ATTEMPTS = 5  # con retroceso aleatorio entre intentos para desincronizar escritores simultáneos
 MAX_FILE_BYTES = 5 * 1024 * 1024  # tope por documento subido desde la app
+MAX_ARCHIVE_BYTES = 25 * 1024 * 1024  # tope por archivo mensual de cierre
 _BRANCH = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,199}")
 _WORKBOOK_PATH = re.compile(r"data/[A-Za-z0-9][A-Za-z0-9._-]{0,100}\.xlsx")
 
 
 class StoreError(RuntimeError):
     def __init__(self, message, not_found=False, conflict=False, rate_limited=False,
-                 ambiguous=False, status=None):
+                 ambiguous=False, status=None, schema=False):
         super().__init__(message)
         self.not_found = not_found
         self.conflict = conflict
         self.rate_limited = rate_limited
         self.ambiguous = ambiguous  # timeout/red: se desconoce si la escritura se aplicó
         self.status = status
+        self.schema = schema  # el archivo remoto no cumple el contrato de datos
 
 
 class WorkbookData(dict):
-    def __init__(self, sheets, sha):
+    def __init__(self, sheets, sha, legacy=False):
         super().__init__(sheets)
         self.sha = sha
+        self.legacy = legacy  # True si el archivo remoto está en v1 y se actualizó en memoria
 
 
 class SaveResult:
@@ -72,10 +82,10 @@ class GitHubWorkbookStore:
     API = "https://api.github.com"
     PRIVATE_REPOSITORY = PRIVATE_REPOSITORY
 
-    def __init__(self, token, repository, path, branch, opener=None):
+    def __init__(self, token, repository, path, branch, opener=None, sleep=None):
         if not token or not repository or not path or not branch:
             raise ValueError("Se requieren token, repositorio privado, rama y ruta del workbook.")
-        if repository != PRIVATE_REPOSITORY:
+        if repository not in ALLOWED_REPOSITORIES:
             raise ValueError("El almacenamiento solo puede apuntar al repositorio privado de datos de SAVA.")
         if not valid_branch(branch):
             raise ValueError("El nombre de la rama de datos no es válido.")
@@ -87,6 +97,7 @@ class GitHubWorkbookStore:
         self.branch = branch
         self.path = path
         self._opener = opener or urllib.request.urlopen
+        self._sleep = sleep or time.sleep
         self._repo_url = f"{self.API}/repos/{urllib.parse.quote(repository, safe='/')}"
 
     # --- HTTP ---------------------------------------------------------------------------
@@ -184,9 +195,10 @@ class GitHubWorkbookStore:
     def load(self):
         content, sha = self._read(self.path, "el workbook privado configurado")
         try:
-            return WorkbookData(load_workbook_bytes(content), sha)
+            upgraded, legacy = upgrade_to_current(load_workbook_bytes(content))
+            return WorkbookData(upgraded, sha, legacy=legacy)
         except ValueError as exc:
-            raise StoreError(f"El workbook remoto está dañado o tiene un formato no válido: {exc}") from None
+            raise StoreError(f"El workbook remoto está dañado o tiene un formato no válido: {exc}", schema=True) from None
 
     def _put(self, path, content, message, sha):
         payload = {
@@ -206,7 +218,11 @@ class GitHubWorkbookStore:
         for attempt in range(1, MAX_ATTEMPTS + 1):
             loaded = self.load()  # relectura + SHA vigente en cada intento
             baseline = {name: frame.copy() for name, frame in loaded.items()}
-            sheets = mutator({name: frame.copy() for name, frame in loaded.items()})
+            sheets = {name: frame.copy() for name, frame in loaded.items()}
+            if loaded.legacy:  # el primer guardado persiste la migración v1 -> v2 y la deja en la bitácora
+                from sava_app.data import migration_audit
+                migration_audit(sheets, SCHEMA_VERSION_V1, SCHEMA_VERSION)
+            sheets = mutator(sheets)
             try:
                 validate_workbook(sheets)
             except ValueError as exc:
@@ -222,6 +238,8 @@ class GitHubWorkbookStore:
                 if not (exc.conflict or exc.ambiguous):
                     raise
                 last_error = exc
+                if attempt < MAX_ATTEMPTS:
+                    self._sleep(random.uniform(0.25, 0.9) * attempt)  # backoff con jitter
         raise StoreError(
             "No se pudo confirmar el guardado tras %d intentos por ediciones simultáneas o fallos de red "
             "(%s). Recarga la página y revisa antes de repetir el cambio." % (MAX_ATTEMPTS, last_error),
@@ -229,13 +247,14 @@ class GitHubWorkbookStore:
         )
 
     # --- Archivos de documentos (siempre en el repo privado, bajo documentos/) -----------
-    def put_document(self, path, content, message="Guardar documento de venta", overwrite=False):
-        """Guarda el documento. Idempotente: mismo contenido = sin cambios. Una ruta existente con
+    def put_document(self, path, content, message="Guardar documento de venta", overwrite=False,
+                     prefix="documentos/", max_bytes=MAX_FILE_BYTES):
+        """Guarda el archivo. Idempotente: mismo contenido = sin cambios. Una ruta existente con
         contenido distinto solo se reemplaza con ``overwrite=True`` (ediciones explícitas)."""
-        if not is_safe_repo_path(path, prefix="documentos/"):
+        if not is_safe_repo_path(path, prefix=prefix):
             raise StoreError("La ruta del documento no es válida.")
-        if len(content) > MAX_FILE_BYTES:
-            raise StoreError("El documento supera el límite de 5 MB de la app.")
+        if len(content) > max_bytes:
+            raise StoreError("El documento supera el límite de %d MB de la app." % (max_bytes // (1024 * 1024)))
         for _ in range(2):
             try:
                 existing_sha = self._file_sha(path)
@@ -259,8 +278,19 @@ class GitHubWorkbookStore:
             raise
         return response.get("sha") if isinstance(response, dict) else None
 
-    def get_document(self, path):
-        if not is_safe_repo_path(path, prefix="documentos/"):
+    def get_document(self, path, prefix="documentos/"):
+        if not is_safe_repo_path(path, prefix=prefix):
             raise StoreError("La ruta del documento no es válida.")
         content, _ = self._read(path, "el documento")
         return content
+
+    def put_archive(self, path, content):
+        """Archivo mensual de cierre bajo archivo/ (reemplazable: se regenera si el cierre se reintenta)."""
+        return self.put_document(path, content, "Archivar cierre mensual", overwrite=True,
+                                 prefix="archivo/", max_bytes=MAX_ARCHIVE_BYTES)
+
+    def get_archive(self, path):
+        return self.get_document(path, prefix="archivo/")
+
+    def file_exists(self, path):
+        return self._file_sha(path) is not None

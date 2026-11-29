@@ -159,7 +159,9 @@ def render_section(role_key, section):
     import streamlit as st
     from sava_app.auth import scope_workbook
     from sava_app.config import AppConfig
-    from sava_app.views import Context, render_app
+    from sava_app.insights import compute_live
+    from sava_app.ui import Context
+    from sava_app.views import render_app
     from support import EMP1, LEADER, FakeGitHub, make_store, serialized_sample
 
     if "fake" not in st.session_state:
@@ -173,7 +175,8 @@ def render_section(role_key, section):
     from sava_app.schema import workbook_warnings
     raw = store.load()
     context = Context(store=store, user=user, data=scope_workbook(raw, user), config=config,
-                      invalidate=lambda: None, warnings=workbook_warnings(raw) if is_leader(user) else [])
+                      invalidate=lambda: None, warnings=workbook_warnings(raw) if is_leader(user) else [],
+                      live=compute_live(raw, user))
     render_app(context, lambda: None)
 
 
@@ -184,7 +187,7 @@ FORBIDDEN_FOR_EMPLOYEE = ("cliente2@example.test", "3000000002", "dos@example.te
 
 def rendered_text(app):
     parts = []
-    for collection in (app.markdown, app.caption, app.text, app.warning, app.error, app.info, app.title,
+    for collection in (app.markdown, app.caption, app.text, app.warning, app.error, app.info, app.success, app.title,
                        app.subheader, app.metric, app.text_area, app.selectbox, app.code):
         for item in collection:
             parts.append(str(item.value))
@@ -195,8 +198,9 @@ def rendered_text(app):
 
 
 class ViewSmokeTests(unittest.TestCase):
-    SECTIONS_EMPLOYEE = ("Resumen", "Tareas y metas", "Calendario y reuniones", "Ventas y documentos")
-    SECTIONS_LEADER = SECTIONS_EMPLOYEE + ("Finanzas", "Administración")
+    SECTIONS_EMPLOYEE = ("Mi día", "Tareas y metas", "Ventas y clientes", "Calendario", "Documentos y Google", "Mi liquidación", "Mis datos")
+    SECTIONS_LEADER = ("Centro de mando", "Tareas y metas", "Ventas y clientes", "Calendario", "Documentos y Google",
+                       "Liquidación", "Equipo", "Auditoría", "Administración")
 
     def open_section(self, role, section):
         app = AppTest.from_function(render_section, args=(role, section), default_timeout=30).run()
@@ -218,20 +222,20 @@ class ViewSmokeTests(unittest.TestCase):
                     self.assertNotIn(secret, text, f"{secret!r} visible en «{section}»")
 
     def test_employee_has_no_leader_sections(self):
-        app = self.open_section("empleado", "Resumen")
+        app = self.open_section("empleado", "Mi día")
         self.assertEqual(list(app.sidebar.radio[0].options), list(self.SECTIONS_EMPLOYEE))
 
     def test_leader_sees_private_meeting_but_never_password_hash(self):
-        calendar = rendered_text(self.open_section("lider", "Calendario y reuniones"))
+        calendar = rendered_text(self.open_section("lider", "Calendario"))
         self.assertIn("Privada de Dos", calendar)
         admin = rendered_text(self.open_section("lider", "Administración"))
         self.assertNotIn("$2b$12$hashdeprueba", admin)
         self.assertIn("password_hash", admin)  # aviso de diagnóstico: la columna tiene un valor heredado
 
     def test_calendar_states_its_real_limits(self):
-        text = rendered_text(self.open_section("empleado", "Calendario y reuniones"))
-        self.assertIn("no** se sincroniza con Google Calendar", text)
-        self.assertIn("invitaciones ni recordatorios", text)
+        text = rendered_text(self.open_section("empleado", "Calendario"))
+        self.assertIn("la app no envía correos", text)
+        self.assertIn("Privada Interna", text)
 
 
 if __name__ == "__main__":
@@ -259,9 +263,9 @@ class FormSubmitTests(unittest.TestCase):
 
     def test_employee_saves_only_own_goals_and_audit_is_written(self):
         app = self.open_section("empleado", "Tareas y metas")
-        [area] = [item for item in app.text_area if item.label.startswith("Metas")]
+        [area] = [item for item in app.text_area if item.label.startswith("Objetivos")]
         area.set_value("Cerrar 2 ventas\nTerminar demo")
-        button_by_label(app, "Guardar metas").click().run()
+        button_by_label(app, "Guardar objetivos").click().run()
         self.assertFalse(app.exception, [e.value for e in app.exception])
         workbook = app.session_state["fake"].workbook()
         params = {str(k): str(v) for k, v in zip(workbook["0_Parametros"]["clave"], workbook["0_Parametros"]["valor"])}
@@ -297,12 +301,12 @@ class FormSubmitTests(unittest.TestCase):
         self.assertEqual(tasks[tasks["tarea_id"] == "TSK-2"].iloc[0]["estado"], "Pendiente")
 
     def test_employee_schedules_own_private_meeting_and_leader_can_see_it(self):
-        app = self.open_section("empleado", "Calendario y reuniones")
+        app = self.open_section("empleado", "Calendario")
         [title] = [item for item in app.text_input if item.label == "Título"]
         title.set_value("Charla privada de prueba")
         [kind] = [item for item in app.selectbox if item.label == "Tipo"]
         kind.set_value("Privada Interna")
-        button_by_label(app, "Agendar reunión").click().run()
+        button_by_label(app, "Agendar").click().run()
         self.assertFalse(app.exception, [e.value for e in app.exception])
         events = app.session_state["fake"].workbook()["6_Calendario_Eventos"]
         row = events[events["titulo"] == "Charla privada de prueba"].iloc[0]
@@ -310,17 +314,17 @@ class FormSubmitTests(unittest.TestCase):
         self.assertIn("agendar reunión", self.audit_actions(app))
 
     def test_leader_registers_sale_only_with_data_consent_then_persists(self):
-        app = self.open_section("lider", "Ventas y documentos")
+        app = self.open_section("lider", "Ventas y clientes")
         [company] = [item for item in app.text_input if item.label == "Empresa o negocio"]
         company.set_value("Negocio Nuevo")
-        button_by_label(app, "Guardar venta").click().run()
+        button_by_label(app, "Guardar").click().run()
         sales = app.session_state["fake"].workbook()["2_Clientes_Ventas"]
         self.assertNotIn("Negocio Nuevo", [str(v) for v in sales["empresa_nombre"]])  # sin Ley 1581: no se guarda
         self.assertTrue(any("Ley 1581" in item.value for item in app.error))
         [consent] = [item for item in app.checkbox if "Ley 1581" in item.label]
         self.assertEqual([item.value for item in app.text_input if item.label == "Empresa o negocio"], ["Negocio Nuevo"])  # no se borró lo escrito
         consent.check()
-        button_by_label(app, "Guardar venta").click().run()
+        button_by_label(app, "Guardar").click().run()
         self.assertFalse(app.exception, [e.value for e in app.exception])
         sales = app.session_state["fake"].workbook()["2_Clientes_Ventas"]
         row = sales[sales["empresa_nombre"] == "Negocio Nuevo"].iloc[0]
@@ -328,11 +332,105 @@ class FormSubmitTests(unittest.TestCase):
         self.assertTrue(str(row["venta_id"]).startswith("VTA-"))
 
     def test_leader_loads_base_parameters_once_and_idempotently(self):
-        app = self.open_section("lider", "Finanzas")
-        button_by_label(app, "Cargar parámetros base (v2026.1)").click().run()
+        app = self.open_section("lider", "Administración")
+        button_by_label(app, "Cargar parámetros base (v2026.2)").click().run()
         self.assertFalse(app.exception, [e.value for e in app.exception])
         params = app.session_state["fake"].workbook()["0_Parametros"]
         keys = [str(k) for k in params["clave"]]
         self.assertEqual(keys.count("tope.uvt_cantidad"), 1)
         self.assertEqual(keys.count("precio.care_mensual_cop"), 1)  # el existente no se duplica ni se pisa
         self.assertEqual(str(params[params["clave"] == "precio.care_mensual_cop"].iloc[0]["valor"]), "85000")
+
+
+def render_december(user_key, section):
+    """Escenario del plan de diciembre (6 contratistas, 4 ventas, pagos) con la fecha fijada al 20/12/2026."""
+    from datetime import date
+    import streamlit as st
+    from unittest.mock import patch
+    from sava_app import ui, views, views_home, views_master, views_sales
+    from sava_app.auth import is_leader, scope_workbook
+    from sava_app.config import AppConfig
+    from sava_app.insights import compute_live
+    from sava_app.schema import workbook_warnings
+    from sava_app.ui import Context
+    from support import make_store
+    from test_master_features import december_store
+
+    users = {"ceo": {"id": "USR-CEO", "nombre": "CEO", "email": "ceo@example.test", "rol": "Lider", "area": ""},
+             "isabela": {"id": "USR-C06", "nombre": "Isabela", "email": "isabela@example.test", "rol": "Empleado", "area": ""}}
+    if "fake" not in st.session_state:
+        st.session_state["fake"] = december_store()[0]
+    fake = st.session_state["fake"]
+    store, user, fixed = make_store(fake), users[user_key], date(2026, 12, 20)
+    config = AppConfig("t" * 30, "GIUSEPPESAN21/SAVA_SOFTWARE_COMPANY_DATABASE", "rama-de-prueba", "data/sava_company.xlsx", "a@example.test")
+    raw = store.load()
+    context = Context(store=store, user=user, data=scope_workbook(raw, user), config=config, invalidate=lambda: None,
+                      warnings=workbook_warnings(raw) if is_leader(user) else [], live=compute_live(raw, user, fixed))
+    with patch.object(ui, "today", return_value=fixed), patch.object(views, "today", return_value=fixed), \
+            patch.object(views_home, "today", return_value=fixed), patch.object(views_master, "today", return_value=fixed), \
+            patch.object(views_sales, "today", return_value=fixed):
+        views.render_app(context, lambda: None)
+
+
+class DecemberScenarioTests(unittest.TestCase):
+    def open_section(self, user_key, section):
+        app = AppTest.from_function(render_december, args=(user_key, section), default_timeout=40).run()
+        app.sidebar.radio[0].set_value(section).run()
+        self.assertFalse(app.exception, [e.value for e in app.exception])
+        return app
+
+    def test_leader_command_center_and_payroll_show_the_plan_numbers(self):
+        center = rendered_text(self.open_section("ceo", "Centro de mando"))
+        self.assertIn("COP 6.850.000", center)           # ventas del mes = meta de diciembre
+        self.assertIn("COP 4.795.000", center)           # queda al CEO (60 % + reserva)
+        self.assertIn("Escalón superior", center)        # 4 cierres: ya vende al 13 % / 7 %
+        payroll = self.open_section("ceo", "Liquidación")
+        self.assertTrue(any(str(m.value) == "COP 685.000" for m in payroll.metric) or "COP 685.000" in rendered_text(payroll))
+
+    def test_leader_audit_verifies_chain_and_team_view_lists_everyone(self):
+        audit = self.open_section("ceo", "Auditoría")
+        button_by_label(audit, "Verificar cadena de hashes").click().run()
+        self.assertFalse(audit.exception, [e.value for e in audit.exception])
+        self.assertTrue(any("Cadena íntegra" in s.value for s in audit.success))
+        team = rendered_text(self.open_section("ceo", "Equipo"))
+        self.assertIn("Isabela", team)
+        self.assertNotIn("$2b$", team)
+
+    def test_leader_registers_payment_and_sale_balance_updates(self):
+        app = self.open_section("ceo", "Ventas y clientes")
+        [amount] = [i for i in app.number_input if i.label == "Monto recibido (COP)"]
+        amount.set_value(100000)
+        button_by_label(app, "Registrar pago").click().run()
+        self.assertFalse(app.exception, [e.value for e in app.exception])
+        wb = app.session_state["fake"].workbook()
+        self.assertEqual(len(wb["8_Pagos"]), 5)
+        row = wb["2_Clientes_Ventas"].iloc[0]
+        self.assertEqual(float(row["monto_recaudado_cop"]), 100000.0)
+
+    def test_seller_sees_only_her_data_her_own_pay_and_cannot_register_payments(self):
+        for section in ("Mi día", "Ventas y clientes", "Mi liquidación", "Tareas y metas", "Calendario"):
+            text_ = rendered_text(self.open_section("isabela", section))
+            for secret in ("Cliente V2", "Cliente V3", "Cliente V4", "723.583", "COP 4.795.000", "COP 685.000", "ceo@example.test"):
+                self.assertNotIn(secret, text_, f"{secret!r} visible en «{section}»")
+        mine = rendered_text(self.open_section("isabela", "Mi liquidación"))
+        self.assertIn("COP 298.583", mine)  # su total, igual que la tabla del plan comercial
+        sales = self.open_section("isabela", "Ventas y clientes")
+        self.assertNotIn("Monto recibido (COP)", [i.label for i in sales.number_input])
+
+    def test_seller_registers_prospect_in_her_own_name_up_to_demo_stage(self):
+        app = self.open_section("isabela", "Ventas y clientes")
+        [company] = [i for i in app.text_input if i.label == "Empresa o negocio"]
+        company.set_value("Ferretería Nueva")
+        [stage] = [i for i in app.selectbox if i.label == "Etapa del embudo"]
+        self.assertNotIn("5. Cierre", list(stage.options))           # el cierre lo confirma un líder
+        [consent] = [i for i in app.checkbox if "Ley 1581" in i.label]
+        consent.check()
+        button_by_label(app, "Guardar").click().run()
+        self.assertFalse(app.exception, [e.value for e in app.exception])
+        sales = app.session_state["fake"].workbook()["2_Clientes_Ventas"]
+        row = sales[sales["empresa_nombre"] == "Ferretería Nueva"].iloc[0]
+        self.assertEqual(str(row["vendedor_id"]), "USR-C06")
+
+    def test_my_data_without_encryption_key_explains_and_stores_nothing(self):
+        text_ = rendered_text(self.open_section("isabela", "Mis datos"))
+        self.assertIn("security.data_key", text_)

@@ -42,4 +42,9 @@ class RealWorkbookCopyTests(unittest.TestCase):
         saved = self.fake.workbook()
         validate_workbook(saved)
         self.assertEqual(compare_headers(saved), [])
-        self.assertEqual((len(saved["1_Usuarios"]), len(saved["7_Log_Trazabilidad"])), (1, 2))
+        log = saved["7_Log_Trazabilidad"]
+        self.assertEqual(len(saved["1_Usuarios"]), 1)
+        # El workbook real está en v1: el primer guardado lo migra a v2 y lo deja en la bitácora (actor SISTEMA).
+        self.assertEqual([str(a) for a in log["accion"]], ["migrar esquema", "registrar administrador", "crear parámetro"])
+        from sava_app.data import verify_log_chain
+        self.assertTrue(verify_log_chain(saved)[0])

@@ -15,6 +15,7 @@ from sava_app.schema import (
     CLIENT_EVENT_TYPES,
     ROLE_LEADER,
     TEAM_EVENT_TYPES,
+    filter_rows,
     normalize_role,
     text,
     truthy,
@@ -105,13 +106,13 @@ def event_kind(event):
 
 
 def can_view_event(event, user, sale_ids=frozenset()):
-    """Líderes y responsable siempre; equipo para todo el personal activo; cliente si la venta
-    está ligada a una tarea de la persona. Privadas: solo responsable y líderes.
-
-    El contrato no tiene columna de participantes, por lo que nadie más puede ser invitado a
-    una reunión privada hasta que se apruebe la migración propuesta.
-    """
+    """Líderes, responsable y participantes invitados siempre; equipo para todo el personal activo;
+    cliente si la venta está ligada a la persona (tarea o vendedor). Privadas: solo responsable,
+    invitados (``participantes_ids``) y líderes."""
     if is_leader(user) or text(event.get("responsable_id", "")) == user["id"]:
+        return True
+    guests = {g.strip() for g in text(event.get("participantes_ids", "")).split(",") if g.strip()}
+    if user["id"] in guests:
         return True
     kind = event_kind(event)
     if kind == "equipo":
@@ -133,6 +134,14 @@ def _sale_ids_of(tasks):
     return {text(value) for value in tasks["venta_id"] if text(value)}
 
 
+EMPLOYEE_PARAM_PREFIXES = ("precio.", "comision.", "contratista.", "meta.", "parametros.")
+
+
+def _own_sale_ids(sales, user_id):
+    return {text(s["venta_id"]) for _, s in sales.iterrows()
+            if user_id in (text(s["vendedor_id"]), text(s["covendedor_id"]))}
+
+
 def scope_workbook(workbook, user):
     """Copia del workbook restringida a lo que ``user`` puede ver. Nunca incluye password_hash."""
     users = workbook["1_Usuarios"].astype(object)  # object: permite enmascarar con "" sin error de dtype
@@ -142,31 +151,44 @@ def scope_workbook(workbook, user):
         scoped["1_Usuarios"] = users
         return scoped
 
+    uid = user["id"]
     tasks = visible_tasks(workbook["3_Tareas"], user)
-    sale_ids = _sale_ids_of(tasks)
-    own = users["user_id"].map(text) == user["id"]
+    all_sales = workbook["2_Clientes_Ventas"].astype(object)
+    own_sales = _own_sale_ids(all_sales, uid)           # ventas que registró/cerró: ve todo el prospecto
+    task_sales = _sale_ids_of(tasks)                     # ventas ligadas a sus tareas: vista reducida
+    sale_ids = own_sales | task_sales
+    own = users["user_id"].map(text) == uid
     directory = users.copy()
     for column in directory.columns:
         if column not in DIRECTORY_COLUMNS:
             directory.loc[~own, column] = ""
-    sales = workbook["2_Clientes_Ventas"].astype(object)
-    sales = sales[sales["venta_id"].map(text).isin(sale_ids)].copy()
+    sales = all_sales[all_sales["venta_id"].map(text).isin(sale_ids)].copy()
+    reduced = ~sales["venta_id"].map(text).isin(own_sales)
     for column in sales.columns:
         if column not in EMPLOYEE_SALE_COLUMNS:
-            sales[column] = ""
+            sales.loc[reduced, column] = ""
     docs = workbook["4_Documentos_Venta"]
-    docs = docs[docs["subido_por_id"].map(text) == user["id"]].copy()
+    docs = docs[docs["subido_por_id"].map(text) == uid].copy()
     workspace = workbook["5_Workspace_Google"]
     workspace = workspace[
-        (workspace["creado_por_id"].map(text) == user["id"])
+        (workspace["creado_por_id"].map(text) == uid)
         | (workspace["tarea_id"].map(text).isin({text(v) for v in tasks["tarea_id"]}))
     ].copy()
     events = workbook["6_Calendario_Eventos"]
-    events = events[[can_view_event(row, user, sale_ids) for _, row in events.iterrows()]].copy()
+    events = filter_rows(events, lambda row: can_view_event(row, user, sale_ids)).copy()
     params = workbook["0_Parametros"]
-    own_goals = params[params["clave"].map(text).str.startswith(f"{GOAL_PREFIX}{user['id']}.")].copy()
+    keys = params["clave"].map(text)
+    params = params[keys.str.startswith(f"{GOAL_PREFIX}{uid}.") | keys.str.startswith(EMPLOYEE_PARAM_PREFIXES)].copy()
+    payments = workbook["8_Pagos"]
+    payments = payments[payments["venta_id"].map(text).isin(own_sales)].copy()
+    goals = workbook["9_Metas"]
+    goals = goals[goals["user_id"].map(text) == uid].copy()
+    personal = workbook["10_Personal_Confidencial"]
+    personal = personal[personal["user_id"].map(text) == uid].copy()
+    liquidations = workbook["12_Liquidaciones"]
+    liquidations = liquidations[liquidations["user_id"].map(text) == uid].copy()
     return {
-        "0_Parametros": own_goals,
+        "0_Parametros": params,
         "1_Usuarios": directory,
         "2_Clientes_Ventas": sales,
         "3_Tareas": tasks,
@@ -174,6 +196,11 @@ def scope_workbook(workbook, user):
         "5_Workspace_Google": workspace,
         "6_Calendario_Eventos": events,
         "7_Log_Trazabilidad": pd.DataFrame(columns=workbook["7_Log_Trazabilidad"].columns),
+        "8_Pagos": payments,
+        "9_Metas": goals,
+        "10_Personal_Confidencial": personal,
+        "11_Cierres_Mensuales": pd.DataFrame(columns=workbook["11_Cierres_Mensuales"].columns),
+        "12_Liquidaciones": liquidations,
     }
 
 
@@ -187,7 +214,7 @@ def check_leader(user):
 def accessible_sale_ids(sheets, user):
     if is_leader(user):
         return {text(value) for value in sheets["2_Clientes_Ventas"]["venta_id"]}
-    return _sale_ids_of(visible_tasks(sheets["3_Tareas"], user))
+    return _sale_ids_of(visible_tasks(sheets["3_Tareas"], user)) | _own_sale_ids(sheets["2_Clientes_Ventas"], user["id"])
 
 
 def check_sale_access(sheets, user, sale_id):
@@ -268,3 +295,43 @@ def check_document_row(sheets, user, doc_id):
     if match.empty:
         raise AccessError("El documento ya no existe.")
     check_document_access(match.iloc[0], user)
+
+
+# --- Ventas, pagos y metas (modelo de negocio SAVA) ---------------------------------------
+
+def check_create_sale(user, vendedor_id):
+    """Cualquier contratista registra prospectos A SU NOMBRE (regla de comisión); el Líder, a nombre de cualquiera."""
+    if not is_leader(user) and vendedor_id != user["id"]:
+        raise AccessError("Solo puedes registrar prospectos a tu nombre.")
+
+
+def check_edit_sale(sheets, user, sale_id, changes):
+    """Líder: todo. Vendedor: solo sus ventas, sin cerrar (etapas 5+), sin cifras ni reasignar."""
+    from sava_app.schema import CLOSED_STAGES
+    if is_leader(user):
+        return
+    sales = sheets["2_Clientes_Ventas"]
+    match = sales[sales["venta_id"].map(text) == sale_id]
+    if match.empty:
+        raise AccessError("La venta ya no existe.")
+    row = match.iloc[0]
+    if user["id"] not in (text(row["vendedor_id"]), text(row["covendedor_id"])):
+        raise AccessError("Solo puedes modificar tus propios prospectos.")
+    if text(row["etapa_embudo"]) in CLOSED_STAGES or text(changes.get("etapa_embudo", "")) in CLOSED_STAGES:
+        raise AccessError("El cierre de una venta lo confirma una persona líder (los pagos van a la cuenta del CEO).")
+    forbidden = {"vendedor_id", "covendedor_id", "monto_recaudado_cop", "fecha_cierre", "orden_cierre_mes", "valor_unico_cop", "valor_mensual_cop"}
+    if forbidden & set(changes):
+        raise AccessError("Ese dato solo lo modifica una persona líder.")
+
+
+def check_register_payment(user):
+    check_leader(user)
+
+
+def check_meta_write(sheets, user, owner_id, changes):
+    if is_leader(user):
+        return
+    if owner_id != user["id"]:
+        raise AccessError("Solo puedes reportar tus propias metas.")
+    if set(changes) - {"logrado", "actualizado_en"}:
+        raise AccessError("El objetivo de una meta lo define una persona líder.")

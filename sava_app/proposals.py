@@ -1,0 +1,89 @@
+"""Generador determinista de propuestas comerciales (.docx) con la marca y las condiciones de SAVA."""
+from io import BytesIO
+
+from sava_app.branding import BRAND_NAME, LOGO_PATH
+from sava_app.rules import parameter_number
+from sava_app.schema import text, to_number, truthy
+
+PRODUCT_TEXT = {
+    "SAVA Stock (Licencia)": "Programa de inventario y ventas a la medida, con la marca de su negocio. Licencia propietaria: uso "
+                             "permanente para el negocio; no incluye el código fuente.",
+    "SAVA Stock (Suscripción)": "Programa de inventario y ventas a la medida, con la marca de su negocio. Derecho de uso mientras se "
+                                "pague SAVA Care (obligatorio).",
+    "SAVA Flow": "Automatización con IA: pedidos y recordatorios por WhatsApp, reportes al celular y conexión entre formularios, "
+                 "hojas de cálculo e inventario. Los flujos más grandes se cotizan según su alcance.",
+    "SAVA Setup": "Instalación en el negocio, carga del inventario, capacitación presencial de hasta 10 personas y manual de uso.",
+    "SAVA Care": "Mensualidad: alojamiento, copias de seguridad, corrección de fallas, soporte por WhatsApp y mejoras. Mes a mes, sin permanencia.",
+}
+
+
+def cop(value):
+    return "$" + f"{value:,.0f}".replace(",", ".")
+
+
+def proposal_lines(sale, parameters):
+    """Líneas (concepto, descripción, valor) deducidas de la venta; usa precios del registro o de 0_Parametros."""
+    product = text(sale["producto"])
+    one_time = to_number(sale["valor_unico_cop"])
+    monthly = to_number(sale["valor_mensual_cop"])
+    if one_time is None:
+        one_time = {
+            "SAVA Stock (Licencia)": parameter_number(parameters, "precio.stock_licencia_cop"),
+            "SAVA Stock (Suscripción)": parameter_number(parameters, "precio.stock_suscripcion_cop"),
+            "SAVA Flow": parameter_number(parameters, "precio.flow_desde_cop"),
+        }.get(product)
+    lines = []
+    if product and product != "SAVA Care":
+        lines.append((product, PRODUCT_TEXT.get(product, ""), one_time))
+    if truthy(sale["incluye_setup"]):
+        lines.append(("SAVA Setup", PRODUCT_TEXT["SAVA Setup"], parameter_number(parameters, "precio.setup_cop")))
+    care_price = monthly if monthly else parameter_number(parameters, "precio.care_mensual_cop")
+    care = truthy(sale["incluye_care"]) or product in ("SAVA Stock (Suscripción)", "SAVA Flow", "SAVA Care")
+    return lines, (care_price if care else None)
+
+
+def build_proposal(sale, parameters, seller_name, date_text):
+    from docx import Document
+    from docx.shared import Pt, Inches
+
+    lines, care_price = proposal_lines(sale, parameters)
+    doc = Document()
+    try:
+        doc.add_picture(str(LOGO_PATH), width=Inches(2.2))
+    except Exception:  # el logo es opcional para que la propuesta nunca falle
+        pass
+    doc.add_heading(f"Propuesta comercial · {BRAND_NAME}", level=1)
+    doc.add_paragraph(f"Cliente: {text(sale['empresa_nombre'])}")
+    if text(sale["contacto_nombre"]):
+        doc.add_paragraph(f"Atención: {text(sale['contacto_nombre'])}")
+    doc.add_paragraph(f"Fecha: {date_text} · Elaborada por: {seller_name}")
+    table = doc.add_table(rows=1, cols=3)
+    table.style = "Light Grid Accent 1"
+    for cell, label in zip(table.rows[0].cells, ("Concepto", "Qué incluye", "Valor")):
+        cell.text = label
+    total = 0.0
+    for concept, description, value in lines:
+        row = table.add_row().cells
+        row[0].text, row[1].text = concept, description
+        row[2].text = cop(value) if value else "A cotizar"
+        total += value or 0.0
+    if care_price:
+        row = table.add_row().cells
+        row[0].text, row[1].text, row[2].text = "SAVA Care", PRODUCT_TEXT["SAVA Care"], cop(care_price) + " al mes"
+    doc.add_paragraph()
+    paragraph = doc.add_paragraph()
+    run = paragraph.add_run(f"Pago único: {cop(total)}" + (f" · Mensualidad SAVA Care: {cop(care_price)}" if care_price else ""))
+    run.bold, run.font.size = True, Pt(12)
+    if text(sale["forma_pago"]):
+        doc.add_paragraph(f"Forma de pago: {text(sale['forma_pago'])}")
+    doc.add_heading("Condiciones", level=2)
+    for item in (
+        "SAVA no emite factura electrónica ante la DIAN: trabaja junto al facturador que usted ya tiene (Alegra, Siigo u otro).",
+        "El pago se realiza a la cuenta indicada por SAVA, con soporte escrito. No se recibe efectivo.",
+        "Los descuentos distintos a los de la lista oficial requieren autorización de la dirección.",
+        "Los datos personales se tratan conforme a la Ley 1581 de 2012 y a la política de tratamiento de datos de SAVA.",
+    ):
+        doc.add_paragraph(item, style="List Bullet")
+    output = BytesIO()
+    doc.save(output)
+    return output.getvalue()

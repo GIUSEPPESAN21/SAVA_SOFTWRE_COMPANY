@@ -6,11 +6,9 @@ poder cargarlos una vez, de forma auditada y versionada, o para detectar los que
 No se calculan comisiones ni pagos: el contrato actual no tiene ``vendedor_id`` ni un registro
 de pagos/cuotas (ver ``docs/migracion_propuesta.md``).
 """
-from datetime import date
+from sava_app.schema import CLOSED_STAGES, text, to_number, today_cot, truthy
 
-from sava_app.schema import text, to_number, truthy
-
-PARAMETERS_VERSION = "2026.1"
+PARAMETERS_VERSION = "2026.2"
 
 # clave -> (valor, descripción)
 PARAMETER_DEFAULTS = {
@@ -31,12 +29,16 @@ PARAMETER_DEFAULTS = {
     "tope.uvt_cantidad": ("3500", "Tope en UVT."),
     "tope.uvt_valor_cop": ("52374", "Valor de la UVT 2026 (COP)."),
     "tope.alerta_pct": ("80", "Porcentaje del tope en el que se emite la alerta preventiva."),
+    "contratista.honorarios_mes_cop": ("130000", "Honorarios mensuales por contratista (cláusula sexta, COP)."),
+    "meta.ventas_mes_cop": ("6850000", "Meta de ventas de pago único del mes (diciembre 2026: 4 clientes, COP)."),
+    "meta.cierres_mes": ("4", "Meta de cierres del mes (diciembre 2026)."),
+    "cierre.automatico": ("false", "true = GitHub Actions cierra el mes anterior solo; false = lo cierra un líder."),
 }
 REQUIRED_PARAMETERS = tuple(PARAMETER_DEFAULTS)
 
 # Avance por etapa del Kanban: cálculo determinista y documentado (no hay % manual en el contrato).
 STAGE_PROGRESS = {"Pendiente": 0, "En progreso": 50, "En revisión": 80, "Completada": 100}
-CLOSING_STAGE_PREFIX = "5"
+CLOSING_STAGE_PREFIX = "5"  # compatibilidad; ver CLOSED_STAGES
 
 
 def read_parameters(frame):
@@ -58,26 +60,29 @@ def tope_cop(parameters):
     return None if uvt is None or value is None else uvt * value
 
 
-def collected_in_year(ventas, year):
-    """Suma de ``monto_recaudado_cop`` del año (fecha_cierre, o fecha_creacion si no hay cierre)."""
+def collected_in_year(workbook, year):
+    """Recaudo del año = pagos activos del año + recaudo de los meses ya cerrados (archivados).
+
+    Los pagos se archivan al cerrar el mes y su total pasa a ``11_Cierres_Mensuales``, por lo que
+    no hay doble conteo.
+    """
     total = 0.0
-    for _, sale in ventas.iterrows():
-        amount = to_number(sale["monto_recaudado_cop"])
-        if not amount:
-            continue
-        reference = text(sale["fecha_cierre"]) or text(sale["fecha_creacion"])
-        if reference[:4] == str(year):
-            total += amount
+    for _, payment in workbook["8_Pagos"].iterrows():
+        if text(payment["fecha_pago"])[:4] == str(year):
+            total += to_number(payment["monto_cop"]) or 0.0
+    for _, close in workbook["11_Cierres_Mensuales"].iterrows():
+        if text(close["periodo"])[:4] == str(year):
+            total += to_number(close["recaudo_total_cop"]) or 0.0
     return total
 
 
-def threshold_alert(ventas, parameters, today=None):
+def threshold_alert(workbook, parameters, today=None):
     """Alerta preventiva del tope. Devuelve None si faltan parámetros (no inventa valores)."""
-    today = today or date.today()
+    today = today or today_cot()
     limit, alert_pct = tope_cop(parameters), parameter_number(parameters, "tope.alerta_pct")
     if not limit or alert_pct is None:
         return None
-    collected = collected_in_year(ventas, today.year)
+    collected = collected_in_year(workbook, today.year)
     ratio = collected / limit
     if ratio >= 1:
         level = "excedido"
@@ -88,12 +93,30 @@ def threshold_alert(ventas, parameters, today=None):
     return {"recaudado_cop": collected, "tope_cop": limit, "porcentaje": round(ratio * 100, 1), "nivel": level}
 
 
+def sale_values(parameters, product, setup, care):
+    """(pago_unico, mensualidad, care_obligatorio) según la lista oficial de precios (0_Parametros).
+
+    SAVA Care es obligatorio con la suscripción y con SAVA Flow; con la licencia es opcional.
+    """
+    price = {
+        "SAVA Stock (Licencia)": parameter_number(parameters, "precio.stock_licencia_cop"),
+        "SAVA Stock (Suscripción)": parameter_number(parameters, "precio.stock_suscripcion_cop"),
+        "SAVA Flow": parameter_number(parameters, "precio.flow_desde_cop"),
+        "SAVA Setup": parameter_number(parameters, "precio.setup_cop"),
+    }.get(product) or 0.0
+    if setup and product != "SAVA Setup":
+        price += parameter_number(parameters, "precio.setup_cop") or 0.0
+    forced = product in ("SAVA Stock (Suscripción)", "SAVA Flow", "SAVA Care")
+    monthly = (parameter_number(parameters, "precio.care_mensual_cop") or 0.0) if (care or forced) else 0.0
+    return price, monthly, forced
+
+
 def task_progress(state):
     return STAGE_PROGRESS.get(text(state), 0)
 
 
 def summarize(tasks, users, ventas, today=None):
-    today = today or date.today()
+    today = today or today_cot()
     states = tasks["estado"].map(text)
     open_tasks = tasks[states != "Completada"]
     overdue = sum(
@@ -107,10 +130,9 @@ def summarize(tasks, users, ventas, today=None):
         "avance_promedio": round(progress),
         "personas_activas": int(sum(truthy(value) for value in users["activo"])),
         "ventas_en_embudo": int(sum(
-            not text(stage).startswith(CLOSING_STAGE_PREFIX) and text(stage) != "Perdido"
-            for stage in ventas["etapa_embudo"]
+            text(stage) not in CLOSED_STAGES and text(stage) != "Perdido" for stage in ventas["etapa_embudo"]
         )),
-        "ventas_cerradas": int(sum(text(stage).startswith(CLOSING_STAGE_PREFIX) for stage in ventas["etapa_embudo"])),
+        "ventas_cerradas": int(sum(text(stage) in CLOSED_STAGES for stage in ventas["etapa_embudo"])),
     }
 
 

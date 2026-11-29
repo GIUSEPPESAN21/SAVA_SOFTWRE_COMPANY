@@ -47,7 +47,8 @@ class ReadScopeTests(unittest.TestCase):
         self.assertEqual(ids(scoped["3_Tareas"], "tarea_id"), ["TSK-1"])
         self.assertEqual(ids(scoped["2_Clientes_Ventas"], "venta_id"), ["VTA-1"])
         self.assertEqual(ids(scoped["4_Documentos_Venta"], "doc_id"), ["DOC-1"])
-        self.assertEqual(ids(scoped["0_Parametros"], "clave"), ["meta_personal.USR-E1.01"])
+        goals = [k for k in ids(scoped["0_Parametros"], "clave") if k.startswith("meta_personal.")]
+        self.assertEqual(goals, ["meta_personal.USR-E1.01"])
         self.assertEqual(ids(scoped["5_Workspace_Google"], "ws_doc_id"), ["GWS-1"])
 
     def test_employee_never_receives_pii_finance_log_or_other_peoples_private_data(self):

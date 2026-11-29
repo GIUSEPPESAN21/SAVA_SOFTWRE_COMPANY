@@ -1,0 +1,59 @@
+# Cierre mensual automático de SAVA SOFTWARE.
+#
+# Instalación: copia este archivo a `.github/workflows/cierre-mensual.yml` del repositorio PRIVADO de datos
+# (en su rama por defecto; GitHub solo ejecuta `schedule` desde la rama por defecto).
+#
+# - Solo actúa si el parámetro `cierre.automatico` de 0_Parametros vale `true`.
+# - Usa el GITHUB_TOKEN del propio repositorio (no se necesita ningún token personal) y no ve datos descifrados.
+# - Descarga el CÓDIGO de la app (repositorio público); los datos nunca salen del repositorio privado.
+name: Cierre mensual SAVA
+
+on:
+  schedule:
+    - cron: "0 11 1 * *"   # día 1 de cada mes, 06:00 hora de Colombia (11:00 UTC)
+  workflow_dispatch:
+    inputs:
+      periodo:
+        description: "Periodo AAAA-MM a cerrar (vacío = mes anterior si cierre.automatico = true)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sava-datos
+  cancel-in-progress: false
+
+jobs:
+  cierre:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      SAVA_GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      SAVA_DB_REPOSITORY: ${{ github.repository }}
+      SAVA_DB_BRANCH: ${{ vars.SAVA_DB_BRANCH || 'giuseppesan21-private-database-workbook' }}
+      SAVA_WORKBOOK_PATH: ${{ vars.SAVA_WORKBOOK_PATH || 'data/sava_company.xlsx' }}
+    steps:
+      - name: Código de la app (repositorio público)
+        uses: actions/checkout@v4
+        with:
+          repository: GIUSEPPESAN21/SAVA_SOFTWRE_COMPANY
+          ref: ${{ vars.SAVA_APP_REF || 'giuseppesan21-sava-internal-app' }}
+          path: app
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Dependencias
+        run: python -m pip install -r app/requirements.txt
+      - name: Verificar contrato y bitácora
+        working-directory: app
+        run: python -m sava_app.cli verify
+      - name: Cerrar mes
+        working-directory: app
+        run: |
+          if [ -n "${{ github.event.inputs.periodo }}" ]; then
+            python -m sava_app.cli close --period "${{ github.event.inputs.periodo }}"
+          else
+            python -m sava_app.cli auto-close
+          fi

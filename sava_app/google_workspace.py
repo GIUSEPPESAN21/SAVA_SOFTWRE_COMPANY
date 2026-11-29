@@ -6,7 +6,9 @@ sobre cada archivo. Es UNA identidad compartida configurada por el administrador
 por empleado ni sincronización en tiempo real. Sin credenciales válidas la función queda
 desactivada con un error visible; nunca se simula un éxito.
 
-Google Calendar NO está integrado (ni invitaciones, ni recordatorios, ni correo).
+Google Calendar: crea/actualiza/elimina eventos (scope mínimo ``calendar.events``) con invitados,
+recordatorios y enlace de Google Meet; las invitaciones las envía Google (``sendUpdates=all``).
+Gmail NO está integrado: la app no envía correos por sí misma.
 """
 import re
 from urllib.parse import urlparse
@@ -16,7 +18,9 @@ from sava_app.github_store import StoreError
 SCOPES = (
     "https://www.googleapis.com/auth/documents",
     "https://www.googleapis.com/auth/spreadsheets",
+    "https://www.googleapis.com/auth/calendar.events",
 )
+TIMEZONE = "America/Bogota"
 HTTP_TIMEOUT_SECONDS = 20
 API_RETRIES = 2  # reintentos del cliente ante 429/5xx y fallos de conexión
 MAX_ROWS, MAX_COLUMNS = 50, 26
@@ -24,9 +28,10 @@ _FILE_ID = re.compile(r"[A-Za-z0-9_-]{5,200}")
 
 
 class GoogleWorkspace:
-    def __init__(self, docs_service, sheets_service):
+    def __init__(self, docs_service, sheets_service, calendar_service=None):
         self.docs = docs_service
         self.sheets = sheets_service
+        self.calendar = calendar_service
 
     @classmethod
     def from_config(cls, config):
@@ -52,7 +57,7 @@ class GoogleWorkspace:
             http = AuthorizedHttp(credentials, http=httplib2.Http(timeout=HTTP_TIMEOUT_SECONDS))
             return build(name, version, http=http, cache_discovery=False)
 
-        return cls(service("docs", "v1"), service("sheets", "v4"))
+        return cls(service("docs", "v1"), service("sheets", "v4"), service("calendar", "v3"))
 
     # --- Identificadores ----------------------------------------------------------------
     @staticmethod
@@ -108,6 +113,46 @@ class GoogleWorkspace:
                 self.docs.documents().batchUpdate(documentId=doc_id, body={"requests": requests}),
                 "actualizar el documento",
             )
+
+    def create_doc(self, title, body_text):
+        """Crea un Google Doc nuevo con ``body_text``. Devuelve (id, url)."""
+        created = self._execute(self.docs.documents().create(body={"title": title[:200]}), "crear el documento")
+        doc_id = created["documentId"]
+        if body_text:
+            self._execute(self.docs.documents().batchUpdate(
+                documentId=doc_id, body={"requests": [{"insertText": {"location": {"index": 1}, "text": body_text}}]}),
+                "escribir el documento")
+        return doc_id, f"https://docs.google.com/document/d/{doc_id}/edit"
+
+    # --- Calendar -----------------------------------------------------------------------
+    @staticmethod
+    def event_body(summary, start_iso, end_iso, attendees=(), location="", description="", meet=False, request_id=""):
+        body = {
+            "summary": summary[:200], "location": location[:500], "description": description[:2000],
+            "start": {"dateTime": start_iso, "timeZone": TIMEZONE},
+            "end": {"dateTime": end_iso, "timeZone": TIMEZONE},
+            "attendees": [{"email": email} for email in attendees if email],
+            "reminders": {"useDefault": False, "overrides": [
+                {"method": "popup", "minutes": 30}, {"method": "email", "minutes": 24 * 60}]},
+        }
+        if meet:
+            body["conferenceData"] = {"createRequest": {
+                "requestId": request_id or "sava-meet", "conferenceSolutionKey": {"type": "hangoutsMeet"}}}
+        return body
+
+    def create_event(self, summary, start_iso, end_iso, attendees=(), location="", description="", meet=False, request_id=""):
+        """Crea el evento (con ``requestId`` estable = idempotente). Devuelve (event_id, html_link, meet_link)."""
+        if self.calendar is None:
+            raise StoreError("Google Calendar no está disponible: vuelve a generar el refresh token con el scope calendar.events.")
+        body = self.event_body(summary, start_iso, end_iso, attendees, location, description, meet, request_id)
+        event = self._execute(self.calendar.events().insert(
+            calendarId="primary", body=body, sendUpdates="all", conferenceDataVersion=1 if meet else 0), "crear el evento")
+        return event.get("id", ""), event.get("htmlLink", ""), event.get("hangoutLink", "")
+
+    def delete_event(self, event_id):
+        if self.calendar is None:
+            raise StoreError("Google Calendar no está disponible.")
+        self._execute(self.calendar.events().delete(calendarId="primary", eventId=event_id, sendUpdates="all"), "eliminar el evento")
 
     # --- Sheets -------------------------------------------------------------------------
     def read_sheet(self, spreadsheet_id, range_name="A1:Z50"):

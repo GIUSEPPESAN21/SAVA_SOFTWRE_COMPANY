@@ -9,15 +9,25 @@ columnas de forma silenciosa. En particular, ``vendedor_id`` NO existe en
 import math
 import re
 import unicodedata
-from datetime import date, datetime
+from datetime import date, datetime, timedelta, timezone
 from io import BytesIO
 
 import pandas as pd
 
 
-SCHEMA_VERSION = "contrato-maestro-v1"
+COT = timezone(timedelta(hours=-5), "COT")  # Colombia no usa horario de verano.
 
-SHEET_SCHEMAS = {
+
+def today_cot():
+    """Fecha actual en Colombia (el servidor de Streamlit Cloud corre en UTC)."""
+    return datetime.now(COT).date()
+
+
+SCHEMA_VERSION = "contrato-maestro-v2"
+SCHEMA_VERSION_V1 = "contrato-maestro-v1"
+
+# v1: contrato original del repositorio privado (se conserva literal para detectar y migrar).
+CONTRACT_V1 = {
     "0_Parametros": ["clave", "valor", "descripcion"],
     "1_Usuarios": [
         "user_id", "nombre_completo", "contrato_cps", "rol", "area", "correo",
@@ -55,6 +65,32 @@ SHEET_SCHEMAS = {
     ],
 }
 
+# v2 = v1 + columnas nuevas AL FINAL de hojas existentes + hojas nuevas AL FINAL. Nada se renombra
+# ni se reordena. Cambios aprobados por la propietaria el 2026-11-28 (ver docs/migracion_propuesta.md).
+V2_ADDED_COLUMNS = {
+    "1_Usuarios": ["honorarios_mes_cop", "fecha_inicio", "fecha_baja"],
+    "2_Clientes_Ventas": ["vendedor_id", "covendedor_id"],
+    "6_Calendario_Eventos": ["participantes_ids"],
+    "7_Log_Trazabilidad": ["integridad_hash"],
+}
+V2_NEW_SHEETS = {
+    "8_Pagos": ["pago_id", "venta_id", "fecha_pago", "monto_cop", "concepto", "registrado_por_id", "notas"],
+    "9_Metas": ["meta_id", "user_id", "periodo", "indicador", "objetivo", "logrado", "actualizado_en"],
+    "10_Personal_Confidencial": ["user_id", "datos_cifrados", "version_cifrado", "actualizado_por_id", "actualizado_en"],
+    "11_Cierres_Mensuales": [
+        "periodo", "ventas_cerradas", "ventas_pago_unico_cop", "recaudo_total_cop", "ingreso_care_cop",
+        "comisiones_cop", "bono_equipo_cop", "honorarios_cop", "horas_extra_cop", "reserva_cop",
+        "ceo_60_cop", "tareas_completadas", "archivo_ruta", "hash_log_final", "cerrado_por_id", "cerrado_en",
+    ],
+    "12_Liquidaciones": [
+        "liq_id", "periodo", "user_id", "honorarios_cop", "comision_cop", "bono_equipo_cop",
+        "horas_extra_cop", "total_cop", "estado", "pagado_en", "notas",
+    ],
+}
+SHEET_SCHEMAS = {name: columns + V2_ADDED_COLUMNS.get(name, []) for name, columns in CONTRACT_V1.items()}
+SHEET_SCHEMAS.update(V2_NEW_SHEETS)
+SYSTEM_USER_ID = "SISTEMA"  # actor de tareas automáticas (cierre mensual por GitHub Actions)
+
 # Vocabularios controlados. Los de reuniones y roles provienen de la vista previa interactiva.
 ROLE_LEADER = "Lider"
 ROLE_EMPLOYEE = "Empleado"
@@ -68,6 +104,18 @@ TEAM_EVENT_TYPES = ("Sesión Quincenal Equipo",)
 CLIENT_EVENT_TYPES = ("Diagnóstico Cliente (30m)", "Demo Cliente (48h)", "Instalación SAVA Setup")
 EVENT_TYPES = (PRIVATE_EVENT_TYPE,) + TEAM_EVENT_TYPES + CLIENT_EVENT_TYPES
 GOOGLE_TYPES = ("docs", "sheets")
+SALE_STAGES = (
+    "1. Prospecto nuevo", "2. Contacto", "3. Diagnóstico 30m", "4. Demo 48h y Propuesta", "5. Cierre",
+    "6. Instalación", "7. SAVA Care", "Perdido",
+)
+CLOSED_STAGES = ("5. Cierre", "6. Instalación", "7. SAVA Care")
+PAYMENT_CONCEPTS = (
+    "Licencia", "Entrada suscripción", "Entrada Flow", "Desarrollo a la medida", "SAVA Setup", "SAVA Care",
+)
+COMMISSIONABLE_CONCEPTS = PAYMENT_CONCEPTS[:-1]  # SAVA Care (mensualidad) no comisiona
+META_INDICATORS = ("Contactos", "Diagnósticos", "Propuestas", "Cierres", "Publicaciones", "Entregables", "Ventas (COP)")
+LIQUIDATION_STATES = ("Calculada", "Pagada")
+PERIOD_PATTERN = r"\d{4}-(0[1-9]|1[0-2])"
 
 _REQUIRED = {
     "0_Parametros": ("clave", "valor"),
@@ -143,6 +191,62 @@ _FOREIGN_KEYS = (
 _ID_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
 _GOOGLE_FILE_ID = re.compile(r"[A-Za-z0-9_-]{5,200}")
 _TEXT_LIMIT = 32000  # Excel admite 32.767 caracteres por celda.
+_PERIOD = re.compile(PERIOD_PATTERN)
+
+# --- Tablas de validación de las hojas/columnas añadidas en v2 ---
+_REQUIRED.update({
+    "8_Pagos": ("pago_id", "venta_id", "fecha_pago", "monto_cop", "concepto", "registrado_por_id"),
+    "9_Metas": ("meta_id", "user_id", "periodo", "indicador", "objetivo"),
+    "10_Personal_Confidencial": ("user_id", "datos_cifrados", "version_cifrado"),
+    "11_Cierres_Mensuales": ("periodo", "archivo_ruta", "cerrado_por_id", "cerrado_en"),
+    "12_Liquidaciones": ("liq_id", "periodo", "user_id", "estado"),
+})
+_UNIQUE.update({
+    "8_Pagos": ("pago_id",), "9_Metas": ("meta_id",), "10_Personal_Confidencial": ("user_id",),
+    "11_Cierres_Mensuales": ("periodo",), "12_Liquidaciones": ("liq_id",),
+})
+_ID_COLUMNS.update({
+    "2_Clientes_Ventas": ("venta_id", "vendedor_id", "covendedor_id"),
+    "8_Pagos": ("pago_id", "venta_id", "registrado_por_id"),
+    "9_Metas": ("meta_id", "user_id"),
+    "10_Personal_Confidencial": ("user_id", "actualizado_por_id"),
+    "11_Cierres_Mensuales": ("cerrado_por_id",),
+    "12_Liquidaciones": ("liq_id", "user_id"),
+})
+_NUMBER_COLUMNS["1_Usuarios"] = ("horas_mes_base", "honorarios_mes_cop")
+_NUMBER_COLUMNS.update({
+    "8_Pagos": ("monto_cop",),
+    "9_Metas": ("objetivo", "logrado"),
+    "11_Cierres_Mensuales": (
+        "ventas_cerradas", "ventas_pago_unico_cop", "recaudo_total_cop", "ingreso_care_cop", "comisiones_cop",
+        "bono_equipo_cop", "honorarios_cop", "horas_extra_cop", "ceo_60_cop", "tareas_completadas",
+    ),
+    "12_Liquidaciones": ("honorarios_cop", "comision_cop", "bono_equipo_cop", "horas_extra_cop", "total_cop"),
+})
+_DATE_COLUMNS["1_Usuarios"] = ("fecha_inicio", "fecha_baja")
+_DATE_COLUMNS.update({
+    "8_Pagos": ("fecha_pago",), "9_Metas": ("actualizado_en",),
+    "10_Personal_Confidencial": ("actualizado_en",), "11_Cierres_Mensuales": ("cerrado_en",),
+    "12_Liquidaciones": ("pagado_en",),
+})
+_FOREIGN_KEYS = _FOREIGN_KEYS + (
+    ("2_Clientes_Ventas", "vendedor_id", "1_Usuarios", "user_id"),
+    ("2_Clientes_Ventas", "covendedor_id", "1_Usuarios", "user_id"),
+    ("8_Pagos", "venta_id", "2_Clientes_Ventas", "venta_id"),
+    ("8_Pagos", "registrado_por_id", "1_Usuarios", "user_id"),
+    ("9_Metas", "user_id", "1_Usuarios", "user_id"),
+    ("10_Personal_Confidencial", "user_id", "1_Usuarios", "user_id"),
+    ("10_Personal_Confidencial", "actualizado_por_id", "1_Usuarios", "user_id"),
+    ("11_Cierres_Mensuales", "cerrado_por_id", "1_Usuarios", "user_id"),
+    ("12_Liquidaciones", "user_id", "1_Usuarios", "user_id"),
+)
+
+
+def filter_rows(frame, predicate):
+    """Filas de ``frame`` cuyo ``predicate(fila)`` es verdadero. Seguro con frames VACÍOS: una lista o una
+    serie no booleana vacía haría que pandas interprete la máscara como selección de columnas."""
+    mask = pd.Series([bool(predicate(row)) for _, row in frame.iterrows()], index=frame.index, dtype=bool)
+    return frame[mask]
 
 
 def is_missing(value):
@@ -246,24 +350,55 @@ def frames_equal(left, right):
     return True
 
 
-def compare_headers(workbook):
+def compare_headers(workbook, schemas=None):
     """Lista de diferencias de hojas/encabezados respecto del contrato (vacía = coincide)."""
+    schemas = SHEET_SCHEMAS if schemas is None else schemas
     problems = []
-    actual, expected = list(workbook), list(SHEET_SCHEMAS)
+    actual, expected = list(workbook), list(schemas)
     missing = [name for name in expected if name not in actual]
-    extra = [name for name in actual if name not in SHEET_SCHEMAS]
+    extra = [name for name in actual if name not in schemas]
     if missing:
         problems.append(f"Hojas faltantes: {missing}.")
     if extra:
         problems.append(f"Hojas no reconocidas: {extra}.")
     for name in expected:
-        if name in workbook and list(workbook[name].columns) != SHEET_SCHEMAS[name]:
+        if name in workbook and list(workbook[name].columns) != schemas[name]:
             problems.append(
-                f"{name}: encabezados esperados {SHEET_SCHEMAS[name]}; recibidos {list(workbook[name].columns)}."
+                f"{name}: encabezados esperados {schemas[name]}; recibidos {list(workbook[name].columns)}."
             )
     if not problems and actual != expected:
         problems.append(f"El orden de las hojas debe ser {expected}; recibido {actual}.")
     return problems
+
+
+def detect_version(workbook):
+    """'v2', 'v1' o None según los encabezados exactos del workbook."""
+    if not compare_headers(workbook):
+        return "v2"
+    if not compare_headers(workbook, CONTRACT_V1):
+        return "v1"
+    return None
+
+
+def upgrade_to_current(workbook):
+    """v1 -> v2 sin perder datos: añade columnas al final (vacías) y hojas nuevas (vacías).
+    Idempotente: un workbook v2 se devuelve igual. Lanza ValueError si no es v1 ni v2."""
+    version = detect_version(workbook)
+    if version == "v2":
+        return dict(workbook), False
+    if version != "v1":
+        raise ValueError("; ".join(compare_headers(workbook)))
+    upgraded = {}
+    for name, columns in SHEET_SCHEMAS.items():
+        if name in workbook:
+            frame = workbook[name].astype(object).copy()
+            for column in columns:
+                if column not in frame.columns:
+                    frame[column] = pd.Series([""] * len(frame), index=frame.index, dtype=object)
+            upgraded[name] = frame[columns]
+        else:
+            upgraded[name] = pd.DataFrame(columns=columns)
+    return upgraded, True
 
 
 def validate_workbook(workbook):
@@ -308,6 +443,8 @@ def validate_workbook(workbook):
 
     for child_sheet, child_column, parent_sheet, parent_column in _FOREIGN_KEYS:
         valid = {text(value) for value in workbook[parent_sheet][parent_column]}
+        if parent_sheet == "1_Usuarios":
+            valid.add(SYSTEM_USER_ID)
         invalid = sorted({
             text(value) for value in workbook[child_sheet][child_column]
             if text(value) and text(value) not in valid
@@ -355,6 +492,8 @@ def workbook_warnings(workbook):
 
 def _validate_vocabularies(workbook):
     for _, user in workbook["1_Usuarios"].iterrows():
+        if text(user["user_id"]) == SYSTEM_USER_ID:
+            raise ValueError("1_Usuarios: el ID SISTEMA está reservado para tareas automáticas.")
         if normalize_role(user["rol"]) is None:
             raise ValueError(f"1_Usuarios: rol no reconocido para {text(user['user_id'])}.")
         email = text(user["correo"])
@@ -378,9 +517,37 @@ def _validate_vocabularies(workbook):
     for _, row in workbook["5_Workspace_Google"].iterrows():
         if text(row["tipo"]) not in GOOGLE_TYPES:
             raise ValueError(f"5_Workspace_Google: tipo no reconocido para {text(row['ws_doc_id'])}.")
+    for _, sale in workbook["2_Clientes_Ventas"].iterrows():
+        if text(sale["etapa_embudo"]) not in SALE_STAGES:
+            raise ValueError(f"2_Clientes_Ventas: etapa no reconocida para {text(sale['venta_id'])}.")
+    user_ids = {text(v) for v in workbook["1_Usuarios"]["user_id"]} | {SYSTEM_USER_ID}
+    for _, event in workbook["6_Calendario_Eventos"].iterrows():
+        guests = [g.strip() for g in text(event["participantes_ids"]).split(",") if g.strip()]
+        if any(guest not in user_ids for guest in guests):
+            raise ValueError(f"6_Calendario_Eventos: participantes_ids no válidos para {text(event['evento_id'])}.")
+    for _, row in workbook["8_Pagos"].iterrows():
+        if text(row["concepto"]) not in PAYMENT_CONCEPTS:
+            raise ValueError(f"8_Pagos: concepto no reconocido para {text(row['pago_id'])}.")
+        if (to_number(row["monto_cop"]) or 0) <= 0:
+            raise ValueError(f"8_Pagos: monto_cop debe ser mayor que 0 ({text(row['pago_id'])}).")
+    for _, row in workbook["9_Metas"].iterrows():
+        if text(row["indicador"]) not in META_INDICATORS:
+            raise ValueError(f"9_Metas: indicador no reconocido para {text(row['meta_id'])}.")
+        if not _PERIOD.fullmatch(text(row["periodo"])):
+            raise ValueError(f"9_Metas: periodo debe ser AAAA-MM ({text(row['meta_id'])}).")
+    for sheet, key in (("11_Cierres_Mensuales", "periodo"), ("12_Liquidaciones", "liq_id")):
+        for _, row in workbook[sheet].iterrows():
+            if not _PERIOD.fullmatch(text(row["periodo"])):
+                raise ValueError(f"{sheet}: periodo debe ser AAAA-MM ({text(row[key])}).")
+    for _, row in workbook["12_Liquidaciones"].iterrows():
+        if text(row["estado"]) not in LIQUIDATION_STATES:
+            raise ValueError(f"12_Liquidaciones: estado no reconocido para {text(row['liq_id'])}.")
 
 
 def _validate_documents_and_google(workbook):
+    for _, row in workbook["11_Cierres_Mensuales"].iterrows():
+        if not is_safe_repo_path(text(row["archivo_ruta"]), prefix="archivo/"):
+            raise ValueError(f"11_Cierres_Mensuales: archivo_ruta no válida ({text(row['periodo'])}).")
     for _, row in workbook["4_Documentos_Venta"].iterrows():
         if not is_safe_repo_path(text(row["ruta_repo_privado"]), prefix="documentos/"):
             raise ValueError(

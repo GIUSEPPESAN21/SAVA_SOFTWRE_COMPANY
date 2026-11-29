@@ -7,7 +7,9 @@ from sava_app.config import SETUP_EXAMPLE, load_config
 from sava_app.data import DataError
 from sava_app.github_store import GitHubWorkbookStore, StoreError
 from sava_app.schema import workbook_warnings
-from sava_app.views import Context, render_app
+from sava_app.insights import compute_live
+from sava_app.ui import Context
+from sava_app.views import render_app
 
 st.set_page_config(
     page_title=f"{BRAND_NAME} · Espacio de trabajo",
@@ -101,6 +103,7 @@ context = Context(
     store=store, user=outcome.user, data=scope_workbook(outcome.workbook, outcome.user),
     config=config, invalidate=lambda: session.invalidate(st.session_state),
     warnings=workbook_warnings(outcome.workbook) if is_leader(outcome.user) else [],
+    live=compute_live(outcome.workbook, outcome.user),
 )
 try:
     render_app(context, _refresh)

@@ -37,17 +37,21 @@ class RulesTests(unittest.TestCase):
         self.assertIn("tope.uvt_cantidad", rules.missing_parameters(frame))
         self.assertIsNone(rules.threshold_alert(sample_workbook()["2_Clientes_Ventas"], {}, date(2026, 11, 28)))
 
-    def test_threshold_levels(self):
-        ventas = sample_workbook()["2_Clientes_Ventas"]
-        ventas["fecha_cierre"] = ""
-        ventas["fecha_creacion"] = "2026-05-01"
+    def test_threshold_levels_use_active_payments_plus_closed_months(self):
+        from support import frame
+        wb = sample_workbook()
         today = date(2026, 11, 28)
         for amount, level in ((100_000_000, "normal"), (146_647_200, "preventiva"), (183_309_000, "excedido")):
-            ventas["monto_recaudado_cop"] = [amount, 0]
-            alert = rules.threshold_alert(ventas, parameters(), today)
-            self.assertEqual(alert["nivel"], level, amount)
-        ventas["monto_recaudado_cop"] = [170_000_000, 0]
-        self.assertEqual(rules.threshold_alert(ventas, parameters(), date(2027, 1, 5))["nivel"], "normal")  # otro año
+            wb["8_Pagos"] = frame("8_Pagos", [{"pago_id": "P1", "venta_id": "VTA-1", "fecha_pago": "2026-05-10",
+                                               "monto_cop": amount, "concepto": "Licencia", "registrado_por_id": "USR-L1"}])
+            self.assertEqual(rules.threshold_alert(wb, parameters(), today)["nivel"], level, amount)
+        # el recaudo de meses ya cerrados (archivados) cuenta y no se duplica con los pagos purgados
+        wb["8_Pagos"] = wb["8_Pagos"].iloc[0:0]
+        wb["11_Cierres_Mensuales"] = frame("11_Cierres_Mensuales", [
+            {"periodo": "2026-04", "recaudo_total_cop": 150_000_000, "archivo_ruta": "archivo/2026-04.xlsx",
+             "cerrado_por_id": "USR-L1", "cerrado_en": "2026-05-01T06:00:00-05:00"}])
+        self.assertEqual(rules.threshold_alert(wb, parameters(), today)["nivel"], "preventiva")
+        self.assertEqual(rules.threshold_alert(wb, parameters(), date(2027, 1, 5))["nivel"], "normal")  # otro año
 
     def test_summary_is_deterministic(self):
         wb = sample_workbook()
@@ -173,11 +177,6 @@ class GoogleTests(unittest.TestCase):
         request = FakeRequest({})
         GoogleWorkspace._execute(request, "probar")
         self.assertEqual(request.num_retries, 2)
-
-    def test_no_calendar_integration_exists(self):
-        import sava_app.google_workspace as module
-        self.assertFalse(hasattr(module.GoogleWorkspace, "create_event"))
-        self.assertTrue(all("calendar" not in scope for scope in module.SCOPES))
 
 
 class FlowAndSessionTests(unittest.TestCase):

@@ -1,13 +1,13 @@
 import hashlib
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import datetime
 from uuid import uuid4
 
 from sava_app.auth import require_active_user
-from sava_app.schema import ROLE_LEADER, text
+from sava_app.schema import COT, ROLE_LEADER, SYSTEM_USER_ID, text
 
-COT = timezone(timedelta(hours=-5), "COT")  # Colombia no usa horario de verano.
 _EMAIL = re.compile(r"[^\s@]+@[^\s@]+\.[^\s@]+")
+_SEP = "\x1f"
 
 
 class DataError(RuntimeError):
@@ -45,9 +45,9 @@ def append_unique(frame, key, row):
         return frame
     # reset_index: ``loc[len(frame)]`` sobrescribiría una fila existente si el índice tiene huecos
     # (p. ej. tras filtrar); con un índice contiguo siempre se añade al final.
-    result = frame.reset_index(drop=True)
+    result = frame.reset_index(drop=True).astype(object)  # object: admite "" en columnas numéricas
     result.loc[len(result)] = {column: row.get(column, "") for column in result.columns}
-    return result
+    return result.astype(object)  # pandas 3 puede re-inferir `str` al ampliar; se mantiene object
 
 
 def replace_values(frame, key, identifier, values):
@@ -69,12 +69,59 @@ def upsert_row(frame, key, identifier, row):
     return append_unique(frame, key, row)
 
 
-def audit_row(user_id, modulo, entity_id, action, detail, log_id, timestamp):
-    return {
+# --- Bitácora con cadena de hashes (evidencia de alteración; NO es inmutable) -----------------
+
+def log_hash(previous, row):
+    fields = [previous] + [text(row.get(column)) for column in (
+        "log_id", "timestamp_cot", "usuario_id", "modulo", "entidad_id", "accion", "detalle_cambio",
+        "correo_enviado", "destinatarios")]
+    return hashlib.sha256(_SEP.join(fields).encode("utf-8")).hexdigest()
+
+
+def chain_anchor(sheets):
+    """Hash previo para la próxima fila: el de la última fila, o el ancla del último cierre mensual."""
+    log = sheets["7_Log_Trazabilidad"]
+    hashes = [text(value) for value in log["integridad_hash"] if text(value)]
+    if hashes:
+        return hashes[-1]
+    closes = sheets["11_Cierres_Mensuales"]
+    anchors = [text(value) for value in closes.sort_values("periodo")["hash_log_final"] if text(value)]
+    return anchors[-1] if anchors else ""
+
+
+def verify_log_chain(workbook, anchor=None):
+    """(ok, filas_verificadas, mensaje). Las filas previas a la cadena (sin hash) se omiten."""
+    log = workbook["7_Log_Trazabilidad"].reset_index(drop=True)
+    if anchor is None:
+        closes = workbook["11_Cierres_Mensuales"].sort_values("periodo")
+        anchors = [text(v) for v in closes["hash_log_final"] if text(v)]
+        anchor = anchors[-1] if anchors else ""
+    previous, verified, started = anchor, 0, False
+    for index, row in log.iterrows():
+        stored = text(row["integridad_hash"])
+        if not stored:
+            if started:
+                return False, verified, f"La fila {index + 2} perdió su hash: la bitácora fue alterada."
+            continue
+        started = True
+        if stored != log_hash(previous, row):
+            return False, verified, f"La fila {index + 2} (log {text(row['log_id'])}) no coincide con la cadena."
+        previous, verified = stored, verified + 1
+    return True, verified, "Cadena íntegra."
+
+
+def append_audit(sheets, user_id, modulo, entity_id, action, detail, log_id, timestamp):
+    """Agrega una fila de bitácora encadenada (idempotente por ``log_id``)."""
+    log = sheets["7_Log_Trazabilidad"]
+    if _mask(log, "log_id", log_id).any():
+        return
+    row = {
         "log_id": log_id, "timestamp_cot": timestamp, "usuario_id": user_id, "modulo": modulo,
         "entidad_id": entity_id, "accion": action, "detalle_cambio": safe_detail(detail),
         "correo_enviado": False, "destinatarios": "",
     }
+    row["integridad_hash"] = log_hash(chain_anchor(sheets), row)
+    sheets["7_Log_Trazabilidad"] = append_unique(log, "log_id", row)
 
 
 def write_change(store, user, sheet_name, update, action, entity_id, detail, check=None):
@@ -91,25 +138,34 @@ def write_change(store, user, sheet_name, update, action, entity_id, detail, che
         if check is not None:
             check(sheets, fresh_user)
         sheets[sheet_name] = update(sheets[sheet_name])
-        sheets["7_Log_Trazabilidad"] = append_unique(
-            sheets["7_Log_Trazabilidad"], "log_id",
-            audit_row(user["id"], sheet_name, entity_id, action, detail, log_id, timestamp),
-        )
+        append_audit(sheets, user["id"], sheet_name, entity_id, action, detail, log_id, timestamp)
+        return sheets
+
+    return store.update_workbook(apply)
+
+
+def write_multi(store, user, mutate, action, entity_id, detail, modulo="varios", check=None):
+    """Como write_change, pero ``mutate(sheets, fresh_user)`` puede tocar varias hojas en un commit."""
+    log_id, timestamp = new_id("LOG"), cot_now()
+
+    def apply(sheets):
+        fresh_user = user if user.get("system") else require_active_user(sheets["1_Usuarios"], user)
+        if check is not None:
+            check(sheets, fresh_user)
+        mutate(sheets, fresh_user)
+        append_audit(sheets, user["id"], modulo, entity_id, action, detail, log_id, timestamp)
         return sheets
 
     return store.update_workbook(apply)
 
 
 def write_audit(store, user, modulo, action, entity_id, detail):
-    """Solo bitácora (p. ej. tras editar un Google Doc). No altera otras hojas."""
+    """Solo bitácora (p. ej. tras editar un Google Doc o ver datos confidenciales)."""
     log_id, timestamp = new_id("LOG"), cot_now()
 
     def apply(sheets):
         require_active_user(sheets["1_Usuarios"], user)
-        sheets["7_Log_Trazabilidad"] = append_unique(
-            sheets["7_Log_Trazabilidad"], "log_id",
-            audit_row(user["id"], modulo, entity_id, action, detail, log_id, timestamp),
-        )
+        append_audit(sheets, user["id"], modulo, entity_id, action, detail, log_id, timestamp)
         return sheets
 
     return store.update_workbook(apply)
@@ -132,13 +188,17 @@ def bootstrap_admin(store, admin_email, identity_email, display_name):
             "user_id": user_id, "nombre_completo": text(display_name) or identity_email.split("@")[0],
             "contrato_cps": "", "rol": ROLE_LEADER, "area": "", "correo": identity_email,
             "password_hash": "", "horas_mes_base": "", "activo": True,
+            "honorarios_mes_cop": "", "fecha_inicio": timestamp[:10], "fecha_baja": "",
         }
         sheets["1_Usuarios"] = append_unique(users, "user_id", row)
-        sheets["7_Log_Trazabilidad"] = append_unique(
-            sheets["7_Log_Trazabilidad"], "log_id",
-            audit_row(user_id, "1_Usuarios", user_id, "registrar administrador",
-                      "Alta inicial del administrador configurado", log_id, timestamp),
-        )
+        append_audit(sheets, user_id, "1_Usuarios", user_id, "registrar administrador",
+                     "Alta inicial del administrador configurado", log_id, timestamp)
         return sheets
 
     return store.update_workbook(apply)
+
+
+def migration_audit(sheets, from_version, to_version):
+    """Fila de bitácora de una migración de esquema (actor SISTEMA)."""
+    append_audit(sheets, SYSTEM_USER_ID, "esquema", to_version, "migrar esquema",
+                 f"{from_version} -> {to_version}", new_id("LOG"), cot_now())

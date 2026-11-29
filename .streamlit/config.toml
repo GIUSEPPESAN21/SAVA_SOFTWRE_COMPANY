@@ -1,3 +1,11 @@
+[theme]
+# Paleta de marca SAVA (tomada de sava-web): azul de acento, fondo claro, texto oscuro.
+base = "light"
+primaryColor = "#2563EB"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#F6F8FB"
+textColor = "#0F172A"
+
 [client]
 # No mostrar trazas ni valores en la interfaz: pueden contener datos privados.
 showErrorDetails = "none"
