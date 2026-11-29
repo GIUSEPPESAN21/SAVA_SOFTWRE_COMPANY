@@ -235,7 +235,8 @@ class ViewSmokeTests(unittest.TestCase):
 
     def test_employee_has_no_leader_sections(self):
         app = self.open_section("empleado", "Mi día")
-        self.assertEqual(list(app.sidebar.radio[0].options), list(self.SECTIONS_EMPLOYEE))
+        from sava_app.views import _nav_label
+        self.assertEqual(list(app.sidebar.radio[0].options), [_nav_label(x) for x in self.SECTIONS_EMPLOYEE])
 
     def test_leader_sees_private_meeting_but_never_password_hash(self):
         calendar = rendered_text(self.open_section("lider", "Calendario"))

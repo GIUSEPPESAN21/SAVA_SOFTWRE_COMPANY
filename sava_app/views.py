@@ -11,8 +11,7 @@ from math import ceil
 import pandas as pd
 import streamlit as st
 
-from sava_app import auth, personal, rules
-from sava_app.branding import BRAND_NAME, load_logo
+from sava_app import auth, personal, rules, theme
 from sava_app.crypto import PERSONAL_FIELDS, CryptoError
 from sava_app.data import COT, append_unique, cot_now, replace_values, write_audit, write_change
 from sava_app.github_store import StoreError, git_blob_sha
@@ -40,39 +39,44 @@ CALENDAR_NOTICE = (
     "crearlas también en Google Calendar con invitados, recordatorios y enlace de Meet (Google envía las invitaciones; "
     "la app no envía correos). Una reunión «Privada Interna» solo la ven su responsable, sus invitados y las personas líderes."
 )
-STYLE = """
-<style>
-.block-container { max-width: 1400px; padding-top: 1.2rem; }
-[data-testid="stMetric"] { border: 1px solid #E2E8F0; background: #FFFFFF; padding: .9rem 1rem; border-radius: 14px; }
-[data-testid="stSidebar"] { border-right: 1px solid #E2E8F0; }
-[data-testid="stImage"] { display: inline-block; padding: .5rem; background: #fff; border-radius: 12px; }
-[data-testid="stMetricValue"] { font-size: 1.5rem; }
-[data-testid="stMetricValue"] > div { white-space: normal; overflow: visible; text-overflow: clip; }
-[data-testid="stMetricLabel"] { color: #475569; }
-h1, h2, h3 { letter-spacing: -.01em; }
-div[data-testid="stExpander"] { border-radius: 12px; }
-@media (max-width: 700px) { .block-container { padding: 1rem .7rem; } }
-</style>
-"""
+# sección -> (icono del menú, emoji del encabezado, etiqueta superior, subtítulo)
+NAV = {
+    "Centro de mando": ("space_dashboard", "🧭", "Dirección", "Todo el negocio de un vistazo"),
+    "Mi día": ("today", "☀️", "Mi espacio", "Lo que importa hoy"),
+    "Tareas y metas": ("task_alt", "✅", "Trabajo", "Tablero Kanban, horas y metas del mes"),
+    "Ventas y clientes": ("storefront", "🤝", "Comercial", "Embudo, prospectos, pagos y propuestas"),
+    "Calendario": ("calendar_month", "📅", "Agenda", "Reuniones del equipo y de clientes"),
+    "Documentos y Google": ("folder_open", "📁", "Archivos", "Documentos de venta y Google Workspace"),
+    "Liquidación": ("payments", "💰", "Finanzas", "Honorarios, comisiones, reparto y cierre mensual"),
+    "Mi liquidación": ("payments", "💰", "Finanzas", "Tu pago del mes, claro y detallado"),
+    "Equipo": ("groups", "👥", "Personas", "Altas, bajas y datos confidenciales cifrados"),
+    "Auditoría": ("fact_check", "🛡️", "Seguridad", "Quién hizo qué, con cadena de verificación"),
+    "Administración": ("tune", "⚙️", "Sistema", "Parámetros, metas, diagnóstico y respaldo"),
+    "Mis datos": ("badge", "🔐", "Mi perfil", "Tus datos confidenciales, cifrados"),
+}
+
+
+def _nav_label(section):
+    return f":material/{NAV[section][0]}:  {section}"
 
 
 def render_app(ctx, refresh):
-    st.markdown(STYLE, unsafe_allow_html=True)
+    theme.inject()
     user = ctx.user
     sections = SECTIONS_LEADER if auth.is_leader(user) else SECTIONS_EMPLOYEE
     with st.sidebar:
-        st.image(load_logo(), width=200)
-        st.caption("Espacio interno de trabajo")
-        st.write(f"**{user['nombre']}**")
-        st.caption("Perfil maestro · Líder" if auth.is_leader(user) else f"Equipo · {user.get('area') or 'Empleado'}")
-        query = st.text_input("Buscar", placeholder="Tareas, ventas, documentos…", label_visibility="collapsed")
-        section = st.radio("Navegación", sections, label_visibility="collapsed")
-        if st.button("Actualizar datos"):
+        theme.sidebar_brand(user["nombre"], "Perfil maestro · Líder" if auth.is_leader(user) else f"Equipo · {user.get('area') or 'Colaborador'}")
+        query = st.text_input("Buscar", placeholder="Buscar en todo…", label_visibility="collapsed")
+        section = st.radio("Navegación", sections, label_visibility="collapsed", format_func=_nav_label)
+        st.markdown("<div style='height:.6rem'></div>", unsafe_allow_html=True)
+        if st.button("↻  Actualizar datos"):
             refresh()
             st.rerun()
         if st.button("Cerrar sesión"):
             st.logout()
-    st.title(section if section not in ("Centro de mando", "Mi día") else BRAND_NAME)
+    icon, emoji, kicker, subtitle = NAV[section]
+    if section not in ("Centro de mando", "Mi día"):
+        theme.page_header(emoji, kicker, section, subtitle)
     if query.strip():
         render_search(ctx, query)
     {
@@ -81,6 +85,7 @@ def render_app(ctx, refresh):
         "Liquidación": payroll_view, "Mi liquidación": my_payroll_view, "Equipo": team_view,
         "Auditoría": audit_view, "Administración": admin_view, "Mis datos": my_data_view,
     }[section](ctx)
+    theme.footer()
 
 
 # --- Tareas, Kanban y metas ---------------------------------------------------------------------
@@ -92,34 +97,38 @@ def tasks_view(ctx):
         view = st.radio("Tablero", ["General", "Mi tablero"], horizontal=True)
         if view == "Mi tablero":
             tasks = tasks[tasks["asignado_a_id"].map(text) == user["id"]]
-    st.subheader("Kanban")
-    for column, state in zip(st.columns(len(TASK_STATES)), TASK_STATES):
-        with column:
-            st.markdown(f"**{state}**")
-            for _, task in tasks[tasks["estado"].map(text) == state].iterrows():
-                _task_card(ctx, task, state, users, sales)
-    with st.expander("Crear tarea"):
+    tab_board, tab_new, tab_goals = st.tabs(["Tablero Kanban", "Nueva tarea", "Metas"])
+    with tab_board:
+        for column, state in zip(st.columns(len(TASK_STATES)), TASK_STATES):
+            with column:
+                in_state = tasks[tasks["estado"].map(text) == state]
+                theme.kanban_header(state, len(in_state))
+                for _, task in in_state.iterrows():
+                    _task_card(ctx, task, state, users, sales)
+    with tab_new:
         _create_task_form(ctx)
-    st.subheader("Metas del mes")
-    _monthly_goals(ctx)
-    st.subheader("Mis objetivos personales")
-    _personal_goals(ctx)
+    with tab_goals:
+        theme.section("Metas del mes", "se calculan solas las de cierres y ventas")
+        _monthly_goals(ctx)
+        theme.section("Mis objetivos personales", "texto libre, solo tú y la dirección")
+        _personal_goals(ctx)
 
 
 def _task_card(ctx, task, state, users, sales):
     task_id = text(task["tarea_id"])
     with st.container(border=True):
-        st.write(f"**{text(task['titulo'])}**")
+        theme.task_card_head(text(task["titulo"]), text(task["prioridad"]),
+                             f"{person_name(users, task['asignado_a_id'])} · avance {rules.task_progress(state)}%")
         if text(task["descripcion"]):
             st.caption(text(task["descripcion"])[:180])
-        st.caption(f"{person_name(users, task['asignado_a_id'])} · {text(task['prioridad'])} · {rules.task_progress(state)}%")
         if text(task["venta_id"]):
             st.caption(f"Venta: {sale_label(sales, task['venta_id'])}")
         if text(task["fecha_limite"]):
             st.caption(f"Vence: {text(task['fecha_limite'])[:10]}")
         if not auth.can_edit_task(task, ctx.user):
             return
-        with st.form(f"task-{task_id}"):
+        editor = st.expander("Editar tarea")
+        with editor, st.form(f"task-{task_id}"):
             next_state = st.selectbox("Etapa", TASK_STATES, index=TASK_STATES.index(state), key=f"st-{task_id}")
             hours = st.number_input("Horas reales", min_value=0.0, max_value=500.0, step=0.5,
                                     value=float(to_number(task["horas_reales"]) or 0.0), key=f"hr-{task_id}")
@@ -272,7 +281,8 @@ def calendar_view(ctx):
     data, user = ctx.data, ctx.user
     st.info(CALENDAR_NOTICE)
     events = data["6_Calendario_Eventos"]
-    st.subheader("Calendario")
+    tab_agenda, tab_new, tab_follow = st.tabs(["Agenda", "Agendar reunión", "Seguimiento"])
+    tab_agenda.__enter__()
     if events.empty:
         st.caption("Aún no hay reuniones visibles para ti.")
     else:
@@ -288,8 +298,9 @@ def calendar_view(ctx):
         st.subheader("Tareas con fecha límite")
         show_table(due_tasks.sort_values("fecha_limite"), ["fecha_limite", "titulo", "estado", "prioridad"])
 
+    tab_agenda.__exit__(None, None, None)
     users, sales = data["1_Usuarios"], data["2_Clientes_Ventas"]
-    with st.expander("Agendar reunión"):
+    with tab_new:
         candidates = active_users(users) if auth.is_leader(user) else users[users["user_id"].map(text) == user["id"]]
         owners = {text(r["user_id"]): text(r["nombre_completo"]) for _, r in candidates.iterrows()}
         directory = {text(r["user_id"]): text(r["nombre_completo"]) for _, r in active_users(users).iterrows()}
@@ -335,7 +346,7 @@ def calendar_view(ctx):
 
     mine = events[(events["responsable_id"].map(text) == user["id"]) | (auth.is_leader(user))]
     if not mine.empty:
-        with st.expander("Actualizar estado o resultado de una reunión"):
+        with tab_follow:
             labels = {text(r["evento_id"]): f"{text(r['titulo'])} · {text(r['fecha_inicio_iso'])}" for _, r in mine.iterrows()}
             with st.form("update-meeting"):
                 event_id = st.selectbox("Reunión", list(labels), format_func=labels.get)
@@ -374,10 +385,11 @@ def _sync_google_event(ctx, row, attendee_ids):
 # --- Documentos y Google ----------------------------------------------------------------------
 
 def documents_view(ctx):
-    st.subheader("Documentos")
-    _documents(ctx)
-    st.markdown("---")
-    _google_section(ctx)
+    tab_docs, tab_google = st.tabs(["Documentos de venta", "Google Workspace"])
+    with tab_docs:
+        _documents(ctx)
+    with tab_google:
+        _google_section(ctx)
 
 
 def _safe_filename(name):
@@ -507,7 +519,6 @@ def _docx_preview(content):
 def _google_section(ctx):
     data, user = ctx.data, ctx.user
     workspace, sales = data["5_Workspace_Google"], data["2_Clientes_Ventas"]
-    st.subheader("Google Docs y Sheets")
     if not ctx.config.google:
         st.info(ctx.config.google_issue or "Google Workspace está desactivado: configura la sección [google] en Secrets "
                 "(OAuth, APIs activadas y permisos). Mientras tanto no se edita nada en Google.")

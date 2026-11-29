@@ -4,7 +4,7 @@ from datetime import date
 import pandas as pd
 import streamlit as st
 
-from sava_app import auth, insights, monthly, payroll, personal, rules
+from sava_app import auth, insights, monthly, payroll, personal, rules, theme
 from sava_app.crypto import PERSONAL_FIELDS, CryptoError
 from sava_app.data import DataError, append_unique, replace_values, verify_log_chain, write_audit, write_change
 from sava_app.schema import (
@@ -20,6 +20,8 @@ def audit_view(ctx):
     log = data["7_Log_Trazabilidad"].copy()
     st.caption("Registro de todo lo que hace cada persona. Cada fila queda encadenada con un hash: editar o borrar filas se DETECTA "
                "(no se impide: quien tenga permiso de escritura en el repositorio privado podría recalcular la cadena).")
+    tab_log, tab_activity, tab_integrity = st.tabs(["Bitácora", "Actividad por persona", "Integridad"])
+    tab_log.__enter__()
     left, middle, right = st.columns(3)
     names = {text(r["user_id"]): text(r["nombre_completo"]) for _, r in users.iterrows()}
     who = left.multiselect("Persona", list(names), format_func=lambda v: names.get(v, v))
@@ -41,7 +43,9 @@ def audit_view(ctx):
                {"timestamp_cot": "Fecha (COT)", "modulo": "Módulo", "accion": "Acción", "entidad_id": "Entidad", "detalle_cambio": "Detalle"})
     st.download_button("Descargar bitácora filtrada (CSV)", log.drop(columns="_t").to_csv(index=False).encode("utf-8"),
                        file_name=f"bitacora-sava-{today().isoformat()}.csv", mime="text/csv")
-    st.subheader("Actividad por persona (últimos 30 días)")
+    tab_log.__exit__(None, None, None)
+    tab_activity.__enter__()
+    theme.section("Últimos 30 días")
     recent = data["7_Log_Trazabilidad"]
     cutoff = (today().toordinal() - 30)
     recent = recent[recent["timestamp_cot"].map(lambda v: bool(text(v)) and date.fromisoformat(text(v)[:10]).toordinal() >= cutoff).astype(bool)]
@@ -51,10 +55,13 @@ def audit_view(ctx):
         activity = recent.groupby("usuario_id").size().rename("Acciones").reset_index()
         activity["Persona"] = activity["usuario_id"].map(lambda v: names.get(text(v), text(v)))
         st.dataframe(activity[["Persona", "Acciones"]].sort_values("Acciones", ascending=False), hide_index=True)
-    st.subheader("Integridad de la bitácora")
-    if st.button("Verificar cadena de hashes"):
+    tab_activity.__exit__(None, None, None)
+    tab_integrity.__enter__()
+    st.markdown("Cada fila de la bitácora guarda el hash de la anterior: si alguien edita o borra filas, la cadena deja de coincidir.")
+    if st.button("Verificar cadena de hashes", type="primary"):
         ok, verified, message = verify_log_chain(data)
         (st.success if ok else st.error)(f"{message} Filas verificadas: {verified}.")
+    tab_integrity.__exit__(None, None, None)
 
 
 # --- Equipo --------------------------------------------------------------------------------
@@ -62,15 +69,17 @@ def audit_view(ctx):
 def team_view(ctx):
     data, user = ctx.data, ctx.user
     users = data["1_Usuarios"]
-    st.subheader("Personas")
+    tab_people, tab_add, tab_manage = st.tabs(["Personas", "Agregar persona", "Gestionar una persona"])
+    tab_people.__enter__()
     team = users.drop(columns=["password_hash"]).copy()
     team["honorarios_mes_cop"] = team["honorarios_mes_cop"].map(lambda v: cop(to_number(v)) if to_number(v) else "")
     team["activo"] = team["activo"].map(lambda v: "Sí" if truthy(v) else "No")
     show_table(team, ["user_id", "nombre_completo", "rol", "area", "contrato_cps", "honorarios_mes_cop", "fecha_inicio", "fecha_baja", "activo"],
                {"user_id": "ID", "nombre_completo": "Nombre", "rol": "Rol", "area": "Área", "contrato_cps": "Contrato",
                 "honorarios_mes_cop": "Honorarios/mes", "fecha_inicio": "Inicio", "fecha_baja": "Baja", "activo": "Activo"})
+    tab_people.__exit__(None, None, None)
     parameters = rules.read_parameters(data["0_Parametros"])
-    with st.expander("Agregar persona"):
+    with tab_add:
         with st.form(form_key("user")):
             name, email = st.text_input("Nombre completo"), st.text_input("Correo OIDC (no se crean contraseñas)")
             role = st.selectbox("Rol", ROLES, index=1)
@@ -102,13 +111,14 @@ def team_view(ctx):
     people = {text(r["user_id"]): text(r["nombre_completo"]) for _, r in users.iterrows()}
     if not people:
         return
-    st.subheader("Gestionar una persona")
+    tab_manage.__enter__()
     target = st.selectbox("Persona", list(people), format_func=people.get, key="manage-target")
     row = users[users["user_id"].map(text) == target].iloc[0]
     st.caption(f"{text(row['rol'])} · {'activa' if truthy(row['activo']) else 'sin acceso'}")
     _edit_person(ctx, row)
     _confidential(ctx, target, people[target])
     _offboarding(ctx, target, people, row)
+    tab_manage.__exit__(None, None, None)
 
 
 def _edit_person(ctx, row):
@@ -224,7 +234,7 @@ def _open_period(ctx, period):
 
 def _close_month_box(ctx, period):
     today_ = today()
-    st.subheader("Cierre mensual")
+    theme.section("Cierre mensual", "archiva el detalle y deja lo esencial")
     if period >= f"{today_.year:04d}-{today_.month:02d}":
         st.caption("Solo se puede cerrar un mes ya terminado.")
         return
@@ -260,7 +270,7 @@ def _closed_period(ctx, period, close):
 def _annual_cap(ctx):
     parameters = rules.read_parameters(ctx.data["0_Parametros"])
     alert = rules.threshold_alert(ctx.data, parameters, today())
-    st.subheader("Tope anual (3.500 UVT)")
+    theme.section("Tope anual", "3.500 UVT")
     if alert is None:
         st.caption("Carga los parámetros del tope para calcular la alerta.")
         return
@@ -273,7 +283,8 @@ def _annual_cap(ctx):
 
 def admin_view(ctx):
     data, user = ctx.data, ctx.user
-    st.subheader("Parámetros y precios")
+    tab_params, tab_goals, tab_diag = st.tabs(["Parámetros y precios", "Metas del equipo", "Diagnóstico y respaldo"])
+    tab_params.__enter__()
     params = data["0_Parametros"]
     parameters = rules.read_parameters(params)
     missing = rules.missing_parameters(params)
@@ -302,15 +313,17 @@ def admin_view(ctx):
                             ctx.store, user, "0_Parametros", lambda f: replace_values(f, "clave", key, {"valor": value.strip()[:200]}),
                             "cambiar parámetro", key, f"{key} actualizado", check=lambda s, f: auth.check_leader(f)), ok="Valor actualizado"):
                         st.rerun()
-    _goals_admin(ctx)
-    st.subheader("Diagnóstico")
+    tab_params.__exit__(None, None, None)
+    with tab_goals:
+        _goals_admin(ctx)
+    tab_diag.__enter__()
     st.write(f"Contrato `{SCHEMA_VERSION}` · rama `{ctx.config.branch}` · archivo `{ctx.config.workbook_path}`")
     st.write("Cifrado de datos confidenciales: " + ("✅ activo" if ctx.config.data_key else "⚠️ desactivado (falta security.data_key)"))
     st.write("Google Workspace: " + ("✅ configurado" if ctx.config.google else "⚠️ desactivado"))
     st.dataframe(pd.DataFrame([{"Hoja": n, "Filas": len(f)} for n, f in data.items()]), hide_index=True)
     for warning in ctx.warnings:
         st.warning(warning)
-    st.subheader("Respaldo")
+    theme.section("Respaldo")
     st.caption("El historial de Git NO es un respaldo suficiente. Descarga copias periódicas, guárdalas cifradas y prueba la restauración. "
                "Incluye datos personales; password_hash se exporta en blanco y los datos confidenciales siguen cifrados.")
     if st.button("Preparar copia de respaldo (.xlsx)"):
@@ -322,11 +335,11 @@ def admin_view(ctx):
         st.caption(message)
     st.caption(f"Cierre automático mensual: {'activado' if truthy(parameters.get('cierre.automatico')) else 'desactivado'} "
                "(parámetro cierre.automatico; lo ejecuta GitHub Actions en el repo privado).")
+    tab_diag.__exit__(None, None, None)
 
 
 def _goals_admin(ctx):
     """Metas por persona y mes (plan comercial): el líder fija el objetivo; cada persona reporta su avance."""
-    st.subheader("Metas del equipo")
     data, user = ctx.data, ctx.user
     users = active_users(data["1_Usuarios"])
     people = {text(r["user_id"]): text(r["nombre_completo"]) for _, r in users.iterrows()}
