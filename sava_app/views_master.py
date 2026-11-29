@@ -129,11 +129,25 @@ def _edit_person(ctx, row):
             contract = st.text_input("Contrato CPS", value=text(row["contrato_cps"]))
             fee = st.number_input("Honorarios al mes (COP)", min_value=0.0, step=10000.0, value=float(to_number(row["honorarios_mes_cop"]) or 0.0))
             hours = st.number_input("Horas/mes base", min_value=0.0, max_value=300.0, value=float(to_number(row["horas_mes_base"]) or 0.0))
+            current_email = text(row["correo"]).lower()
+            email = st.text_input("Correo de Google (para iniciar sesión)", value=current_email,
+                                  help="Mientras tenga un correo «pendiente-…@sava.invalid», esa persona no puede entrar a la app.")
             if st.form_submit_button("Guardar cambios"):
-                changes = {"area": area.strip()[:100], "contrato_cps": contract.strip()[:50], "honorarios_mes_cop": fee, "horas_mes_base": hours}
+                new_email = email.strip().lower()
+                if "@" not in new_email or " " in new_email:
+                    st.error("Escribe un correo válido.")
+                    return
+                changes = {"area": area.strip()[:100], "contrato_cps": contract.strip()[:50], "honorarios_mes_cop": fee,
+                           "horas_mes_base": hours, "correo": new_email}
+
+                def update(frame):
+                    if new_email != current_email and frame["correo"].map(lambda v: text(v).lower()).eq(new_email).any():
+                        raise DataError("Ese correo ya está registrado en otra persona.")
+                    return replace_values(frame, "user_id", target, changes)
+
                 if attempt(ctx, lambda: write_change(
-                        ctx.store, ctx.user, "1_Usuarios", lambda f: replace_values(f, "user_id", target, changes),
-                        "editar persona", target, "Datos laborales", check=lambda s, f: auth.check_leader(f)), ok="Cambios guardados"):
+                        ctx.store, ctx.user, "1_Usuarios", update, "editar persona", target, "Datos laborales y correo",
+                        check=lambda s, f: auth.check_leader(f)), ok="Cambios guardados"):
                     st.rerun()
 
 

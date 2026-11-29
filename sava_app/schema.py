@@ -104,6 +104,9 @@ TEAM_EVENT_TYPES = ("Sesión Quincenal Equipo",)
 CLIENT_EVENT_TYPES = ("Diagnóstico Cliente (30m)", "Demo Cliente (48h)", "Instalación SAVA Setup")
 EVENT_TYPES = (PRIVATE_EVENT_TYPE,) + TEAM_EVENT_TYPES + CLIENT_EVENT_TYPES
 GOOGLE_TYPES = ("docs", "sheets")
+DOC_TEAM = "Institucional (equipo)"        # biblioteca de la empresa visible para todo el equipo
+DOC_LEADER = "Institucional (dirección)"   # biblioteca de la empresa solo para la dirección
+INSTITUTIONAL_DOC_TYPES = (DOC_TEAM, DOC_LEADER)
 SALE_STAGES = (
     "1. Prospecto nuevo", "2. Contacto", "3. Diagnóstico 30m", "4. Demo 48h y Propuesta", "5. Cierre",
     "6. Instalación", "7. SAVA Care", "Perdido",
@@ -122,8 +125,8 @@ _REQUIRED = {
     "1_Usuarios": ("user_id", "nombre_completo", "rol", "correo", "activo"),
     "2_Clientes_Ventas": ("venta_id", "empresa_nombre", "etapa_embudo"),
     "3_Tareas": ("tarea_id", "titulo", "estado", "prioridad", "asignado_a_id", "creado_por_id"),
-    "4_Documentos_Venta": (
-        "doc_id", "venta_id", "nombre_archivo", "ruta_repo_privado", "subido_por_id", "fecha_subida",
+    "4_Documentos_Venta": (  # venta_id puede ir vacío en documentos institucionales (biblioteca de la empresa)
+        "doc_id", "nombre_archivo", "ruta_repo_privado", "subido_por_id", "fecha_subida",
     ),
     "5_Workspace_Google": ("ws_doc_id", "tipo", "titulo", "google_file_id", "creado_por_id"),
     "6_Calendario_Eventos": (

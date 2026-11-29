@@ -13,6 +13,7 @@ import pandas as pd
 
 from sava_app.schema import (
     CLIENT_EVENT_TYPES,
+    DOC_TEAM,
     ROLE_LEADER,
     TEAM_EVENT_TYPES,
     filter_rows,
@@ -168,7 +169,7 @@ def scope_workbook(workbook, user):
         if column not in EMPLOYEE_SALE_COLUMNS:
             sales.loc[reduced, column] = ""
     docs = workbook["4_Documentos_Venta"]
-    docs = docs[docs["subido_por_id"].map(text) == uid].copy()
+    docs = docs[(docs["subido_por_id"].map(text) == uid) | (docs["tipo_documento"].map(text) == DOC_TEAM)].copy()
     workspace = workbook["5_Workspace_Google"]
     workspace = workspace[
         (workspace["creado_por_id"].map(text) == uid)
@@ -281,11 +282,15 @@ def check_own_goals(user, owner_id):
 
 
 def check_attach_document(sheets, user, sale_id):
+    if not sale_id:  # sin venta = documento institucional: solo la dirección
+        check_leader(user)
     check_sale_access(sheets, user, sale_id)
 
 
 def check_document_access(document, user):
-    if not is_leader(user) and text(document.get("subido_por_id", "")) != user["id"]:
+    if is_leader(user) or text(document.get("tipo_documento", "")) == DOC_TEAM:
+        return
+    if text(document.get("subido_por_id", "")) != user["id"]:
         raise AccessError("No tienes acceso a este documento.")
 
 

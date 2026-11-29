@@ -16,7 +16,7 @@ import hashlib
 import pandas as pd
 
 from sava_app import payroll
-from sava_app.data import DataError, append_audit, append_unique, chain_anchor, cot_now, new_id, write_multi
+from sava_app.data import DataError, append_audit, append_unique, cot_now, new_id, write_multi
 from sava_app.schema import (
     SHEET_SCHEMAS, load_workbook_bytes, serialize_workbook, text, today_cot,
 )
@@ -150,6 +150,11 @@ def close_month(store, user, period, today=None):
             raise DataError("Los datos cambiaron mientras se cerraba el mes; no se borró nada. Reintenta.")
         archived_log = fresh["7_Log_Trazabilidad"]
         last_hash = next((text(h) for h in reversed(list(archived_log["integridad_hash"])) if text(h)), "")
+        # Si no se archivó ninguna fila de bitácora, el ancla NO cambia: sigue siendo la del cierre anterior (o vacía),
+        # porque las filas que quedan siguen encadenadas a ese mismo punto. Usar el hash de la última fila actual rompería
+        # la verificación aunque nadie haya alterado nada.
+        earlier = sheets["11_Cierres_Mensuales"].sort_values("periodo")
+        previous_anchor = next((text(h) for h in reversed(list(earlier["hash_log_final"])) if text(h)), "")
         for name, frame in fresh.items():
             keep = ~sheets[name][ARCHIVE_KEYS[name]].map(text).isin({text(v) for v in frame[ARCHIVE_KEYS[name]]})
             sheets[name] = sheets[name][keep].reset_index(drop=True)
@@ -162,7 +167,7 @@ def close_month(store, user, period, today=None):
             "bono_equipo_cop": summary["bono_equipo_cop"], "honorarios_cop": summary["honorarios_cop"],
             "horas_extra_cop": summary["horas_extra_cop"], "reserva_cop": summary["reserva_cop"],
             "ceo_60_cop": summary["ceo_60_cop"], "tareas_completadas": len(fresh["3_Tareas"]), "archivo_ruta": path,
-            "hash_log_final": last_hash or chain_anchor(sheets), "cerrado_por_id": user["id"], "cerrado_en": stamp,
+            "hash_log_final": last_hash or previous_anchor, "cerrado_por_id": user["id"], "cerrado_en": stamp,
         })
         for row in liquidation_rows(period, liquidation, "Calculada", stamp):
             sheets["12_Liquidaciones"] = append_unique(sheets["12_Liquidaciones"], "liq_id", row)
