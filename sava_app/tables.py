@@ -2,8 +2,9 @@
 filtros tipo píldora y edición en línea opcional.
 
 ``rich_table_html`` y ``diff_rows`` son puras y se prueban sin Streamlit. Todo texto de la hoja se escapa antes de ir al HTML.
-``editable_table`` solo conecta ``diff_rows`` a ``st.data_editor`` (modo «Editar en tabla»).
+``editable_table`` solo conecta ``diff_rows`` a ``st.data_editor`` (modo «Editar en lote»).
 """
+import re
 from datetime import date, datetime
 from html import escape
 
@@ -60,45 +61,84 @@ def date_text(value):
     return f"{day.day} {MONTHS_SHORT_ES[day.month - 1]} {day.year}" if day else "—"
 
 
-def _cell_html(column, value):
+_WIDTHS = {
+    "stack": "28%", "title": "26%", "strong": "22%", "person": "16%", "pill": "11%",
+    "date": "10%", "due": "11%", "number": "8%", "progress": "12%", "money": "12%",
+    "muted": "14%", "text": "14%",
+}
+
+
+def _cell_html(column, value, row=None):
+    row = row or {}
     kind = column.get("kind", "text")
     empty = value is None or (isinstance(value, float) and value != value) or text(value) == ""
     if kind == "person":
         return theme.person_html(text(value))
     if kind == "progress":
         return theme.bar_html(0 if empty else number_or_none(value) or 0, column.get("tone", "info")) if not empty else '<span class="muted">—</span>'
+    if kind == "stack":
+        title = text(value)
+        extra = text(row.get(column.get("extra", "detalle"), ""))
+        if not title and not extra:
+            return '<span class="muted">—</span>'
+        sub = f'<span class="sub">{escape(extra)}</span>' if extra else ""
+        return f'<div class="sv-stack"><span class="sv-title" title="{escape(title)}">{escape(title)}</span>{sub}</div>'
     if empty:
         return '<span class="muted">—</span>'
+    if kind == "due":
+        cls = "due-late" if row.get("late") else ("due-today" if row.get("due_today") else "due-ok")
+        return f'<span class="sv-due {cls}">{escape(date_text(value))}</span>'
     if kind == "pill":
         label = text(value)
         tone = column.get("tones", {}).get(label, column.get("tone", "neutral"))
-        return theme.pill_html(label, tone, column.get("icons", {}).get(label, ""))
+        shown = re.sub(r"^\d+\.\s*", "", label) if column.get("strip_prefix") else label  # «4. Demo 48h…» -> «Demo 48h…»
+        return theme.pill_html(shown, tone, column.get("icons", {}).get(label, ""), title=label)
     if kind == "money":
         return f'<span class="money">{escape(money_text(value))}</span>'
     if kind == "number":
         number = number_or_none(value)
-        return escape(f"{number:,.0f}".replace(",", ".") if number is not None and float(number).is_integer() else text(value))
+        suffix = column.get("suffix", "")
+        shown = f"{number:,.0f}".replace(",", ".") if number is not None and float(number).is_integer() else text(value)
+        return escape(shown + suffix if number is not None else text(value))
     if kind == "date":
         return escape(date_text(value))
     if kind == "strong":
-        return f'<span class="strong">{escape(text(value))}</span>'
+        return f'<span class="strong sv-title" title="{escape(text(value))}">{escape(text(value))}</span>'
     if kind == "muted":
         return f'<span class="muted">{escape(text(value))}</span>'
     return escape(text(value))
 
 
+def _col_width(column):
+    return column.get("width") or _WIDTHS.get(column.get("kind", "text"), "12%")
+
+
+def _row_class(row):
+    names = []
+    if row.get("late"):
+        names.append("is-late")
+    if text(row.get("estado")) == "Completada" or row.get("done"):
+        names.append("is-done")
+    return " ".join(names)
+
+
 def rich_table_html(columns, rows, limit=500):
-    """columns: [{'key','label','kind'(text|strong|muted|pill|money|number|date|person|progress),'tones','tone','icons','align'}]; rows: [dict]."""
+    """columns: [{'key','label','kind'(text|strong|stack|muted|pill|money|number|date|due|person|progress),'tones','tone','icons','align','width','extra'}]; rows: [dict]."""
     def classes(column):
         kind = column.get("kind")
         return " ".join(name for name, on in (("num", kind in ("money", "number") or column.get("align") == "right"),
-                                              ("nw", kind in ("date", "money", "pill", "number", "person"))) if on)
-    head = "".join(f'<th class="{"num" if "num" in classes(c) else ""}">{escape(c["label"])}</th>' for c in columns)
+                                              ("nw", kind in ("date", "due", "money", "pill", "number", "person") or bool(column.get("nowrap")))) if on)
+    colgroup = "".join(f'<col style="width:{escape(_col_width(c))}">' for c in columns)
+    head = "".join(f'<th class="{"num" if "num" in classes(c) else ""}" title="{escape(c["label"])}">{escape(c["label"])}</th>' for c in columns)
     body = []
     for row in rows[:limit]:
-        cells = "".join(f'<td class="{classes(c)}">{_cell_html(c, row.get(c["key"]))}</td>' for c in columns)
-        body.append(f"<tr>{cells}</tr>")
-    return f'<div class="sv-table-wrap"><table class="sv-table"><thead><tr>{head}</tr></thead><tbody>{"".join(body)}</tbody></table></div>'
+        cells = "".join(f'<td class="{classes(c)}">{_cell_html(c, row.get(c["key"]), row)}</td>' for c in columns)
+        cls = _row_class(row)
+        attr = f' class="{cls}"' if cls else ""
+        body.append(f"<tr{attr}>{cells}</tr>")
+    min_width = max(420, min(1000, 112 * len(columns)))  # tablas angostas caben en su columna; las anchas se desplazan en vez de aplastarse
+    return (f'<div class="sv-table-wrap"><table class="sv-table" style="min-width:{min_width}px"><colgroup>{colgroup}</colgroup>'
+            f'<thead><tr>{head}</tr></thead><tbody>{"".join(body)}</tbody></table></div>')
 
 
 def rich_table(columns, rows, empty=("No hay datos todavía", ""), limit=500, icon="📭"):
@@ -141,8 +181,8 @@ def liquidation_table(liq, users):
         rows, empty=("Sin liquidaciones guardadas", ""), icon="💰")
 
 
-def edit_toggle(key, label="✏️ Editar en tabla"):
-    """Interruptor para pasar de la tabla de lectura a la edición en línea."""
+def edit_toggle(key, label="✏️ Editar en lote"):
+    """Interruptor para pasar de la vista de lectura a la edición en línea."""
     return st.toggle(label, key=key, help="Cambia celdas directamente y guarda todo junto.")
 
 
@@ -230,15 +270,18 @@ def editable_table(frame, key_column, editable, config, state_key, order=None, h
     columns = order or list(frame.columns)
     view = frame[columns].reset_index(drop=True)
     disabled = [c for c in columns if c not in editable]
-    options = {"height": height} if height else {}
-    edited = st.data_editor(view, column_config=config, disabled=disabled, hide_index=True, key=state_key, num_rows="fixed", **options)
+    rows = max(len(view), 3)
+    options = {"height": height or min(640, 48 + 38 * rows)}
+    edited = st.data_editor(
+        view, column_config=config, disabled=disabled, hide_index=True, key=state_key,
+        num_rows="fixed", use_container_width=True, **options)
     return diff_rows(view, edited, key_column, editable)
 
 
 def save_bar(changes, label="Guardar cambios"):
     """Barra de guardado: True cuando la persona confirma los cambios pendientes."""
     if not changes:
-        st.caption("Edita una celda para modificarla; los cambios se guardan juntos.")
+        st.caption("Haz clic en una celda, cámbiala y guarda todo junto. Las columnas en gris no se editan aquí.")
         return False
     columns = sorted({c for v in changes.values() for c in v})
     st.info(f"{len(changes)} fila(s) con cambios en: {', '.join(columns)}")

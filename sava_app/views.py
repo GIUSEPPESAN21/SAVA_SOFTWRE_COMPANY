@@ -45,7 +45,7 @@ CALENDAR_NOTICE = (
 NAV = {
     "Centro de mando": ("space_dashboard", "🧭", "Dirección", "Todo el negocio de un vistazo"),
     "Mi día": ("today", "☀️", "Mi espacio", "Lo que importa hoy"),
-    "Tareas y metas": ("task_alt", "✅", "Trabajo", "Tablero Kanban, horas y metas del mes"),
+    "Tareas y metas": ("task_alt", "✅", "Trabajo", "Lista, tablero y edición en lote del trabajo del mes"),
     "Ventas y clientes": ("storefront", "🤝", "Comercial", "Embudo, prospectos, pagos y propuestas"),
     "Calendario": ("calendar_month", "📅", "Agenda", "Reuniones del equipo y de clientes"),
     "Documentos y Google": ("folder_open", "📁", "Archivos", "Documentos de venta y Google Workspace"),
@@ -92,24 +92,36 @@ def render_app(ctx, refresh):
 
 # --- Tareas, Kanban y metas ---------------------------------------------------------------------
 
-TASK_INLINE = {"Estado": "estado", "Prioridad": "prioridad", "Vence": "fecha_limite", "Horas reales": "horas_reales"}
+TASK_INLINE = {"Tarea": "titulo", "Estado": "estado", "Prioridad": "prioridad", "Vence": "fecha_limite", "Horas reales": "horas_reales"}
+TASK_COLUMNS = [
+    {"key": "titulo", "label": "Tarea", "kind": "stack", "extra": "detalle", "width": "25%"},
+    {"key": "resp", "label": "Responsable", "kind": "person", "width": "17%"},
+    {"key": "estado", "label": "Estado", "kind": "pill", "tones": theme.STATE_TONES, "width": "12%"},
+    {"key": "prioridad", "label": "Prioridad", "kind": "pill", "tones": theme.PRIORITY_TONES, "width": "11%"},
+    {"key": "vence", "label": "Vence", "kind": "due", "width": "12%"},
+    {"key": "horas", "label": "Horas", "kind": "number", "suffix": " h", "width": "9%"},
+    {"key": "avance", "label": "Avance", "kind": "progress", "width": "14%"},
+]
 
 
 def tasks_view(ctx):
     data, user = ctx.data, ctx.user
     tasks, users, sales = data["3_Tareas"], data["1_Usuarios"], data["2_Clientes_Ventas"]
-    bar = st.columns([1.3, 3])
+    bar = st.columns([1.15, 1.6, 2.25])
     if bar[0].button("➕ Nueva tarea", type="primary", key="tk_new"):
         dialogs.task_dialog(ctx)
     if auth.is_leader(user):
-        scope = bar[1].radio("Ver", ["Todas", "Mis tareas"], horizontal=True, key="tk_scope", label_visibility="collapsed")
+        scope = bar[1].radio("Alcance", ["Todas", "Mis tareas"], horizontal=True, key="tk_scope")
         if scope == "Mis tareas":
             tasks = tasks[tasks["asignado_a_id"].map(text) == user["id"]]
-    tab_list, tab_board, tab_goals = st.tabs(["Lista", "Tablero Kanban", "Metas"])
+    else:
+        bar[1].caption("Tus tareas y las que creaste")
+    _task_stats(tasks)
+    tab_list, tab_board, tab_goals = st.tabs(["Lista de trabajo", "Tablero", "Metas"])
     with tab_list:
         _task_list(ctx, tasks, users)
     with tab_board:
-        for column, state in zip(st.columns(len(TASK_STATES)), TASK_STATES):
+        for column, state in zip(st.columns(len(TASK_STATES), gap="small"), TASK_STATES):
             with column:
                 in_state = tasks[tasks["estado"].map(text) == state]
                 theme.kanban_header(state, len(in_state))
@@ -122,32 +134,90 @@ def tasks_view(ctx):
         _personal_goals(ctx)
 
 
+def _task_stats(tasks):
+    today_ = today().isoformat()
+    states = tasks["estado"].map(text) if not tasks.empty else pd.Series(dtype=object)
+    dues = tasks["fecha_limite"].map(text) if not tasks.empty else pd.Series(dtype=object)
+    open_mask = states.ne("Completada") if not tasks.empty else pd.Series(dtype=bool)
+    overdue = int((open_mask & dues.str[:10].lt(today_) & dues.ne("")).sum()) if not tasks.empty else 0
+    due_today = int((open_mask & dues.str[:10].eq(today_)).sum()) if not tasks.empty else 0
+    theme.stat_strip([
+        ("Abiertas", int(open_mask.sum()) if not tasks.empty else 0, ""),
+        ("Vencidas", overdue, "danger" if overdue else ""),
+        ("Vencen hoy", due_today, "warn" if due_today else ""),
+        ("Completadas", int(states.eq("Completada").sum()) if not tasks.empty else 0, "ok"),
+    ])
+
+
+def _task_rows(view, users, today_):
+    rows = []
+    for _, r in view.iterrows():
+        due = text(r["fecha_limite"])
+        state = text(r["estado"])
+        rows.append({
+            "id": text(r["tarea_id"]), "titulo": text(r["titulo"]),
+            "detalle": (text(r.get("descripcion", "")) or text(r.get("comentarios", "")))[:80],
+            "resp": person_name(users, r["asignado_a_id"]), "estado": state, "prioridad": text(r["prioridad"]),
+            "vence": due, "horas": to_number(r["horas_reales"]), "avance": rules.task_progress(state),
+            "late": bool(due) and due[:10] < today_ and state != "Completada",
+            "due_today": bool(due) and due[:10] == today_ and state != "Completada",
+            "done": state == "Completada",
+        })
+    return rows
+
+
 def _task_list(ctx, tasks, users):
-    """Tabla editable: cambia etapa, prioridad, fecha y horas sin abrir formularios; se guarda todo junto."""
+    """Lista de trabajo profesional + edición en lote (mismos campos y autorización de siempre)."""
     if tasks.empty:
-        st.info("No hay tareas todavía. Crea la primera con «➕ Nueva tarea».")
+        theme.empty_state("No hay tareas todavía", "Crea la primera con «➕ Nueva tarea».", "✅")
         return
-    states = tables.pill_filter("Etapa", [tables.with_emoji(s, tables.TASK_EMOJI) for s in TASK_STATES], key="tk_filter")
+    today_ = today().isoformat()
+    search_row = st.columns([3, 2.4])
+    needle = search_row[0].text_input("Buscar", placeholder="Título, responsable o detalle…", key="tk_search", label_visibility="collapsed")
+    with search_row[1]:
+        try:
+            group = st.segmented_control("Agrupar", ["Por fecha", "Por estado"], default="Por fecha", key="tk_group", label_visibility="collapsed") or "Por fecha"
+        except Exception:  # Streamlit sin segmented_control
+            group = "Por fecha"
+    filter_row = st.columns([3, 2.4])
+    with filter_row[0]:
+        states = tables.pill_filter("Estado", [tables.with_emoji(s, tables.TASK_EMOJI) for s in TASK_STATES], key="tk_filter")
+    with filter_row[1]:
+        priorities = tables.pill_filter("Prioridad", [tables.with_emoji(p, tables.PRIORITY_EMOJI) for p in PRIORITIES], key="tk_prio_filter")
     view = tasks
     if states:
         wanted = {tables.strip_emoji(s, tables.TASK_EMOJI) for s in states}
-        view = tasks[tasks["estado"].map(text).isin(wanted)]
-    view = view.assign(_due=view["fecha_limite"].map(text)).sort_values(["_due"], ascending=True)
-    if not tables.edit_toggle("tk_edit"):
-        today_ = today().isoformat()
-        rows = [{"titulo": text(r["titulo"]), "resp": person_name(users, r["asignado_a_id"]), "estado": text(r["estado"]), "prioridad": text(r["prioridad"]),
-                 "vence": text(r["fecha_limite"]), "horas": to_number(r["horas_reales"]), "avance": rules.task_progress(text(r["estado"])),
-                 "late": bool(text(r["fecha_limite"])) and text(r["fecha_limite"])[:10] < today_ and text(r["estado"]) != "Completada"}
-                for _, r in view.iterrows()]
-        for row in rows:
-            row["vence_txt"] = row["vence"][:10]
-        tables.rich_table([
-            {"key": "titulo", "label": "Tarea", "kind": "strong"}, {"key": "resp", "label": "Responsable", "kind": "person"},
-            {"key": "estado", "label": "Estado", "kind": "pill", "tones": theme.STATE_TONES}, {"key": "prioridad", "label": "Prioridad", "kind": "pill", "tones": theme.PRIORITY_TONES},
-            {"key": "vence_txt", "label": "Vence", "kind": "date"}, {"key": "horas", "label": "Horas", "kind": "number"},
-            {"key": "avance", "label": "Avance", "kind": "progress"}], rows, empty=("No hay tareas con ese filtro", "Quita el filtro o crea una tarea nueva."), icon="✅")
-        overdue = sum(1 for r in rows if r["late"])
-        st.caption(f"{len(rows)} tarea(s)" + (f" · {overdue} vencida(s)" if overdue else "") + ". Activa «Editar en tabla» para cambiar estado, prioridad, fecha u horas.")
+        view = view[view["estado"].map(text).isin(wanted)]
+    if priorities:
+        wanted_p = {tables.strip_emoji(p, tables.PRIORITY_EMOJI) for p in priorities}
+        view = view[view["prioridad"].map(text).isin(wanted_p)]
+    needle = (needle or "").strip().lower()
+    if needle:
+        names = {text(r["user_id"]): text(r["nombre_completo"]).lower() for _, r in users.iterrows()}
+        keep = []
+        for _, r in view.iterrows():
+            blob = " ".join([text(r["titulo"]), text(r["descripcion"]), text(r["comentarios"]), names.get(text(r["asignado_a_id"]), "")])
+            keep.append(needle in blob.lower())
+        view = view.iloc[[i for i, ok in enumerate(keep) if ok]] if len(view) else view
+    view = view.assign(_due=view["fecha_limite"].map(lambda v: text(v)[:10] or "9999"), _pri=view["prioridad"].map(text)).sort_values(["_due", "_pri"])
+    editing = tables.edit_toggle("tk_edit")
+    if not editing:
+        rows = _task_rows(view, users, today_)
+        if group == "Por estado":
+            any_rows = False
+            for state in TASK_STATES:
+                chunk = [row for row in rows if row["estado"] == state]
+                if not chunk:
+                    continue
+                any_rows = True
+                theme.section(state, f"{len(chunk)}")
+                tables.rich_table(TASK_COLUMNS, chunk, empty=(" ", ""), icon="✅")
+            if not any_rows:
+                theme.empty_state("No hay tareas con ese filtro", "Quita un filtro o crea una tarea nueva.", "✅")
+        else:
+            tables.rich_table(TASK_COLUMNS, rows, empty=("No hay tareas con ese filtro", "Quita un filtro o crea una tarea nueva."), icon="✅")
+        overdue = sum(1 for r in rows if r["late"]) if not editing else 0
+        st.caption(f"{len(view)} tarea(s)" + (f" · {overdue} vencida(s)" if overdue else "") + ". Activa «Editar en lote» para cambiar título, estado, prioridad, fecha u horas.")
         return
     frame = pd.DataFrame({
         "tarea_id": view["tarea_id"].map(text), "Tarea": view["titulo"].map(text),
@@ -158,7 +228,10 @@ def _task_list(ctx, tasks, users):
         "Avance": view["estado"].map(lambda v: rules.task_progress(text(v))),
     })
     config = {
-        "tarea_id": None, "Estado": tables.select_column("Estado", [tables.with_emoji(s, tables.TASK_EMOJI) for s in TASK_STATES]),
+        "tarea_id": None,
+        "Tarea": st.column_config.TextColumn("Tarea", width="large", max_chars=200, help="Qué hay que hacer"),
+        "Responsable": st.column_config.TextColumn("Responsable", width="medium"),
+        "Estado": tables.select_column("Estado", [tables.with_emoji(s, tables.TASK_EMOJI) for s in TASK_STATES]),
         "Prioridad": tables.select_column("Prioridad", [tables.with_emoji(p, tables.PRIORITY_EMOJI) for p in PRIORITIES]),
         "Vence": tables.date_column("Vence", editable=True), "Avance": tables.progress_column("Avance"),
         "Horas reales": st.column_config.NumberColumn("Horas reales", min_value=0.0, max_value=500.0, step=0.5),
@@ -170,8 +243,12 @@ def _task_list(ctx, tasks, users):
             clean = {}
             for column, value in cols.items():
                 field = TASK_INLINE[column]
-                clean[field] = (tables.strip_emoji(value, tables.TASK_EMOJI if field == "estado" else tables.PRIORITY_EMOJI)
-                                if field in ("estado", "prioridad") else value)
+                if field in ("estado", "prioridad"):
+                    clean[field] = tables.strip_emoji(value, tables.TASK_EMOJI if field == "estado" else tables.PRIORITY_EMOJI)
+                elif field == "titulo":
+                    clean[field] = text(value)[:200]
+                else:
+                    clean[field] = value
             mapped[row_id] = clean
         if attempt(ctx, lambda: actions.apply_inline_changes(
                 ctx.store, ctx.user, "3_Tareas", "tarea_id", mapped,
@@ -182,15 +259,17 @@ def _task_list(ctx, tasks, users):
 
 def _task_card(ctx, task, state, users, sales):
     task_id = text(task["tarea_id"])
+    due = text(task["fecha_limite"])[:10]
+    late = bool(due) and due < today().isoformat() and state != "Completada"
+    meta = f"{person_name(users, task['asignado_a_id'])} · {due or 'sin fecha'} · {rules.task_progress(state)} %"
     with st.container(border=True):
-        theme.task_card_head(text(task["titulo"]), text(task["prioridad"]),
-                             f"{person_name(users, task['asignado_a_id'])} · avance {rules.task_progress(state)}%")
+        theme.task_card_head(text(task["titulo"]), text(task["prioridad"]), meta)
+        if late:
+            st.markdown('<p class="kb-meta late">Vencida</p>', unsafe_allow_html=True)
         if text(task["descripcion"]):
             st.caption(text(task["descripcion"])[:180])
         if text(task["venta_id"]):
-            st.caption(f"Venta: {sale_label(sales, task['venta_id'])}")
-        if text(task["fecha_limite"]):
-            st.caption(f"Vence: {text(task['fecha_limite'])[:10]}")
+            st.caption(sale_label(sales, task["venta_id"]))
         if not auth.can_edit_task(task, ctx.user):
             return
         editor = st.expander("Editar tarea")

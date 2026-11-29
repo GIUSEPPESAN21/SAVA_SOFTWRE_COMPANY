@@ -130,6 +130,10 @@ def task_columns(cols, today=None):
     """Traduce cambios de la tabla de tareas a columnas del contrato (fecha de cierre automática al completar)."""
     today = today or today_cot()
     out = dict(cols)
+    if "titulo" in out:
+        out["titulo"] = text(out["titulo"]).strip()[:200]
+        if not out["titulo"]:
+            raise DataError("El título de la tarea no puede quedar vacío.")
     if "estado" in out:
         out["fecha_completada"] = today.isoformat() if out["estado"] == "Completada" else ""
     return out

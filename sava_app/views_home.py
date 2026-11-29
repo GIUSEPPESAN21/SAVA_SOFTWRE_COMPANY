@@ -145,10 +145,12 @@ def my_day(ctx):
         for label, rows in (("Vencidas", overdue), ("Para hoy", due_today), ("Próximos 7 días", upcoming)):
             if rows:
                 theme.section(label, f"{len(rows)} tarea(s)")
-                tables.rich_table([{"key": "t", "label": "Tarea", "kind": "strong"}, {"key": "v", "label": "Vence", "kind": "date"},
-                                   {"key": "p", "label": "Prioridad", "kind": "pill", "tones": theme.PRIORITY_TONES},
-                                   {"key": "e", "label": "Etapa", "kind": "pill", "tones": theme.STATE_TONES}],
-                                  [{"t": text(t["titulo"]), "v": text(t["fecha_limite"])[:10], "p": text(t["prioridad"]), "e": text(t["estado"])} for t in rows])
+                tables.rich_table([{"key": "t", "label": "Tarea", "kind": "stack", "width": "46%"},
+                                   {"key": "v", "label": "Vence", "kind": "due", "width": "16%"},
+                                   {"key": "p", "label": "Prioridad", "kind": "pill", "tones": theme.PRIORITY_TONES, "width": "18%"},
+                                   {"key": "e", "label": "Etapa", "kind": "pill", "tones": theme.STATE_TONES, "width": "20%"}],
+                                  [{"t": text(t["titulo"]), "v": text(t["fecha_limite"]), "p": text(t["prioridad"]), "e": text(t["estado"]),
+                                    "estado": text(t["estado"]), "late": label == "Vencidas", "due_today": label == "Para hoy"} for t in rows])
         if not (overdue or due_today or upcoming):
             theme.empty_state("Sin tareas pendientes", "Disfruta el día o crea una tarea con «✅ Nueva tarea».", "🎉")
         goals = live.get("metas", [])

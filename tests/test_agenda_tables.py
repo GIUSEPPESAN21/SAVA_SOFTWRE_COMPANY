@@ -103,6 +103,17 @@ class RichTableTests(unittest.TestCase):
         rows = [{"n": f"P{i}", "e": "Activo", "m": 1, "p": 1, "d": ""} for i in range(10)]
         self.assertEqual(tables.rich_table_html(self.COLUMNS, rows, limit=3).count("<tr>"), 1 + 3)  # encabezado + 3 filas
 
+    def test_stack_and_due_escape_and_mark_overdue_rows(self):
+        columns = [{"key": "t", "label": "Tarea", "kind": "stack", "extra": "detalle"},
+                   {"key": "v", "label": "Vence", "kind": "due"}]
+        html = tables.rich_table_html(columns, [{"t": "Lista <b>15</b>", "detalle": "<img>", "v": "2026-12-11", "late": True, "estado": "Pendiente"}])
+        self.assertNotIn("<b>", html)
+        self.assertNotIn("<img>", html)
+        self.assertIn("&lt;b&gt;", html)
+        self.assertIn("is-late", html)
+        self.assertIn("due-late", html)
+        self.assertIn("colgroup", html)
+
 
 class ThemeComponentTests(unittest.TestCase):
     def test_pill_funnel_and_timeline_escape_text(self):

@@ -1,4 +1,6 @@
 """Ventas y clientes: embudo con acciones de un clic, tabla editable en línea, propuestas y pagos."""
+import re
+
 import pandas as pd
 import streamlit as st
 
@@ -9,6 +11,7 @@ from sava_app.ui import attempt, cop, kpi_row, person_name, sale_label, today
 
 STAGE_COLOR = {"1. Prospecto nuevo": "#8B5CF6", "2. Contacto": "#6EA0FF", "3. Diagnóstico 30m": "#F59E0B", "4. Demo 48h y Propuesta": "#F97316",
                "5. Cierre": "#22C55E", "6. Instalación": "#14B8A6", "7. SAVA Care": "#2F6BFF", "Perdido": "#64748B"}
+NUMBER_PREFIX = r"^[0-9]+[.]\s*"
 INLINE_FIELDS = {"Decisor": "contacto_nombre", "Teléfono": "telefono", "Forma de pago": "forma_pago"}
 
 
@@ -86,19 +89,24 @@ def _card(ctx, sale, leader, color, compact=False):
 
 # --- Tabla con filtros y edición en línea -----------------------------------------------------------------------
 
+def _stage_label(stage):
+    """«4. Demo 48h y Propuesta» -> «🟠 Demo 48h y Propuesta» (emoji de la etapa, sin el número)."""
+    return f"{tables.STAGE_EMOJI.get(stage, '')} {re.sub(NUMBER_PREFIX, '', stage)}".strip()
+
+
 def _table(ctx, sales):
     data = ctx.data
     if sales.empty:
         st.info("Aún no hay ventas.")
         return
-    left, right = st.columns([3, 2])
-    with left:
-        stage_filter = tables.pill_filter("Etapa", [tables.with_emoji(s, tables.STAGE_EMOJI) for s in SALE_STAGES], key="sv_filter_stage")
-    with right:
-        needle = st.text_input("Buscar empresa o decisor", key="sv_search", placeholder="Ferretería, Ana…").strip().lower()
+    # etiquetas cortas (sin el «4. ») para que las 8 etapas quepan en una sola fila de filtros
+    labels = {_stage_label(stage): stage for stage in SALE_STAGES}
+    stage_filter = tables.pill_filter("Etapa", list(labels), key="sv_filter_stage")
+    bar = st.columns([3, 2])
+    needle = bar[0].text_input("Buscar empresa o decisor", key="sv_search", placeholder="Ferretería, Ana…", label_visibility="collapsed").strip().lower()
     view = sales.copy()
     if stage_filter:
-        wanted = {tables.strip_emoji(s, tables.STAGE_EMOJI) for s in stage_filter}
+        wanted = {labels[label] for label in stage_filter if label in labels}
         view = view[view["etapa_embudo"].map(text).isin(wanted)]
     if needle:
         view = view[[needle in (text(r["empresa_nombre"]) + " " + text(r["contacto_nombre"])).lower() for _, r in view.iterrows()]] if len(view) else view
@@ -109,19 +117,23 @@ def _table(ctx, sales):
             return round(100 * (1 - actions.pending_amount(row, data["8_Pagos"]) / value))
         return None
 
-    if not tables.edit_toggle("sv_edit"):
+    if not bar[1].toggle("✏️ Editar en lote", key="sv_edit", help="Cambia celdas directamente y guarda todo junto."):
         rows = [{"empresa": text(r["empresa_nombre"]), "etapa": text(r["etapa_embudo"]), "producto": text(r["producto"]), "valor": to_number(r["valor_unico_cop"]),
                  "cobro": collected_pct(r), "vendedor": person_name(data["1_Usuarios"], r["vendedor_id"]) if text(r["vendedor_id"]) else "",
                  "decisor": text(r["contacto_nombre"]), "telefono": text(r["telefono"]), "pago": text(r["forma_pago"]), "cierre": text(r["fecha_cierre"])}
                 for _, r in view.iterrows()]
         tables.rich_table([
-            {"key": "empresa", "label": "Empresa", "kind": "strong"}, {"key": "etapa", "label": "Etapa", "kind": "pill", "tones": tables.STAGE_TONES},
-            {"key": "producto", "label": "Producto", "kind": "text"}, {"key": "valor", "label": "Valor", "kind": "money"},
-            {"key": "cobro", "label": "Cobrado", "kind": "progress", "tone": "success"}, {"key": "vendedor", "label": "Vendedor", "kind": "person"},
-            {"key": "decisor", "label": "Decisor", "kind": "text"}, {"key": "telefono", "label": "Teléfono", "kind": "muted"},
-            {"key": "pago", "label": "Forma de pago", "kind": "muted"}, {"key": "cierre", "label": "Cierre", "kind": "date"}], rows,
+            {"key": "empresa", "label": "Cliente", "kind": "stack", "extra": "producto", "width": "17%"},
+            {"key": "etapa", "label": "Etapa", "kind": "pill", "tones": tables.STAGE_TONES, "strip_prefix": True, "width": "18%"},
+            {"key": "valor", "label": "Valor", "kind": "money", "width": "11%"},
+            {"key": "cobro", "label": "Cobrado", "kind": "progress", "tone": "success", "width": "9%"},
+            {"key": "vendedor", "label": "Vendedor", "kind": "person", "width": "11%"},
+            {"key": "decisor", "label": "Decisor", "kind": "text", "width": "10%"},
+            {"key": "telefono", "label": "Teléfono", "kind": "muted", "nowrap": True, "width": "12%"},
+            {"key": "cierre", "label": "Cierre", "kind": "date", "width": "12%"}],
+            rows,
             empty=("No hay ventas con esos filtros", "Quita un filtro o crea un prospecto nuevo."), icon="🔎")
-        st.caption(f"{len(rows)} venta(s). Activa «Editar en tabla» para corregir decisor, teléfono o forma de pago.")
+        st.caption(f"{len(rows)} venta(s). Activa «Editar en lote» para corregir decisor, teléfono o forma de pago.")
         return
     frame = pd.DataFrame({
         "venta_id": view["venta_id"].map(text), "Empresa": view["empresa_nombre"].map(text),

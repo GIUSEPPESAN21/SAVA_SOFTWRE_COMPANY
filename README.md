@@ -32,7 +32,7 @@ La app filtra los datos **en el servidor antes de renderizar** y re-autoriza cad
 
 Extras: buscador global, propuesta comercial en Word con tus precios y condiciones (sin factura DIAN, Care obligatorio, licencia sin código fuente), `.ics` de reuniones, avisos de tope anual y de mes por cerrar.
 
-**Interfaz (tema claro, inspirado en el sistema de diseño del Laboratorio UNIMINUTO):** barra lateral azul marino, tarjetas blancas, pastillas de estado y **tablas ricas** en HTML (avatares, moneda COP, barras de progreso, fechas legibles; todo texto de la hoja se escapa). Cada tabla tiene el interruptor «Editar en tabla» para la edición en línea. El **Calendario** tiene vistas Mes, Semana y Agenda con reuniones, vencimientos de tareas y cierres de venta, filtros por tipo, franja de días y agenda del día seleccionado; respeta la privacidad de las reuniones. El módulo `agenda.py` es lógica pura y se prueba sin Streamlit.
+**Interfaz (tema claro, inspirado en el sistema de diseño del Laboratorio UNIMINUTO):** barra lateral azul marino, tarjetas blancas, pastillas de estado y **tablas ricas** en HTML (avatares, moneda COP, barras de progreso, fechas legibles; todo texto de la hoja se escapa). Cada tabla tiene el interruptor «Editar en lote» para la edición en línea. El **Calendario** tiene vistas Mes, Semana y Agenda con reuniones, vencimientos de tareas y cierres de venta, filtros por tipo, franja de días y agenda del día seleccionado; respeta la privacidad de las reuniones. El módulo `agenda.py` es lógica pura y se prueba sin Streamlit.
 
 ## Flujo de punta a punta (embudo → comisión → cierre)
 
