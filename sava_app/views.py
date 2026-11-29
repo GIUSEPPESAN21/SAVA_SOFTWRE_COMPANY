@@ -200,25 +200,22 @@ def _task_list(ctx, tasks, users):
             keep.append(needle in blob.lower())
         view = view.iloc[[i for i, ok in enumerate(keep) if ok]] if len(view) else view
     view = view.assign(_due=view["fecha_limite"].map(lambda v: text(v)[:10] or "9999"), _pri=view["prioridad"].map(text)).sort_values(["_due", "_pri"])
-    editing = tables.edit_toggle("tk_edit")
-    if not editing:
-        rows = _task_rows(view, users, today_)
-        if group == "Por estado":
-            any_rows = False
-            for state in TASK_STATES:
-                chunk = [row for row in rows if row["estado"] == state]
-                if not chunk:
-                    continue
-                any_rows = True
-                theme.section(state, f"{len(chunk)}")
-                tables.rich_table(TASK_COLUMNS, chunk, empty=(" ", ""), icon="✅")
-            if not any_rows:
-                theme.empty_state("No hay tareas con ese filtro", "Quita un filtro o crea una tarea nueva.", "✅")
-        else:
-            tables.rich_table(TASK_COLUMNS, rows, empty=("No hay tareas con ese filtro", "Quita un filtro o crea una tarea nueva."), icon="✅")
-        overdue = sum(1 for r in rows if r["late"]) if not editing else 0
-        st.caption(f"{len(view)} {'tarea' if len(view) == 1 else 'tareas'}" + (f" · {overdue} {'vencida' if overdue == 1 else 'vencidas'}" if overdue else "") + ". Activa «Editar en lote» para cambiar título, estado, prioridad, fecha u horas.")
-        return
+    rows = _task_rows(view, users, today_)
+    if group == "Por estado":
+        any_rows = False
+        for state in TASK_STATES:
+            chunk = [row for row in rows if row["estado"] == state]
+            if not chunk:
+                continue
+            any_rows = True
+            theme.section(state, f"{len(chunk)}")
+            tables.rich_table(TASK_COLUMNS, chunk, empty=(" ", ""), icon="✅")
+        if not any_rows:
+            theme.empty_state("No hay tareas con ese filtro", "Quita un filtro o crea una tarea nueva.", "✅")
+    else:
+        tables.rich_table(TASK_COLUMNS, rows, empty=("No hay tareas con ese filtro", "Quita un filtro o crea una tarea nueva."), icon="✅")
+    overdue = sum(1 for r in rows if r["late"])
+    st.caption(f"{len(view)} {'tarea' if len(view) == 1 else 'tareas'}" + (f" · {overdue} {'vencida' if overdue == 1 else 'vencidas'}" if overdue else "") + ". Para cambiar título, estado, prioridad, fecha u horas, elige la tarea abajo.")
     frame = pd.DataFrame({
         "tarea_id": view["tarea_id"].map(text), "Tarea": view["titulo"].map(text),
         "Responsable": view["asignado_a_id"].map(lambda v: person_name(users, v)),

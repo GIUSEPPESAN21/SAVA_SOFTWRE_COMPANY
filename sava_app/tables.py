@@ -2,7 +2,7 @@
 filtros tipo píldora y edición en línea opcional.
 
 ``rich_table_html`` y ``diff_rows`` son puras y se prueban sin Streamlit. Todo texto de la hoja se escapa antes de ir al HTML.
-``editable_table`` solo conecta ``diff_rows`` a ``st.data_editor`` (modo «Editar en lote»).
+``editable_table`` edita en un formulario normal (sin cuadrícula ni modo «Editar en lote»).
 """
 import re
 from datetime import date, datetime
@@ -136,7 +136,7 @@ def rich_table_html(columns, rows, limit=500):
         cls = _row_class(row)
         attr = f' class="{cls}"' if cls else ""
         body.append(f"<tr{attr}>{cells}</tr>")
-    min_width = max(420, min(1120, 140 * len(columns)))  # tablas angostas caben en su columna; las anchas se desplazan en vez de aplastarse
+    min_width = max(420, min(1120, 125 * len(columns)))  # tablas angostas caben en su columna; las anchas se desplazan en vez de aplastarse
     return (f'<div class="sv-table-wrap"><table class="sv-table" style="min-width:{min_width}px"><colgroup>{colgroup}</colgroup>'
             f'<thead><tr>{head}</tr></thead><tbody>{"".join(body)}</tbody></table></div>')
 
@@ -179,11 +179,6 @@ def liquidation_table(liq, users):
         {"key": "total", "label": "Total", "kind": "money"},
         {"key": "estado", "label": "Estado", "kind": "pill", "tones": {"Calculada": "warning", "Pagada": "success"}}, {"key": "pagado", "label": "Pagado el", "kind": "date"}],
         rows, empty=("Sin liquidaciones guardadas", ""), icon="💰")
-
-
-def edit_toggle(key, label=":material/edit: Editar en lote"):
-    """Interruptor para pasar de la vista de lectura a la edición en línea."""
-    return st.toggle(label, key=key, help="Cambia celdas directamente y guarda todo junto.")
 
 
 # --- columnas (modo edición) -----------------------------------------------------------------------------
@@ -265,27 +260,88 @@ def diff_rows(original, edited, key, editable):
     return changes
 
 
-def editable_table(frame, key_column, editable, config, state_key, order=None, height=None):
-    """Muestra una tabla editable y devuelve {id: {columna: nuevo}} con lo que cambió la persona."""
+def _row_label_column(view, key_column, config):
+    for column in view.columns:
+        if column != key_column and config.get(column, 0) is not None and view[column].map(lambda v: isinstance(v, str)).all():
+            return column
+    return key_column
+
+
+def _field(column, current, conf, key):
+    """Un campo de formulario a partir de la configuración de la columna (texto, número, fecha, lista o casilla)."""
+    tc = (conf or {}).get("type_config") or {}
+    kind, label = tc.get("type", "text"), (conf or {}).get("label") or column
+    missing = current is None or (not isinstance(current, (list, tuple)) and pd.isna(current))
+    if kind == "selectbox":
+        options = list(tc.get("options") or [])
+        return st.selectbox(label, options, index=options.index(current) if current in options else None, key=key, placeholder="Elige…")
+    if kind == "number":
+        step, low, high = tc.get("step"), tc.get("min_value"), tc.get("max_value")
+        integral = (step is None or float(step).is_integer()) and (missing or float(current).is_integer())
+        cast = int if integral else float
+        args = {"step": cast(step or 1), "format": "%d" if integral else "%g"}
+        args.update({k: cast(v) for k, v in (("min_value", low), ("max_value", high)) if v is not None})
+        return st.number_input(label, value=None if missing else cast(current), key=key, **args)
+    if kind == "date":
+        value = None if missing else (current.date() if isinstance(current, datetime) else current)
+        return st.date_input(label, value=value if isinstance(value, date) else None, key=key, format="DD/MM/YYYY")
+    if kind == "checkbox":
+        return st.checkbox(label, value=bool(current) and not missing, key=key)
+    return st.text_input(label, value="" if missing else str(current), max_chars=tc.get("max_chars"), key=key)
+
+
+def editable_table(frame, key_column, editable, config, state_key, order=None, height=None, all_rows=False):
+    """Edición en modo normal (sin cuadrícula): eliges una fila, cambias sus campos en un formulario y guardas.
+
+    Con ``all_rows`` muestra un formulario con todas las filas (p. ej. parámetros). Devuelve {id: {columna: nuevo}}
+    solo cuando la persona pulsa «Guardar cambios» y algo cambió.
+    """
     columns = order or list(frame.columns)
     view = frame[columns].reset_index(drop=True)
-    disabled = [c for c in columns if c not in editable]
-    rows = max(len(view), 3)
-    options = {"height": height or min(640, 48 + 38 * rows)}
-    edited = st.data_editor(
-        view, column_config=config, disabled=disabled, hide_index=True, key=state_key,
-        num_rows="fixed", use_container_width=True, **options)
-    return diff_rows(view, edited, key_column, editable)
-
-
-def save_bar(changes, label="Guardar cambios"):
-    """Barra de guardado: True cuando la persona confirma los cambios pendientes."""
+    if view.empty:
+        return {}
+    label_column = _row_label_column(view, key_column, config)
+    labels = [text(v) or text(k) for v, k in zip(view[label_column], view[key_column])]
+    if all_rows:
+        positions = list(range(len(view)))
+    else:
+        pick = st.selectbox(":material/edit: Editar", list(range(len(view))), index=None, format_func=lambda i: labels[i],
+                            placeholder="Busca y elige una fila para editarla…", key=f"{state_key}_pick")
+        if pick is None:
+            return {}
+        positions = [pick]
+    new_values = {}
+    with st.form(f"{state_key}_form", border=not all_rows):
+        if all_rows:
+            grid = st.columns(2)
+            for n, position in enumerate(positions):
+                row_id = text(view.iloc[position][key_column])
+                with grid[n % 2]:
+                    for column in editable:
+                        conf = dict(config.get(column) or {}, label=labels[position])
+                        new_values[(position, column)] = _field(column, view.iloc[position][column], conf, f"{state_key}_{row_id}_{column}")
+        else:
+            position = positions[0]
+            row_id = text(view.iloc[position][key_column])
+            grid = st.columns(min(3, len(editable)))
+            for n, column in enumerate(editable):
+                with grid[n % len(grid)]:
+                    new_values[(position, column)] = _field(column, view.iloc[position][column], config.get(column), f"{state_key}_{row_id}_{column}")
+        submitted = st.form_submit_button(":material/save: Guardar cambios", type="primary")
+    if not submitted:
+        return {}
+    changes = {}
+    for (position, column), after in new_values.items():
+        if _normalize(view.iloc[position][column]) != _normalize(after):
+            changes.setdefault(text(view.iloc[position][key_column]), {})[column] = after
     if not changes:
-        st.caption("Haz clic en una celda, cámbiala y guarda todo junto. Las columnas en gris no se editan aquí.")
-        return False
-    columns = sorted({c for v in changes.values() for c in v})
-    st.info(f"{len(changes)} fila(s) con cambios en: {', '.join(columns)}")
-    return st.button(f"{label} ({len(changes)})", type="primary")
+        st.info("No hay cambios para guardar.")
+    return changes
+
+
+def save_bar(changes, label="Guardar cambios"):  # noqa: ARG001
+    """Compatibilidad: el formulario ya trae su propio botón de guardar; True si hay cambios confirmados."""
+    return bool(changes)
 
 
 def show_dataframe(frame, config=None, height=None):
