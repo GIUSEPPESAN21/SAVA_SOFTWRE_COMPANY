@@ -9,10 +9,10 @@ from sava_app.schema import CLOSED_STAGES, SALE_STAGES, text, to_number, today_c
 
 # Insignias: (clave, emoji+título, descripción)
 BADGES = {
-    "racha": ("🔥 Racha", "Días seguidos completando tareas"),
-    "primer_cierre": ("🏆 Primer cierre", "Cerraste tu primera venta"),
-    "escalon": ("🚀 Escalón 13 %", "El equipo ya vende al escalón superior este mes"),
-    "meta": ("🎯 Meta cumplida", "Cumpliste una meta del mes"),
+    "racha": (":material/local_fire_department: Racha", "Días seguidos completando tareas"),
+    "primer_cierre": (":material/emoji_events: Primer cierre", "Cerraste tu primera venta"),
+    "escalon": (":material/rocket_launch: Escalón 13 %", "El equipo ya vende al escalón superior este mes"),
+    "meta": (":material/flag: Meta cumplida", "Cumpliste una meta del mes"),
 }
 
 
@@ -57,7 +57,7 @@ def achievements(workbook, user_id, period, today=None):
     mine = [s for _, s in workbook["2_Clientes_Ventas"].iterrows()
             if user_id in (text(s["vendedor_id"]), text(s["covendedor_id"])) and text(s["fecha_cierre"])]
     if mine:
-        earned["primer_cierre"] = f"{len(mine)} cierre(s)"
+        earned["primer_cierre"] = f"{len(mine)} {'cierre' if len(mine) == 1 else 'cierres'}"
     if payroll.month_tier_status(workbook, period)["escalon"] == 2:
         earned["escalon"] = "activo"
     if any(row["Avance %"] >= 100 for row in payroll.goal_progress(workbook, period, user_id)):
@@ -184,7 +184,7 @@ def bottlenecks(workbook, today=None, stuck_days=10):
             overdue[text(task["asignado_a_id"])] = overdue.get(text(task["asignado_a_id"]), 0) + 1
     names = {text(u["user_id"]): text(u["nombre_completo"]) for _, u in workbook["1_Usuarios"].iterrows()}
     for user_id, count in sorted(overdue.items(), key=lambda kv: -kv[1]):
-        alerts.append(("error" if count >= 3 else "warning", f"{names.get(user_id, user_id)} tiene {count} tarea(s) vencida(s)", "Revisa el tablero Kanban."))
+        alerts.append(("error" if count >= 3 else "warning", f"{names.get(user_id, user_id)} tiene {count} {'tarea vencida' if count == 1 else 'tareas vencidas'}", "Revisa el tablero Kanban."))
     return alerts
 
 

@@ -226,7 +226,7 @@ def advance_dialog(ctx, sale_id, action):
     sales = ctx.data["2_Clientes_Ventas"]
     sale = sales[sales["venta_id"].map(text) == sale_id].iloc[0]
     meta = pipeline.ACTIONS[action]
-    theme.info_card(f"{meta['icon']} {meta['label']}", f"{text(sale['empresa_nombre'])} · hoy: {text(sale['etapa_embudo'])}", accent="#2F6BFF")
+    theme.info_card(meta["label"], f"{text(sale['empresa_nombre'])} · hoy: {text(sale['etapa_embudo'])}", accent="#2F6BFF")
     parameters, options = _parameters(ctx), {}
     people = _people(ctx)
     seller = text(sale["vendedor_id"]) or ctx.user["id"]
@@ -240,7 +240,7 @@ def advance_dialog(ctx, sale_id, action):
         st.caption("Se crea la tarea «Preparar demo (48 h)». Mientras tanto puedes bajar la propuesta lista:")
         try:
             content = build_proposal(sale, parameters, person_name(ctx.data["1_Usuarios"], seller), today().strftime("%d/%m/%Y"))
-            st.download_button("📄 Descargar propuesta (.docx)", content, file_name=f"Propuesta SAVA - {text(sale['empresa_nombre'])[:40]}.docx", key="ad_doc",
+            st.download_button(":material/download: Descargar propuesta (.docx)", content, file_name=f"Propuesta SAVA - {text(sale['empresa_nombre'])[:40]}.docx", key="ad_doc",
                                mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document")
         except Exception as exc:  # la propuesta nunca bloquea la acción
             st.caption(f"No se pudo generar la propuesta ({type(exc).__name__}).")
@@ -265,7 +265,7 @@ def advance_dialog(ctx, sale_id, action):
     if st.button(f"Confirmar · {meta['label']}", type="primary", key="ad_ok"):
         effects = attempt(ctx, lambda: pipeline.advance_sale(ctx.store, ctx.user, sale_id, action, today(), options))
         if effects:
-            st.toast(" · ".join(effects[:3]), icon="✅")
+            st.toast(" · ".join(effects[:3]), icon=":material/check_circle:")
             if action == "cerrar":
                 st.balloons()
             _close(ctx)

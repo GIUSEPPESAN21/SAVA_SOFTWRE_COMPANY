@@ -12,12 +12,12 @@ from sava_app.schema import CLOSED_STAGES, SALE_STAGES, text, to_number, today_c
 
 STAGE_ORDER = tuple(stage for stage in SALE_STAGES if stage != "Perdido")
 ACTIONS = {
-    "diagnostico": {"label": "Pasar a Diagnóstico", "target": "3. Diagnóstico 30m", "icon": "🔎"},
-    "propuesta": {"label": "Generar propuesta", "target": "4. Demo 48h y Propuesta", "icon": "📄"},
-    "cerrar": {"label": "Cerrar venta", "target": "5. Cierre", "icon": "✅"},
-    "instalar": {"label": "Programar Setup", "target": "6. Instalación", "icon": "🛠️"},
-    "care": {"label": "Activar SAVA Care", "target": "7. SAVA Care", "icon": "💙"},
-    "perdida": {"label": "Perdida", "target": "Perdido", "icon": "✖️"},
+    "diagnostico": {"label": "Pasar a Diagnóstico", "target": "3. Diagnóstico 30m", "icon": ":material/search:"},
+    "propuesta": {"label": "Generar propuesta", "target": "4. Demo 48h y Propuesta", "icon": ":material/description:"},
+    "cerrar": {"label": "Cerrar venta", "target": "5. Cierre", "icon": ":material/check_circle:"},
+    "instalar": {"label": "Programar Setup", "target": "6. Instalación", "icon": ":material/build:"},
+    "care": {"label": "Activar SAVA Care", "target": "7. SAVA Care", "icon": ":material/favorite:"},
+    "perdida": {"label": "Perdida", "target": "Perdido", "icon": ":material/close:"},
 }
 LEADER_ONLY = {"cerrar", "instalar", "care"}  # el cierre y lo que sigue lo confirma la dirección (los pagos van a su cuenta)
 

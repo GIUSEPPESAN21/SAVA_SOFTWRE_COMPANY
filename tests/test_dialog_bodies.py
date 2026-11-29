@@ -119,11 +119,11 @@ class DialogBodyTests(unittest.TestCase):
         self.ok(app)
         self.assertTrue(any("1.350.000" in m.value or "950.000" in m.value for m in app.metric) or app.metric)  # cotización en vivo visible
         metrics = {m.label: m.value for m in app.metric}
-        self.assertEqual(metrics["Pago único"], "COP 950.000")
-        self.assertEqual(metrics["Mensualidad Care"], "COP 85.000")  # Care obligatorio con la suscripción
+        self.assertEqual(metrics["Pago único"], "$ 950.000")
+        self.assertEqual(metrics["Mensualidad Care"], "$ 85.000")  # Care obligatorio con la suscripción
         self.assertTrue(app.checkbox(key="wz_care_True").disabled)
         app.checkbox(key="wz_setup").check().run()
-        self.assertEqual({m.label: m.value for m in app.metric}["Pago único"], "COP 1.350.000")  # + Setup
+        self.assertEqual({m.label: m.value for m in app.metric}["Pago único"], "$ 1.350.000")  # + Setup
         self.click(app, "wz_next2")
         self.assertEqual(app.session_state["_wiz_prospect"]["step"], 3)
         self.click(app, "wz_create")  # sin consentimiento no guarda

@@ -257,7 +257,7 @@ def executive_summary(workbook, period):
     top = sorted(result["filas"], key=lambda r: r["total_cop"], reverse=True)[:3]
     lines = [
         f"**Resumen de {period}**",
-        f"- Ventas de pago único: **{cop(s['ventas_pago_unico_cop'])}** en **{s['ventas_cerradas']}** cierre(s); SAVA Care del mes: {cop(s['ingreso_care_cop'])}.",
+        f"- Ventas de pago único: **{cop(s['ventas_pago_unico_cop'])}** en **{s['ventas_cerradas']}** {'cierre' if s['ventas_cerradas'] == 1 else 'cierres'}; SAVA Care del mes: {cop(s['ingreso_care_cop'])}.",
         f"- Reparto: CEO 60 % **{cop(s['ceo_60_cop'])}**, bolsa del equipo 40 % **{cop(s['bolsa_40_cop'])}**.",
         f"- Equipo: honorarios {cop(s['honorarios_cop'])}, comisiones {cop(s['comision_cop'])}, bono {cop(s['bono_equipo_cop'])}, horas extra {cop(s['horas_extra_cop'])}.",
         f"- Reserva del mes: **{cop(s['reserva_cop'])}**. Queda al CEO (60 % + reserva): **{cop(s['queda_ceo_cop'])}**.",

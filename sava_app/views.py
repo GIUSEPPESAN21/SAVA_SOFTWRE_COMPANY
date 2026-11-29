@@ -76,9 +76,9 @@ def render_app(ctx, refresh):
             st.rerun()
         if st.button("Cerrar sesión"):
             st.logout()
-    icon, emoji, kicker, subtitle = NAV[section]
+    icon, _emoji, kicker, subtitle = NAV[section]
     if section not in ("Centro de mando", "Mi día"):
-        theme.page_header(emoji, kicker, section, subtitle)
+        theme.page_header(icon, kicker, section, subtitle)
     if query.strip():
         render_search(ctx, query)
     {
@@ -108,10 +108,10 @@ def tasks_view(ctx):
     data, user = ctx.data, ctx.user
     tasks, users, sales = data["3_Tareas"], data["1_Usuarios"], data["2_Clientes_Ventas"]
     bar = st.columns([1.15, 1.6, 2.25])
-    if bar[0].button("➕ Nueva tarea", type="primary", key="tk_new"):
+    if bar[0].button(":material/add: Nueva tarea", type="primary", key="tk_new"):
         dialogs.task_dialog(ctx)
     if auth.is_leader(user):
-        scope = bar[1].radio("Alcance", ["Todas", "Mis tareas"], horizontal=True, key="tk_scope")
+        scope = bar[1].segmented_control("Alcance", ["Todas", "Mis tareas"], default="Todas", key="tk_scope", label_visibility="collapsed")
         if scope == "Mis tareas":
             tasks = tasks[tasks["asignado_a_id"].map(text) == user["id"]]
     else:
@@ -169,7 +169,7 @@ def _task_rows(view, users, today_):
 def _task_list(ctx, tasks, users):
     """Lista de trabajo profesional + edición en lote (mismos campos y autorización de siempre)."""
     if tasks.empty:
-        theme.empty_state("No hay tareas todavía", "Crea la primera con «➕ Nueva tarea».", "✅")
+        theme.empty_state("No hay tareas todavía", "Crea la primera con «Nueva tarea».", "✅")
         return
     today_ = today().isoformat()
     search_row = st.columns([3, 2.4])
@@ -217,7 +217,7 @@ def _task_list(ctx, tasks, users):
         else:
             tables.rich_table(TASK_COLUMNS, rows, empty=("No hay tareas con ese filtro", "Quita un filtro o crea una tarea nueva."), icon="✅")
         overdue = sum(1 for r in rows if r["late"]) if not editing else 0
-        st.caption(f"{len(view)} tarea(s)" + (f" · {overdue} vencida(s)" if overdue else "") + ". Activa «Editar en lote» para cambiar título, estado, prioridad, fecha u horas.")
+        st.caption(f"{len(view)} {'tarea' if len(view) == 1 else 'tareas'}" + (f" · {overdue} {'vencida' if overdue == 1 else 'vencidas'}" if overdue else "") + ". Activa «Editar en lote» para cambiar título, estado, prioridad, fecha u horas.")
         return
     frame = pd.DataFrame({
         "tarea_id": view["tarea_id"].map(text), "Tarea": view["titulo"].map(text),
@@ -290,7 +290,7 @@ def _task_card(ctx, task, state, users, sales):
                     ctx.store, ctx.user, "3_Tareas", lambda frame: replace_values(frame, "tarea_id", task_id, changes),
                     "actualizar tarea", task_id, "Campos: " + ", ".join(sorted(changes)),
                     check=lambda sheets, fresh: auth.check_edit_task(sheets, fresh, task_id, changes),
-                ), ok="Tarea completada ✅" if next_state == "Completada" else "Tarea actualizada"):
+                ), ok="Tarea completada" if next_state == "Completada" else "Tarea actualizada"):
                     if next_state == "Completada":
                         st.balloons()
                     st.rerun()
@@ -417,20 +417,20 @@ def calendar_view(ctx):
 
 def _calendar_panel(ctx):
     cursor, mode = st.session_state["cal_cursor"], st.session_state["cal_mode"]
-    top = st.columns([0.55, 0.9, 0.55, 3, 2])
-    top[0].button("◀", key="cal_prev", on_click=_cal_move, args=(-1,), help="Anterior")
-    top[1].button("Hoy", key="cal_today", on_click=_cal_today)
-    top[2].button("▶", key="cal_next", on_click=_cal_move, args=(1,), help="Siguiente")
+    top = st.columns([0.5, 1, 0.5, 3, 1.9, 2.1], vertical_alignment="center")
+    top[0].button(":material/chevron_left:", key="cal_prev", on_click=_cal_move, args=(-1,), help="Anterior", use_container_width=True)
+    top[1].button("Hoy", key="cal_today", on_click=_cal_today, use_container_width=True)
+    top[2].button(":material/chevron_right:", key="cal_next", on_click=_cal_move, args=(1,), help="Siguiente", use_container_width=True)
     title = agenda.month_title(cursor.year, cursor.month) if mode == "Mes" else (
         f"Semana del {agenda.week_days(cursor)[0].day} de {agenda.MONTHS_ES[agenda.week_days(cursor)[0].month - 1]}" if mode == "Semana" else "Próximos 30 días")
     top[3].markdown(f'<div class="sv-cal-title">{escape(title)}</div>', unsafe_allow_html=True)
-    if top[4].button("➕ Agendar reunión", type="primary", key="ev_new"):
+    top[4].date_input("Ir a una fecha", key="cal_goto", on_change=_cal_goto, label_visibility="collapsed", format="DD/MM/YYYY")
+    if top[5].button(":material/event: Agendar reunión", type="primary", key="ev_new", use_container_width=True):
         dialogs.event_dialog(ctx, day=cursor)
-    options = st.columns([3, 4.5, 2])
+    options = st.columns([3, 6.5], vertical_alignment="bottom")
     options[0].radio("Vista", CAL_MODES, horizontal=True, key="cal_mode", label_visibility="collapsed")
     with options[1]:
         shown = tables.pill_filter("Mostrar", list(agenda.KIND_LABELS.values()), key="cal_kinds", default=list(agenda.KIND_LABELS.values()))
-    options[2].date_input("Ir a una fecha", key="cal_goto", on_change=_cal_goto, label_visibility="collapsed", format="DD/MM/YYYY")
     cursor, mode = st.session_state["cal_cursor"], st.session_state["cal_mode"]
     wanted = {k for k, label in agenda.KIND_LABELS.items() if not shown or label in shown}
     start, end = agenda.view_range(cursor, mode)
@@ -448,7 +448,7 @@ def _calendar_panel(ctx):
     for column, day in zip(strip, agenda.week_days(cursor)):
         column.button(f"{agenda.WEEKDAYS_SHORT[day.weekday()]} {day.day}", key=f"cal_day_{day.isoformat()}", on_click=_cal_set, args=(day,),
                       type="primary" if day == cursor else "secondary", use_container_width=True)
-    theme.section(agenda.long_date(cursor), f"{len(by_day.get(cursor, []))} elemento(s)")
+    theme.section(agenda.long_date(cursor), f"{len(by_day.get(cursor, []))} {'elemento' if len(by_day.get(cursor, [])) == 1 else 'elementos'}")
     st.markdown(agenda.agenda_html(by_day.get(cursor, []), today(), "Día libre: no hay nada programado."), unsafe_allow_html=True)
 
 
@@ -456,7 +456,7 @@ def _meeting_list(ctx):
     data = ctx.data
     events = data["6_Calendario_Eventos"]
     if events.empty:
-        theme.empty_state("Aún no hay reuniones visibles para ti", "Agenda la primera con «➕ Agendar reunión».", "🗓️")
+        theme.empty_state("Aún no hay reuniones visibles para ti", "Agenda la primera con «Agendar reunión».", "🗓️")
         return
     ordered = events.assign(_s=events["fecha_inicio_iso"].map(text)).sort_values("_s")
     rows = [{"inicio": text(r["fecha_inicio_iso"])[:10], "hora": text(r["fecha_inicio_iso"])[11:16], "titulo": text(r["titulo"]), "tipo": text(r["tipo_evento"]),

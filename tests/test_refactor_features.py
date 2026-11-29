@@ -1,4 +1,5 @@
 """Edición en línea, cierre asistido, alertas inteligentes, propuesta en texto y Google Sheets (todo sin red)."""
+import re
 import unittest
 from datetime import date
 
@@ -151,7 +152,7 @@ class InsightsTests(unittest.TestCase):
         alerts = insights.bottlenecks(fake.workbook(), today=DEC20)
         messages = [m for _, m, _ in alerts]
         self.assertTrue(any("Ferretería Vieja" in m and "19 días" in m for m in messages))
-        self.assertTrue(any("tarea(s) vencida(s)" in m for m in messages))
+        self.assertTrue(any(re.search(r"\d+ tareas? vencidas?", m) for m in messages))
         ordered = insights.smart_alerts(fake.workbook(), PARAMS, DEC20)
         levels = [level for level, _, _ in ordered]
         rank = {"error": 0, "warning": 1, "info": 2, "success": 3}

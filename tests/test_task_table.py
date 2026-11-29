@@ -30,7 +30,7 @@ class TableColumnTests(unittest.TestCase):
         self.assertIn("2 h", html)
         self.assertIn("min-width:420px", html)  # tabla angosta: cabe en su columna
         wide = tables.rich_table_html([{"key": str(i), "label": str(i)} for i in range(12)], [])
-        self.assertIn("min-width:1000px", wide)
+        self.assertIn("min-width:1120px", wide)
 
     def test_rows_are_marked_late_or_done_and_text_is_escaped(self):
         columns = [{"key": "t", "label": "Tarea", "kind": "stack", "extra": "d"}]

@@ -19,9 +19,9 @@ def sales_view(ctx):
     sales = ctx.data["2_Clientes_Ventas"]
     leader = auth.is_leader(ctx.user)
     bar = st.columns([1.3, 1.3, 4])
-    if bar[0].button("➕ Nuevo prospecto", type="primary", key="sv_new"):
+    if bar[0].button(":material/person_add: Nuevo prospecto", type="primary", key="sv_new"):
         dialogs.prospect_wizard(ctx)
-    if leader and bar[1].button("💰 Registrar pago", key="sv_pay"):
+    if leader and bar[1].button(":material/payments: Registrar pago", key="sv_pay"):
         dialogs.payment_dialog(ctx)
     st.caption("SAVA complementa el facturador del cliente (Alegra/Siigo): no emite factura ante la DIAN. Para que una comisión cuente, "
                "el cliente debe estar registrado a nombre del vendedor ANTES del cierre.")
@@ -51,7 +51,7 @@ def _kpis(ctx, sales):
 
 def _board(ctx, sales):
     if sales.empty:
-        st.info("Todavía no hay ventas visibles para ti. Crea el primer prospecto con «➕ Nuevo prospecto»: el sistema calcula el precio, el Care y las cuotas.")
+        st.info("Todavía no hay ventas visibles para ti. Crea el primer prospecto con «Nuevo prospecto»: el sistema calcula el precio, el Care y las cuotas.")
         return
     _kpis(ctx, sales)
     leader = auth.is_leader(ctx.user)
@@ -117,7 +117,7 @@ def _table(ctx, sales):
             return round(100 * (1 - actions.pending_amount(row, data["8_Pagos"]) / value))
         return None
 
-    if not bar[1].toggle("✏️ Editar en lote", key="sv_edit", help="Cambia celdas directamente y guarda todo junto."):
+    if not bar[1].toggle(":material/edit: Editar en lote", key="sv_edit", help="Cambia celdas directamente y guarda todo junto."):
         rows = [{"empresa": text(r["empresa_nombre"]), "etapa": text(r["etapa_embudo"]), "producto": text(r["producto"]), "valor": to_number(r["valor_unico_cop"]),
                  "cobro": collected_pct(r), "vendedor": person_name(data["1_Usuarios"], r["vendedor_id"]) if text(r["vendedor_id"]) else "",
                  "decisor": text(r["contacto_nombre"]), "telefono": text(r["telefono"]), "pago": text(r["forma_pago"]), "cierre": text(r["fecha_cierre"])}
@@ -174,12 +174,12 @@ def _proposals(ctx, sales):
     left, right = st.columns(2)
     try:
         content = build_proposal(sale, parameters, seller, today().strftime("%d/%m/%Y"))
-        left.download_button("📄 Descargar propuesta (.docx)", content, file_name=f"Propuesta SAVA - {text(sale['empresa_nombre'])[:40]}.docx", type="primary",
+        left.download_button(":material/download: Descargar propuesta (.docx)", content, file_name=f"Propuesta SAVA - {text(sale['empresa_nombre'])[:40]}.docx", type="primary",
                              mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document")
     except Exception as exc:
         left.error(f"No se pudo generar la propuesta ({type(exc).__name__}).")
     if integrations.google_ready(ctx):
-        if right.button("🧾 Crear en Google Docs (vinculada al cliente)", key="proposal-gdoc"):
+        if right.button(":material/description: Crear en Google Docs (vinculada al cliente)", key="proposal-gdoc"):
             url = integrations.create_proposal_doc(ctx, sale)
             if url:
                 st.link_button("Abrir en Google Docs", url)
@@ -193,7 +193,7 @@ def _proposals(ctx, sales):
 def _payments(ctx):
     payments, sales, users = ctx.data["8_Pagos"], ctx.data["2_Clientes_Ventas"], ctx.data["1_Usuarios"]
     if payments.empty:
-        st.info("Aún no hay pagos registrados. Usa «💰 Registrar pago» cuando el dinero entre a la cuenta del CEO.")
+        st.info("Aún no hay pagos registrados. Usa «Registrar pago» cuando el dinero entre a la cuenta del CEO.")
         return
     ordered = payments.assign(_d=payments["fecha_pago"].map(text)).sort_values("_d", ascending=False)
     rows = [{"fecha": text(r["fecha_pago"]), "cliente": sale_label(sales, r["venta_id"]), "concepto": text(r["concepto"]), "monto": to_number(r["monto_cop"]),
