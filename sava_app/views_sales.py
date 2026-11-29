@@ -80,7 +80,7 @@ def _card(ctx, sale, leader, color, compact=False):
         return
     for action in pipeline.available_actions(sale, leader):
         meta = pipeline.ACTIONS[action]
-        if st.button(f"{meta['icon']} {meta['label']}", key=f"qa-{sale_id}-{action}", type="primary" if action == "cerrar" else "secondary"):
+        if st.button(f"{meta['icon']} {meta['label']}", key=f"qa-{sale_id}-{action}", type="primary" if action == "cerrar" else "secondary", use_container_width=True):
             dialogs.advance_dialog(ctx, sale_id, action)
 
 
@@ -109,6 +109,20 @@ def _table(ctx, sales):
             return round(100 * (1 - actions.pending_amount(row, data["8_Pagos"]) / value))
         return None
 
+    if not tables.edit_toggle("sv_edit"):
+        rows = [{"empresa": text(r["empresa_nombre"]), "etapa": text(r["etapa_embudo"]), "producto": text(r["producto"]), "valor": to_number(r["valor_unico_cop"]),
+                 "cobro": collected_pct(r), "vendedor": person_name(data["1_Usuarios"], r["vendedor_id"]) if text(r["vendedor_id"]) else "",
+                 "decisor": text(r["contacto_nombre"]), "telefono": text(r["telefono"]), "pago": text(r["forma_pago"]), "cierre": text(r["fecha_cierre"])}
+                for _, r in view.iterrows()]
+        tables.rich_table([
+            {"key": "empresa", "label": "Empresa", "kind": "strong"}, {"key": "etapa", "label": "Etapa", "kind": "pill", "tones": tables.STAGE_TONES},
+            {"key": "producto", "label": "Producto", "kind": "text"}, {"key": "valor", "label": "Valor", "kind": "money"},
+            {"key": "cobro", "label": "Cobrado", "kind": "progress", "tone": "success"}, {"key": "vendedor", "label": "Vendedor", "kind": "person"},
+            {"key": "decisor", "label": "Decisor", "kind": "text"}, {"key": "telefono", "label": "Teléfono", "kind": "muted"},
+            {"key": "pago", "label": "Forma de pago", "kind": "muted"}, {"key": "cierre", "label": "Cierre", "kind": "date"}], rows,
+            empty=("No hay ventas con esos filtros", "Quita un filtro o crea un prospecto nuevo."), icon="🔎")
+        st.caption(f"{len(rows)} venta(s). Activa «Editar en tabla» para corregir decisor, teléfono o forma de pago.")
+        return
     frame = pd.DataFrame({
         "venta_id": view["venta_id"].map(text), "Empresa": view["empresa_nombre"].map(text),
         "Etapa": view["etapa_embudo"].map(lambda v: tables.with_emoji(v, tables.STAGE_EMOJI)), "Producto": view["producto"].map(text),
@@ -170,10 +184,10 @@ def _payments(ctx):
         st.info("Aún no hay pagos registrados. Usa «💰 Registrar pago» cuando el dinero entre a la cuenta del CEO.")
         return
     ordered = payments.assign(_d=payments["fecha_pago"].map(text)).sort_values("_d", ascending=False)
-    frame = pd.DataFrame({
-        "Fecha": ordered["fecha_pago"].map(tables.to_date), "Cliente": ordered["venta_id"].map(lambda v: sale_label(sales, v)),
-        "Concepto": ordered["concepto"].map(text), "Monto (COP)": ordered["monto_cop"].map(tables.number_or_none),
-        "Registró": ordered["registrado_por_id"].map(lambda v: person_name(users, v)), "Notas": ordered["notas"].map(text),
-    })
-    st.dataframe(frame, hide_index=True, column_config={"Fecha": tables.date_column("Fecha"), "Monto (COP)": tables.money_column("Monto (COP)")})
+    rows = [{"fecha": text(r["fecha_pago"]), "cliente": sale_label(sales, r["venta_id"]), "concepto": text(r["concepto"]), "monto": to_number(r["monto_cop"]),
+             "quien": person_name(users, r["registrado_por_id"]), "notas": text(r["notas"])} for _, r in ordered.iterrows()]
+    tables.rich_table([
+        {"key": "fecha", "label": "Fecha", "kind": "date"}, {"key": "cliente", "label": "Cliente", "kind": "strong"},
+        {"key": "concepto", "label": "Concepto", "kind": "pill", "tone": "info"}, {"key": "monto", "label": "Monto", "kind": "money"},
+        {"key": "quien", "label": "Registró", "kind": "person"}, {"key": "notas", "label": "Notas", "kind": "muted"}], rows)
     st.caption(f"Total registrado: {cop(sum(to_number(v) or 0.0 for v in payments['monto_cop']))}")

@@ -210,3 +210,25 @@ def conversion(funnel_counts):
         rows.append((stage, reached[stage], round(100 * reached[stage] / previous) if previous else None))
         previous = reached[stage] or previous
     return rows
+
+
+def revenue_history(workbook, period, months=6):
+    """Ventas de pago único de los últimos ``months`` meses (incluido ``period``): [(periodo, ventas_cop)]. Omite meses sin cifras."""
+    periods = [period]
+    for _ in range(months - 1):
+        periods.append(previous_month(periods[-1]))
+    history = []
+    for item in reversed(periods):
+        figures = month_figures(workbook, item)
+        if figures is not None:
+            history.append((item, float(figures["ventas"])))
+    return history
+
+
+def recent_activity(workbook, limit=8):
+    """Últimas acciones de la bitácora: [(fecha_hora, descripción, persona)]. Solo para quien ya puede ver la bitácora (dirección)."""
+    log = workbook["7_Log_Trazabilidad"]
+    names = {text(r["user_id"]): text(r["nombre_completo"]) for _, r in workbook["1_Usuarios"].iterrows()}
+    ordered = log.assign(_t=log["timestamp_cot"].map(text)).sort_values("_t", ascending=False).head(limit)
+    return [(text(r["timestamp_cot"]).replace("T", " ")[:16], f"{text(r['accion'])}" + (f" · {text(r['entidad_id'])}" if text(r["entidad_id"]) else ""),
+             names.get(text(r["usuario_id"]), text(r["usuario_id"]))) for _, r in ordered.iterrows()]

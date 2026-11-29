@@ -30,7 +30,9 @@ Pruébala ya con datos ficticios: `python -m streamlit run demo_app.py` (no se c
 
 La app filtra los datos **en el servidor antes de renderizar** y re-autoriza cada escritura contra la versión fresca del workbook (usuario activo, rol vigente, propiedad de la fila). OIDC solo autentica.
 
-Extras: buscador global, propuesta comercial en Word con tus precios y condiciones (sin factura DIAN, Care obligatorio, licencia sin código fuente), `.ics` de reuniones, avisos de tope anual y de mes por cerrar, tema con los colores de la marca.
+Extras: buscador global, propuesta comercial en Word con tus precios y condiciones (sin factura DIAN, Care obligatorio, licencia sin código fuente), `.ics` de reuniones, avisos de tope anual y de mes por cerrar.
+
+**Interfaz (tema claro, inspirado en el sistema de diseño del Laboratorio UNIMINUTO):** barra lateral azul marino, tarjetas blancas, pastillas de estado y **tablas ricas** en HTML (avatares, moneda COP, barras de progreso, fechas legibles; todo texto de la hoja se escapa). Cada tabla tiene el interruptor «Editar en tabla» para la edición en línea. El **Calendario** tiene vistas Mes, Semana y Agenda con reuniones, vencimientos de tareas y cierres de venta, filtros por tipo, franja de días y agenda del día seleccionado; respeta la privacidad de las reuniones. El módulo `agenda.py` es lógica pura y se prueba sin Streamlit.
 
 ## Flujo de punta a punta (embudo → comisión → cierre)
 
@@ -99,7 +101,7 @@ Solo con OAuth real (APIs de Docs, Sheets y Calendar activadas; `scripts/google_
 python -m pip install -r requirements.txt
 python -m unittest discover -s tests -v
 ```
-Más de 210 pruebas offline (GitHub falso con ramas/`sha`/409/422/429/timeouts/blobs, Google simulado, `AppTest` pulsando formularios y el cuerpo de cada modal, lógica de dominio) que pasan con **pandas 2.3 + Streamlit 1.67** (requisitos fijados) y con **pandas 3.1**. `AppTest` no abre `st.dialog` ni ve `st.data_editor`/`st.pills`: los modales se prueban ejecutando su función original dentro de la página, y la edición en línea con la función pura `tables.diff_rows` más `actions.apply_inline_changes`; el arrastre/edición de celdas en el navegador solo se revisó visualmente. Prueba opcional con copia local del workbook real: `SAVA_REAL_WORKBOOK_COPY=ruta\al\sava_company.xlsx`. Además se ejecutó una batería de integración **real** en el repo sandbox (migración v1→v2, concurrencia, archivos de 1,5 MB, cierre mensual y la Action en los servidores de GitHub).
+Más de 230 pruebas offline (GitHub falso con ramas/`sha`/409/422/429/timeouts/blobs, Google simulado, `AppTest` pulsando formularios y el cuerpo de cada modal, lógica de dominio) que pasan con **pandas 2.3 + Streamlit 1.67** (requisitos fijados) y con **pandas 3.1**. `AppTest` no abre `st.dialog` ni ve `st.data_editor`/`st.pills`: los modales se prueban ejecutando su función original dentro de la página, y la edición en línea con la función pura `tables.diff_rows` más `actions.apply_inline_changes`; el arrastre/edición de celdas en el navegador solo se revisó visualmente. Prueba opcional con copia local del workbook real: `SAVA_REAL_WORKBOOK_COPY=ruta\al\sava_company.xlsx`. Además se ejecutó una batería de integración **real** en el repo sandbox (migración v1→v2, concurrencia, archivos de 1,5 MB, cierre mensual y la Action en los servidores de GitHub).
 
 ## Qué falta / límites
 

@@ -5,13 +5,14 @@ Las secciones grandes viven en ``views_home`` (inicio y buscador), ``views_sales
 """
 import re
 from datetime import datetime, timedelta
+from html import escape
 from io import BytesIO
 from math import ceil
 
 import pandas as pd
 import streamlit as st
 
-from sava_app import actions, auth, dialogs, personal, rules, tables, theme
+from sava_app import actions, agenda, auth, dialogs, personal, rules, tables, theme
 from sava_app.crypto import PERSONAL_FIELDS, CryptoError
 from sava_app.data import COT, append_unique, cot_now, replace_values, write_audit, write_change
 from sava_app.github_store import StoreError, git_blob_sha
@@ -20,7 +21,7 @@ from sava_app.schema import (
     INSTITUTIONAL_DOC_TYPES, EVENT_STATES, PRIORITIES, TASK_STATES, text, to_number, truthy,
 )
 from sava_app.ui import (
-    Context, attempt, authorize_fresh, cop, form_key, pending_id, person_name, sale_label, show_table, today,
+    Context, attempt, authorize_fresh, cop, form_key, kpi_row, pending_id, person_name, sale_label, today,
 )
 from sava_app.views_home import command_center, my_day, render_search
 from sava_app.views_master import admin_view, audit_view, payroll_view, team_view
@@ -132,6 +133,22 @@ def _task_list(ctx, tasks, users):
         wanted = {tables.strip_emoji(s, tables.TASK_EMOJI) for s in states}
         view = tasks[tasks["estado"].map(text).isin(wanted)]
     view = view.assign(_due=view["fecha_limite"].map(text)).sort_values(["_due"], ascending=True)
+    if not tables.edit_toggle("tk_edit"):
+        today_ = today().isoformat()
+        rows = [{"titulo": text(r["titulo"]), "resp": person_name(users, r["asignado_a_id"]), "estado": text(r["estado"]), "prioridad": text(r["prioridad"]),
+                 "vence": text(r["fecha_limite"]), "horas": to_number(r["horas_reales"]), "avance": rules.task_progress(text(r["estado"])),
+                 "late": bool(text(r["fecha_limite"])) and text(r["fecha_limite"])[:10] < today_ and text(r["estado"]) != "Completada"}
+                for _, r in view.iterrows()]
+        for row in rows:
+            row["vence_txt"] = row["vence"][:10]
+        tables.rich_table([
+            {"key": "titulo", "label": "Tarea", "kind": "strong"}, {"key": "resp", "label": "Responsable", "kind": "person"},
+            {"key": "estado", "label": "Estado", "kind": "pill", "tones": theme.STATE_TONES}, {"key": "prioridad", "label": "Prioridad", "kind": "pill", "tones": theme.PRIORITY_TONES},
+            {"key": "vence_txt", "label": "Vence", "kind": "date"}, {"key": "horas", "label": "Horas", "kind": "number"},
+            {"key": "avance", "label": "Avance", "kind": "progress"}], rows, empty=("No hay tareas con ese filtro", "Quita el filtro o crea una tarea nueva."), icon="✅")
+        overdue = sum(1 for r in rows if r["late"])
+        st.caption(f"{len(rows)} tarea(s)" + (f" · {overdue} vencida(s)" if overdue else "") + ". Activa «Editar en tabla» para cambiar estado, prioridad, fecha u horas.")
+        return
     frame = pd.DataFrame({
         "tarea_id": view["tarea_id"].map(text), "Tarea": view["titulo"].map(text),
         "Responsable": view["asignado_a_id"].map(lambda v: person_name(users, v)),
@@ -205,11 +222,7 @@ def _monthly_goals(ctx):
     if not goals:
         st.caption("Aún no hay metas definidas para este mes (las define una persona líder en Administración → Metas del equipo).")
         return
-    frame = pd.DataFrame(goals)
-    if not auth.is_leader(ctx.user):
-        frame = frame.drop(columns="Persona")
-    shown = [c for c in ("Persona", "Indicador", "Objetivo", "Logrado", "Avance %") if c in frame.columns]
-    st.dataframe(frame[shown], hide_index=True, column_config={"Avance %": tables.progress_column("Avance")})
+    tables.goal_table(goals, with_person=auth.is_leader(ctx.user))
     manual = [g for g in goals if not g["automatico"] and (auth.is_leader(ctx.user) or g["user_id"] == ctx.user["id"])]
     if manual:
         with st.expander("Reportar mi avance semanal"):
@@ -254,6 +267,7 @@ def _personal_goals(ctx):
 # --- Calendario ---------------------------------------------------------------------------------
 
 _EVENT_COLUMNS = ["Inicio", "Fin", "Reunión", "Tipo", "Modalidad", "Lugar o enlace", "Responsable", "Venta", "Estado"]
+CAL_MODES = ("Mes", "Semana", "Agenda")
 
 
 def _event_row(event, data):
@@ -290,47 +304,114 @@ def ics_for(event):
     return "\r\n".join(lines).encode("utf-8")
 
 
+def _cal_set(day):
+    st.session_state["cal_cursor"] = day
+    st.session_state["cal_goto"] = day
+
+
+def _cal_move(delta):
+    _cal_set(agenda.shift_cursor(st.session_state["cal_cursor"], st.session_state.get("cal_mode", "Mes"), delta))
+
+
+def _cal_today():
+    _cal_set(today())
+
+
+def _cal_goto():
+    st.session_state["cal_cursor"] = st.session_state["cal_goto"]
+
+
 def calendar_view(ctx):
-    data, user = ctx.data, ctx.user
-    if st.button("➕ Agendar reunión", type="primary", key="ev_new"):
-        dialogs.event_dialog(ctx)
-    st.info(CALENDAR_NOTICE)
-    events = data["6_Calendario_Eventos"]
-    tab_agenda, tab_follow = st.tabs(["Agenda", "Seguimiento"])
-    with tab_agenda:
-        if events.empty:
-            st.caption("Aún no hay reuniones visibles para ti.")
-        else:
-            ordered = events.assign(_s=events["fecha_inicio_iso"].map(text)).sort_values("_s")
-            st.dataframe(pd.DataFrame([_event_row(r, data) for _, r in ordered.iterrows()], columns=_EVENT_COLUMNS), hide_index=True)
-            picked = st.selectbox("Descargar .ics de", [text(v) for v in ordered["evento_id"]],
-                                  format_func=lambda v: text(ordered[ordered["evento_id"].map(text) == v].iloc[0]["titulo"]))
-            st.download_button("Descargar .ics", ics_for(ordered[ordered["evento_id"].map(text) == picked].iloc[0]),
-                               file_name=f"{picked}.ics", mime="text/calendar")
-        due_tasks = data["3_Tareas"]
-        due_tasks = due_tasks[due_tasks["fecha_limite"].map(text) != ""]
-        if not due_tasks.empty:
-            theme.section("Tareas con fecha límite")
-            st.dataframe(pd.DataFrame({"Vence": due_tasks["fecha_limite"].map(tables.to_date), "Tarea": due_tasks["titulo"].map(text),
-                                       "Etapa": due_tasks["estado"].map(lambda v: tables.with_emoji(v, tables.TASK_EMOJI)),
-                                       "Prioridad": due_tasks["prioridad"].map(lambda v: tables.with_emoji(v, tables.PRIORITY_EMOJI))}).sort_values("Vence"),
-                         hide_index=True, column_config={"Vence": tables.date_column("Vence")})
+    st.session_state.setdefault("cal_cursor", today())
+    st.session_state.setdefault("cal_goto", st.session_state["cal_cursor"])
+    st.session_state.setdefault("cal_mode", "Mes")
+    tab_cal, tab_list, tab_follow = st.tabs(["Calendario", "Lista de reuniones", "Seguimiento"])
+    with tab_cal:
+        _calendar_panel(ctx)
+    with tab_list:
+        _meeting_list(ctx)
     with tab_follow:
-        mine = events[(events["responsable_id"].map(text) == user["id"]) | (auth.is_leader(user))]
-        if mine.empty:
-            st.caption("No tienes reuniones por actualizar.")
-        else:
-            labels = {text(r["evento_id"]): f"{text(r['titulo'])} · {text(r['fecha_inicio_iso'])}" for _, r in mine.iterrows()}
-            with st.form("update-meeting"):
-                event_id = st.selectbox("Reunión", list(labels), format_func=labels.get)
-                state = st.selectbox("Estado", EVENT_STATES)
-                result = st.text_area("Notas de resultado")
-                if st.form_submit_button("Guardar") and attempt(ctx, lambda: write_change(
-                    ctx.store, user, "6_Calendario_Eventos",
-                    lambda f: replace_values(f, "evento_id", event_id, {"estado": state, "notas_resultado": result.strip()[:2000]}),
-                    "actualizar reunión", event_id, f"Estado: {state}", check=lambda s, fresh: auth.check_edit_event(s, fresh, event_id)),
-                        ok="Reunión actualizada"):
-                    st.rerun()
+        _meeting_follow_up(ctx)
+    with st.expander("¿Cómo funciona el calendario?"):
+        st.caption(CALENDAR_NOTICE)
+
+
+def _calendar_panel(ctx):
+    cursor, mode = st.session_state["cal_cursor"], st.session_state["cal_mode"]
+    top = st.columns([0.55, 0.9, 0.55, 3, 2])
+    top[0].button("◀", key="cal_prev", on_click=_cal_move, args=(-1,), help="Anterior")
+    top[1].button("Hoy", key="cal_today", on_click=_cal_today)
+    top[2].button("▶", key="cal_next", on_click=_cal_move, args=(1,), help="Siguiente")
+    title = agenda.month_title(cursor.year, cursor.month) if mode == "Mes" else (
+        f"Semana del {agenda.week_days(cursor)[0].day} de {agenda.MONTHS_ES[agenda.week_days(cursor)[0].month - 1]}" if mode == "Semana" else "Próximos 30 días")
+    top[3].markdown(f'<div class="sv-cal-title">{escape(title)}</div>', unsafe_allow_html=True)
+    if top[4].button("➕ Agendar reunión", type="primary", key="ev_new"):
+        dialogs.event_dialog(ctx, day=cursor)
+    options = st.columns([3, 4.5, 2])
+    options[0].radio("Vista", CAL_MODES, horizontal=True, key="cal_mode", label_visibility="collapsed")
+    with options[1]:
+        shown = tables.pill_filter("Mostrar", list(agenda.KIND_LABELS.values()), key="cal_kinds", default=list(agenda.KIND_LABELS.values()))
+    options[2].date_input("Ir a una fecha", key="cal_goto", on_change=_cal_goto, label_visibility="collapsed", format="DD/MM/YYYY")
+    cursor, mode = st.session_state["cal_cursor"], st.session_state["cal_mode"]
+    wanted = {k for k, label in agenda.KIND_LABELS.items() if not shown or label in shown}
+    start, end = agenda.view_range(cursor, mode)
+    items = agenda.collect_items(ctx.data, start, end, wanted, today())
+    by_day = agenda.group_by_day(items)
+    st.markdown(agenda.legend_html(wanted), unsafe_allow_html=True)
+    if mode == "Mes":
+        st.markdown(agenda.month_html(cursor.year, cursor.month, by_day, today(), cursor), unsafe_allow_html=True)
+    elif mode == "Semana":
+        st.markdown(agenda.week_html(agenda.week_days(cursor), by_day, today(), cursor), unsafe_allow_html=True)
+    else:
+        st.markdown(agenda.agenda_html(items, today(), "No hay nada programado en los próximos 30 días."), unsafe_allow_html=True)
+        return
+    strip = st.columns(7)
+    for column, day in zip(strip, agenda.week_days(cursor)):
+        column.button(f"{agenda.WEEKDAYS_SHORT[day.weekday()]} {day.day}", key=f"cal_day_{day.isoformat()}", on_click=_cal_set, args=(day,),
+                      type="primary" if day == cursor else "secondary", use_container_width=True)
+    theme.section(agenda.long_date(cursor), f"{len(by_day.get(cursor, []))} elemento(s)")
+    st.markdown(agenda.agenda_html(by_day.get(cursor, []), today(), "Día libre: no hay nada programado."), unsafe_allow_html=True)
+
+
+def _meeting_list(ctx):
+    data = ctx.data
+    events = data["6_Calendario_Eventos"]
+    if events.empty:
+        theme.empty_state("Aún no hay reuniones visibles para ti", "Agenda la primera con «➕ Agendar reunión».", "🗓️")
+        return
+    ordered = events.assign(_s=events["fecha_inicio_iso"].map(text)).sort_values("_s")
+    rows = [{"inicio": text(r["fecha_inicio_iso"])[:10], "hora": text(r["fecha_inicio_iso"])[11:16], "titulo": text(r["titulo"]), "tipo": text(r["tipo_evento"]),
+             "modalidad": text(r["modalidad"]), "lugar": text(r["ubicacion_o_link"]), "resp": person_name(data["1_Usuarios"], r["responsable_id"]),
+             "venta": sale_label(data["2_Clientes_Ventas"], r["venta_id"]) if text(r["venta_id"]) else "", "estado": text(r["estado"])}
+            for _, r in ordered.iterrows()]
+    tables.rich_table([
+        {"key": "inicio", "label": "Fecha", "kind": "date"}, {"key": "hora", "label": "Hora", "kind": "muted"}, {"key": "titulo", "label": "Reunión", "kind": "strong"},
+        {"key": "tipo", "label": "Tipo", "kind": "pill", "tones": agenda.EVENT_TONES}, {"key": "modalidad", "label": "Modalidad", "kind": "muted"},
+        {"key": "lugar", "label": "Lugar o enlace", "kind": "muted"}, {"key": "resp", "label": "Responsable", "kind": "person"},
+        {"key": "venta", "label": "Venta", "kind": "text"}, {"key": "estado", "label": "Estado", "kind": "pill", "tones": tables.EVENT_TONES}], rows)
+    picked = st.selectbox("Descargar .ics de", [text(v) for v in ordered["evento_id"]],
+                          format_func=lambda v: text(ordered[ordered["evento_id"].map(text) == v].iloc[0]["titulo"]))
+    st.download_button("Descargar .ics", ics_for(ordered[ordered["evento_id"].map(text) == picked].iloc[0]), file_name=f"{picked}.ics", mime="text/calendar")
+
+
+def _meeting_follow_up(ctx):
+    data, user = ctx.data, ctx.user
+    events = data["6_Calendario_Eventos"]
+    mine = events[(events["responsable_id"].map(text) == user["id"]) | (auth.is_leader(user))]
+    if mine.empty:
+        theme.empty_state("No tienes reuniones por actualizar", "", "✅")
+        return
+    labels = {text(r["evento_id"]): f"{text(r['titulo'])} · {text(r['fecha_inicio_iso'])}" for _, r in mine.iterrows()}
+    with st.form("update-meeting"):
+        event_id = st.selectbox("Reunión", list(labels), format_func=labels.get)
+        state = st.selectbox("Estado", EVENT_STATES)
+        result = st.text_area("Notas de resultado")
+        if st.form_submit_button("Guardar") and attempt(ctx, lambda: write_change(
+            ctx.store, user, "6_Calendario_Eventos",
+            lambda f: replace_values(f, "evento_id", event_id, {"estado": state, "notas_resultado": result.strip()[:2000]}),
+            "actualizar reunión", event_id, f"Estado: {state}", check=lambda s, fresh: auth.check_edit_event(s, fresh, event_id)),
+                ok="Reunión actualizada"):
+            st.rerun()
 
 
 # --- Documentos y Google ----------------------------------------------------------------------
@@ -559,16 +640,15 @@ def my_payroll_view(ctx):
         st.info("La liquidación del mes aún no está disponible.")
     elif rows:
         row = rows[0]
-        st.dataframe(pd.DataFrame([{"Honorarios": cop(row["honorarios_cop"]), "Comisión": cop(row["comision_cop"]),
-                                    "Bono de equipo": cop(row["bono_equipo_cop"]), "Horas extra": cop(row["horas_extra_cop"]),
-                                    "Total estimado": cop(row["total_cop"])}]), hide_index=True)
+        kpi_row([("Honorarios", cop(row["honorarios_cop"]), None), ("Comisión", cop(row["comision_cop"]), None),
+                 ("Bono de equipo", cop(row["bono_equipo_cop"]), None), ("Horas extra", cop(row["horas_extra_cop"]), None)])
+        kpi_row([("Total estimado del mes", cop(row["total_cop"]), None)])
         st.caption("Estimado con los pagos recibidos hasta hoy. Comisión y bono según la cláusula séptima de tu contrato; "
                    "se pagan en el mes en que el cliente paga y en proporción a lo recibido.")
     history = ctx.data["12_Liquidaciones"]
     if not history.empty:
         st.subheader("Meses anteriores")
-        show_table(history.sort_values("periodo", ascending=False),
-                   ["periodo", "honorarios_cop", "comision_cop", "bono_equipo_cop", "horas_extra_cop", "total_cop", "estado", "pagado_en"])
+        tables.liquidation_table(history.sort_values("periodo", ascending=False), ctx.data["1_Usuarios"])
 
 
 def my_data_view(ctx):

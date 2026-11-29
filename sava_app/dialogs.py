@@ -146,7 +146,7 @@ def task_dialog(ctx, sale_id=""):
 
 
 @st.dialog("Agendar reunión", width="large")
-def event_dialog(ctx, sale_id=""):
+def event_dialog(ctx, sale_id="", day=None):
     people, directory = _people(ctx, only_self=not auth.is_leader(ctx.user)), _people(ctx)
     sales = ctx.data["2_Clientes_Ventas"]
     sale_ids = [""] + [text(v) for v in sales["venta_id"]]
@@ -159,7 +159,7 @@ def event_dialog(ctx, sale_id=""):
     left, right = st.columns(2)
     owner = left.selectbox("Responsable", list(people), format_func=people.get, index=list(people).index(ctx.user["id"]) if ctx.user["id"] in people else 0, key="ev_owner")
     modality = right.selectbox("Modalidad", EVENT_MODALITIES, key="ev_mod")
-    day = left.date_input("Fecha", value=pipeline.default_meeting_start(today(), days=1).date(), key="ev_day")
+    day = left.date_input("Fecha", value=day or pipeline.default_meeting_start(today(), days=1).date(), key="ev_day")
     start_time = right.time_input("Hora de inicio", value=time(10, 0), step=timedelta(minutes=15), key="ev_time")
     st.caption(f"Duración sugerida: {minutes} min (se calcula sola según el tipo).")
     place = st.text_input("Lugar o enlace", key="ev_place")
