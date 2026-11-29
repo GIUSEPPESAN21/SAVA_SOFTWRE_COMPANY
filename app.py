@@ -43,8 +43,11 @@ def _require_login():
     if st.button("Iniciar sesión", type="primary"):
         try:
             st.login()
-        except Exception:
-            st.error("El inicio de sesión OIDC no está configurado correctamente; revisa la sección [auth] de Secrets.")
+        except ModuleNotFoundError:
+            st.error("Falta la dependencia Authlib en el despliegue (requirements.txt); reinicia la app tras actualizarla.")
+        except Exception as exc:  # nunca se muestra el mensaje: podría contener valores de Secrets
+            st.error(f"El inicio de sesión OIDC no está configurado correctamente ({type(exc).__name__}); "
+                     "revisa la sección [auth] de Secrets y las URIs de redirección en Google Cloud.")
 
 
 config, problems = load_config(st.secrets)
