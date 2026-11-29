@@ -1,212 +1,416 @@
+"""Contrato maestro de datos de SAVA SOFTWARE.
+
+Las hojas y columnas de ``SHEET_SCHEMAS`` son el contrato existente en el repositorio
+privado de datos y se conservan literalmente. Cualquier cambio de columnas exige una
+migración versionada y aprobada (ver ``docs/migracion_propuesta.md``); no se agregan
+columnas de forma silenciosa. En particular, ``vendedor_id`` NO existe en
+``2_Clientes_Ventas`` aunque el contrato histórico lo describa como clave foránea.
+"""
+import math
 import re
-from datetime import datetime
+import unicodedata
+from datetime import date, datetime
 from io import BytesIO
-from math import isfinite
 
 import pandas as pd
 
 
+SCHEMA_VERSION = "contrato-maestro-v1"
+
 SHEET_SCHEMAS = {
-    "0_Parametros": ["clave", "valor"],
-    "1_Usuarios": ["usuario_id", "nombre", "email", "rol", "activo", "metas_json"],
+    "0_Parametros": ["clave", "valor", "descripcion"],
+    "1_Usuarios": [
+        "user_id", "nombre_completo", "contrato_cps", "rol", "area", "correo",
+        "password_hash", "horas_mes_base", "activo",
+    ],
     "2_Clientes_Ventas": [
-        "cliente_id", "nombre", "correo", "estado", "objetivo", "fecha_objetivo", "notas"
+        "venta_id", "empresa_nombre", "contacto_nombre", "telefono", "correo_cliente",
+        "ciudad", "segmento", "cumple_filtro_3de4", "etapa_embudo", "producto",
+        "incluye_setup", "incluye_care", "valor_unico_cop", "valor_mensual_cop",
+        "forma_pago", "monto_recaudado_cop", "orden_cierre_mes",
+        "autorizacion_datos_1581", "fecha_creacion", "fecha_cierre",
     ],
     "3_Tareas": [
-        "tarea_id", "titulo", "descripcion", "asignado_a", "cliente_id", "estado",
-        "prioridad", "progreso", "fecha_limite", "creado_por", "actualizado_en"
+        "tarea_id", "titulo", "descripcion", "estado", "prioridad", "asignado_a_id",
+        "creado_por_id", "venta_id", "fecha_asignacion", "fecha_limite",
+        "fecha_completada", "horas_estimadas", "horas_reales", "es_hora_extra",
+        "comentarios",
     ],
     "4_Documentos_Venta": [
-        "documento_id", "cliente_id", "nombre", "tipo", "contenido_texto",
-        "actualizado_por", "actualizado_en"
+        "doc_id", "venta_id", "tipo_documento", "nombre_archivo", "ruta_repo_privado",
+        "tamano_kb", "subido_por_id", "fecha_subida", "notas",
     ],
     "5_Workspace_Google": [
-        "workspace_id", "usuario_id", "cliente_id", "google_doc_url", "google_sheet_url",
-        "actualizado_en"
+        "ws_doc_id", "tipo", "titulo", "google_file_id", "url_edicion", "venta_id",
+        "tarea_id", "creado_por_id", "fecha_creacion", "ultima_actualizacion",
     ],
     "6_Calendario_Eventos": [
-        "evento_id", "titulo", "tipo", "cliente_id", "inicio", "fin", "participantes",
-        "notas", "privado", "creado_por"
+        "evento_id", "tipo_evento", "titulo", "venta_id", "responsable_id",
+        "fecha_inicio_iso", "fecha_fin_iso", "modalidad", "ubicacion_o_link",
+        "google_event_id", "estado", "notas_resultado",
     ],
     "7_Log_Trazabilidad": [
-        "log_id", "actor", "accion", "entidad", "entidad_id", "fecha", "detalle"
+        "log_id", "timestamp_cot", "usuario_id", "modulo", "entidad_id", "accion",
+        "detalle_cambio", "correo_enviado", "destinatarios",
     ],
 }
 
+# Vocabularios controlados. Los de reuniones y roles provienen de la vista previa interactiva.
+ROLE_LEADER = "Lider"
+ROLE_EMPLOYEE = "Empleado"
+ROLES = (ROLE_LEADER, ROLE_EMPLOYEE)
+TASK_STATES = ("Pendiente", "En progreso", "En revisión", "Completada")
+PRIORITIES = ("Baja", "Media", "Alta", "Urgente")
+EVENT_STATES = ("Programada", "Realizada", "Cancelada")
+EVENT_MODALITIES = ("Presencial", "Virtual")
+PRIVATE_EVENT_TYPE = "Privada Interna"
+TEAM_EVENT_TYPES = ("Sesión Quincenal Equipo",)
+CLIENT_EVENT_TYPES = ("Diagnóstico Cliente (30m)", "Demo Cliente (48h)", "Instalación SAVA Setup")
+EVENT_TYPES = (PRIVATE_EVENT_TYPE,) + TEAM_EVENT_TYPES + CLIENT_EVENT_TYPES
+GOOGLE_TYPES = ("docs", "sheets")
 
-def create_empty_workbook():
-    output = BytesIO()
-    with pd.ExcelWriter(output, engine="openpyxl") as writer:
-        for sheet_name, columns in SHEET_SCHEMAS.items():
-            pd.DataFrame(columns=columns).to_excel(writer, sheet_name=sheet_name, index=False)
-    output.seek(0)
-    return output.getvalue()
-
-
-def load_workbook_bytes(content):
-    source = BytesIO(content)
-    try:
-        return pd.read_excel(source, sheet_name=None, dtype=object, engine="openpyxl")
-    except Exception as exc:
-        raise ValueError(f"No se pudo leer el archivo Excel: {exc}") from exc
-
-
-def serialize_workbook(workbook):
-    output = BytesIO()
-    with pd.ExcelWriter(output, engine="openpyxl") as writer:
-        for sheet_name, columns in SHEET_SCHEMAS.items():
-            frame = workbook.get(sheet_name, pd.DataFrame(columns=columns)).copy()
-            frame = frame.reindex(columns=columns)
-            frame.to_excel(writer, sheet_name=sheet_name, index=False)
-    return output.getvalue()
-
-
-def validate_workbook(workbook):
-    actual_sheets = set(workbook)
-    expected_sheets = set(SHEET_SCHEMAS)
-    if actual_sheets != expected_sheets:
-        missing = sorted(expected_sheets - actual_sheets)
-        extra = sorted(actual_sheets - expected_sheets)
-        raise ValueError(f"Hojas faltantes: {missing or 'ninguna'}; hojas no reconocidas: {extra or 'ninguna'}.")
-    for sheet_name, expected_columns in SHEET_SCHEMAS.items():
-        actual_columns = list(workbook[sheet_name].columns)
-        if actual_columns != expected_columns:
-            raise ValueError(
-                f"{sheet_name}: encabezados esperados {expected_columns}; recibidos {actual_columns}."
-            )
-    required_fields = {
-        "0_Parametros": ("clave", "valor"),
-        "1_Usuarios": ("usuario_id", "nombre", "email", "rol", "activo"),
-        "2_Clientes_Ventas": ("cliente_id", "nombre", "estado"),
-        "3_Tareas": (
-            "tarea_id", "titulo", "asignado_a", "estado", "prioridad", "progreso", "creado_por"
-        ),
-        "4_Documentos_Venta": (
-            "documento_id", "cliente_id", "nombre", "actualizado_por", "actualizado_en"
-        ),
-        "5_Workspace_Google": ("workspace_id", "usuario_id", "cliente_id"),
-        "6_Calendario_Eventos": ("evento_id", "titulo", "tipo", "inicio", "fin", "creado_por"),
-        "7_Log_Trazabilidad": ("log_id", "actor", "accion", "entidad", "entidad_id", "fecha"),
-    }
-    for sheet_name, columns in required_fields.items():
-        for index, row in workbook[sheet_name].iterrows():
-            for column in columns:
-                if _missing(row[column]) or not str(row[column]).strip():
-                    raise ValueError(f"{sheet_name}, fila {index + 2}: {column} es obligatorio.")
-
-    identifier_columns = {
-        "1_Usuarios": ("usuario_id",),
-        "2_Clientes_Ventas": ("cliente_id",),
-        "3_Tareas": ("tarea_id", "asignado_a", "creado_por"),
-        "4_Documentos_Venta": ("documento_id", "cliente_id", "actualizado_por"),
-        "5_Workspace_Google": ("workspace_id", "usuario_id", "cliente_id"),
-        "6_Calendario_Eventos": ("evento_id", "creado_por"),
-        "7_Log_Trazabilidad": ("log_id", "actor", "entidad_id"),
-    }
-    for sheet_name, columns in identifier_columns.items():
-        for column in columns:
-            _validate_identifiers(workbook[sheet_name], column, sheet_name)
-
-    users_frame = workbook["1_Usuarios"]
-    for _, user in users_frame.iterrows():
-        if str(user["rol"]) not in ("lider", "empleado"):
-            raise ValueError(f"1_Usuarios: rol no reconocido para {user['usuario_id']}.")
-        email = str(user["email"]).strip()
-        if "@" not in email or any(character.isspace() for character in email):
-            raise ValueError(f"1_Usuarios: correo no válido para {user['usuario_id']}.")
-        active = str(user["activo"]).strip().lower()
-        if active not in ("true", "false", "1", "0"):
-            raise ValueError(f"1_Usuarios: estado de acceso no válido para {user['usuario_id']}.")
-    email_values = users_frame["email"].fillna("").astype(str).str.strip().str.lower()
-    if email_values[email_values.duplicated()].any():
-        raise ValueError("1_Usuarios: correos duplicados sin distinguir mayúsculas.")
-
-    unique_keys = {
-        "0_Parametros": ("clave",),
-        "1_Usuarios": ("usuario_id", "email"),
-        "2_Clientes_Ventas": ("cliente_id",),
-        "3_Tareas": ("tarea_id",),
-        "4_Documentos_Venta": ("documento_id",),
-        "5_Workspace_Google": ("workspace_id", "cliente_id"),
-        "6_Calendario_Eventos": ("evento_id",),
-        "7_Log_Trazabilidad": ("log_id",),
-    }
-    for sheet_name, columns in unique_keys.items():
-        for column in columns:
-            _validate_unique(workbook[sheet_name], column, sheet_name)
-
-    users = set(workbook["1_Usuarios"]["usuario_id"].dropna().astype(str))
-    clients = set(workbook["2_Clientes_Ventas"]["cliente_id"].dropna().astype(str))
-    for sheet_name, column, valid_values in (
-        ("3_Tareas", "asignado_a", users),
-        ("3_Tareas", "creado_por", users),
-        ("3_Tareas", "cliente_id", clients),
-        ("4_Documentos_Venta", "cliente_id", clients),
-        ("4_Documentos_Venta", "actualizado_por", users),
-        ("5_Workspace_Google", "usuario_id", users),
-        ("5_Workspace_Google", "cliente_id", clients),
-        ("6_Calendario_Eventos", "cliente_id", clients),
-        ("6_Calendario_Eventos", "creado_por", users),
-        ("7_Log_Trazabilidad", "actor", users),
-    ):
-        _validate_foreign_keys(workbook[sheet_name], column, valid_values, sheet_name)
-    tasks = workbook["3_Tareas"]
-    allowed_states = {"Pendiente", "En progreso", "En revisión", "Completada"}
-    allowed_priorities = {"Baja", "Media", "Alta", "Urgente"}
-    for _, task in tasks.iterrows():
-        state = str(task["estado"] or "").strip()
-        if state and state not in allowed_states:
-            raise ValueError(f"3_Tareas: etapa no reconocida: {state}.")
-        if str(task["prioridad"]).strip() not in allowed_priorities:
-            raise ValueError(f"3_Tareas: prioridad no reconocida para {task['tarea_id']}.")
-        try:
-            progress = float(task["progreso"]) if str(task["progreso"]).strip() else 0
-        except (TypeError, ValueError) as exc:
-            raise ValueError("3_Tareas: progreso debe ser un número entre 0 y 100.") from exc
-        if not isfinite(progress) or progress < 0 or progress > 100:
-            raise ValueError("3_Tareas: progreso debe estar entre 0 y 100.")
-    for _, document in workbook["4_Documentos_Venta"].iterrows():
-        if len(str(document["contenido_texto"])) > 30000:
-            raise ValueError(f"4_Documentos_Venta: el documento {document['documento_id']} excede 30.000 caracteres.")
-    for _, event in workbook["6_Calendario_Eventos"].iterrows():
-        private_value = str(event["privado"]).strip().lower()
-        if private_value not in ("true", "false", "1", "0"):
-            raise ValueError(f"6_Calendario_Eventos: privacidad no válida para {event['evento_id']}.")
-        try:
-            start = datetime.fromisoformat(str(event["inicio"]))
-            end = datetime.fromisoformat(str(event["fin"]))
-        except ValueError as exc:
-            raise ValueError(f"6_Calendario_Eventos: fechas no válidas para {event['evento_id']}.") from exc
-        if end <= start:
-            raise ValueError(f"6_Calendario_Eventos: la finalización debe ser posterior al inicio ({event['evento_id']}).")
+_REQUIRED = {
+    "0_Parametros": ("clave", "valor"),
+    "1_Usuarios": ("user_id", "nombre_completo", "rol", "correo", "activo"),
+    "2_Clientes_Ventas": ("venta_id", "empresa_nombre", "etapa_embudo"),
+    "3_Tareas": ("tarea_id", "titulo", "estado", "prioridad", "asignado_a_id", "creado_por_id"),
+    "4_Documentos_Venta": (
+        "doc_id", "venta_id", "nombre_archivo", "ruta_repo_privado", "subido_por_id", "fecha_subida",
+    ),
+    "5_Workspace_Google": ("ws_doc_id", "tipo", "titulo", "google_file_id", "creado_por_id"),
+    "6_Calendario_Eventos": (
+        "evento_id", "tipo_evento", "titulo", "responsable_id", "fecha_inicio_iso",
+        "fecha_fin_iso", "estado",
+    ),
+    "7_Log_Trazabilidad": ("log_id", "timestamp_cot", "usuario_id", "modulo", "accion"),
+}
+_UNIQUE = {
+    "0_Parametros": ("clave",),
+    "1_Usuarios": ("user_id",),
+    "2_Clientes_Ventas": ("venta_id",),
+    "3_Tareas": ("tarea_id",),
+    "4_Documentos_Venta": ("doc_id", "ruta_repo_privado"),
+    "5_Workspace_Google": ("ws_doc_id",),
+    "6_Calendario_Eventos": ("evento_id",),
+    "7_Log_Trazabilidad": ("log_id",),
+}
+_ID_COLUMNS = {
+    "1_Usuarios": ("user_id",),
+    "2_Clientes_Ventas": ("venta_id",),
+    "3_Tareas": ("tarea_id", "asignado_a_id", "creado_por_id", "venta_id"),
+    "4_Documentos_Venta": ("doc_id", "venta_id", "subido_por_id"),
+    "5_Workspace_Google": ("ws_doc_id", "venta_id", "tarea_id", "creado_por_id"),
+    "6_Calendario_Eventos": ("evento_id", "venta_id", "responsable_id"),
+    "7_Log_Trazabilidad": ("log_id", "usuario_id"),
+}
+_BOOLEAN_COLUMNS = {
+    "1_Usuarios": ("activo",),
+    "2_Clientes_Ventas": (
+        "cumple_filtro_3de4", "incluye_setup", "incluye_care", "autorizacion_datos_1581",
+    ),
+    "3_Tareas": ("es_hora_extra",),
+    "7_Log_Trazabilidad": ("correo_enviado",),
+}
+_NUMBER_COLUMNS = {
+    "1_Usuarios": ("horas_mes_base",),
+    "2_Clientes_Ventas": (
+        "valor_unico_cop", "valor_mensual_cop", "monto_recaudado_cop", "orden_cierre_mes",
+    ),
+    "3_Tareas": ("horas_estimadas", "horas_reales"),
+    "4_Documentos_Venta": ("tamano_kb",),
+}
+_DATE_COLUMNS = {
+    "2_Clientes_Ventas": ("fecha_creacion", "fecha_cierre"),
+    "3_Tareas": ("fecha_asignacion", "fecha_limite", "fecha_completada"),
+    "4_Documentos_Venta": ("fecha_subida",),
+    "5_Workspace_Google": ("fecha_creacion", "ultima_actualizacion"),
+    "6_Calendario_Eventos": ("fecha_inicio_iso", "fecha_fin_iso"),
+    "7_Log_Trazabilidad": ("timestamp_cot",),
+}
+_FOREIGN_KEYS = (
+    ("3_Tareas", "asignado_a_id", "1_Usuarios", "user_id"),
+    ("3_Tareas", "creado_por_id", "1_Usuarios", "user_id"),
+    ("3_Tareas", "venta_id", "2_Clientes_Ventas", "venta_id"),
+    ("4_Documentos_Venta", "venta_id", "2_Clientes_Ventas", "venta_id"),
+    ("4_Documentos_Venta", "subido_por_id", "1_Usuarios", "user_id"),
+    ("5_Workspace_Google", "venta_id", "2_Clientes_Ventas", "venta_id"),
+    ("5_Workspace_Google", "tarea_id", "3_Tareas", "tarea_id"),
+    ("5_Workspace_Google", "creado_por_id", "1_Usuarios", "user_id"),
+    ("6_Calendario_Eventos", "venta_id", "2_Clientes_Ventas", "venta_id"),
+    ("6_Calendario_Eventos", "responsable_id", "1_Usuarios", "user_id"),
+    ("7_Log_Trazabilidad", "usuario_id", "1_Usuarios", "user_id"),
+)
+_ID_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
+_GOOGLE_FILE_ID = re.compile(r"[A-Za-z0-9_-]{5,200}")
+_TEXT_LIMIT = 32000  # Excel admite 32.767 caracteres por celda.
 
 
-def _validate_unique(frame, column, sheet_name):
-    values = frame[column].dropna().astype(str).str.strip()
-    values = values[values != ""]
-    duplicates = values[values.duplicated()].unique().tolist()
-    if duplicates:
-        raise ValueError(f"{sheet_name}: valores duplicados en {column}: {duplicates[:5]}.")
-
-
-def _validate_foreign_keys(frame, column, valid_values, sheet_name):
-    invalid = {
-        value.strip()
-        for value in frame[column].dropna().astype(str)
-        if value.strip() and value.strip() not in valid_values
-    }
-    if invalid:
-        raise ValueError(f"{sheet_name}: referencias no válidas en {column}: {sorted(invalid)[:5]}.")
-
-
-def _validate_identifiers(frame, column, sheet_name):
-    for value in frame[column].dropna().astype(str):
-        if value != value.strip() or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}", value):
-            raise ValueError(f"{sheet_name}: ID no válido en {column}: {value!r}.")
-
-
-def _missing(value):
+def is_missing(value):
+    if value is None:
+        return True
     try:
         return bool(pd.isna(value))
     except (TypeError, ValueError):
         return False
+
+
+def text(value):
+    """Texto limpio de una celda; las celdas vacías o NaN devuelven cadena vacía."""
+    return "" if is_missing(value) else str(value).strip()
+
+
+def truthy(value):
+    return text(value).lower() in ("true", "1", "si", "sí", "yes", "verdadero")
+
+
+def is_boolean_like(value):
+    return text(value).lower() in ("true", "false", "1", "0", "si", "sí", "no", "yes", "verdadero", "falso")
+
+
+def normalize_role(value):
+    key = _fold(text(value))
+    return {"lider": ROLE_LEADER, "empleado": ROLE_EMPLOYEE}.get(key)
+
+
+def to_number(value):
+    """Número finito o None si está vacío/no es válido."""
+    if is_missing(value) or isinstance(value, bool):
+        return None
+    if isinstance(value, str):
+        cleaned = value.strip()
+        if not cleaned:
+            return None
+        value = cleaned
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if math.isfinite(number) else None
+
+
+def parse_iso(value):
+    """datetime/date ISO-8601 o None si está vacío. Lanza ValueError si no es válido."""
+    if is_missing(value):
+        return None
+    if isinstance(value, datetime):
+        return value
+    if isinstance(value, date):
+        return datetime(value.year, value.month, value.day)
+    cleaned = str(value).strip()
+    if not cleaned:
+        return None
+    return datetime.fromisoformat(cleaned)
+
+
+def empty_frames():
+    return {name: pd.DataFrame(columns=columns) for name, columns in SHEET_SCHEMAS.items()}
+
+
+def create_empty_workbook():
+    return serialize_workbook(empty_frames())
+
+
+def load_workbook_bytes(content):
+    try:
+        return pd.read_excel(BytesIO(content), sheet_name=None, dtype=object, engine="openpyxl")
+    except Exception as exc:
+        raise ValueError(f"No se pudo leer el archivo Excel: {type(exc).__name__}") from exc
+
+
+def serialize_workbook(workbook):
+    """Serializa EXACTAMENTE las ocho hojas del contrato, en orden y sin columnas extra."""
+    output = BytesIO()
+    with pd.ExcelWriter(output, engine="openpyxl") as writer:
+        for sheet_name, columns in SHEET_SCHEMAS.items():
+            frame = workbook.get(sheet_name)
+            frame = pd.DataFrame(columns=columns) if frame is None else frame.copy()
+            if list(frame.columns) != columns:
+                raise ValueError(
+                    f"{sheet_name}: encabezados esperados {columns}; recibidos {list(frame.columns)}."
+                )
+            frame.to_excel(writer, sheet_name=sheet_name, index=False)
+    return output.getvalue()
+
+
+def frames_equal(left, right):
+    """Compara dos workbooks hoja por hoja (hojas, columnas, valores y orden de filas)."""
+    if list(left) != list(right):
+        return False
+    for name in left:
+        a, b = left[name].reset_index(drop=True), right[name].reset_index(drop=True)
+        if list(a.columns) != list(b.columns) or len(a) != len(b):
+            return False
+        for column in a.columns:
+            if [text(value) for value in a[column]] != [text(value) for value in b[column]]:
+                return False
+    return True
+
+
+def compare_headers(workbook):
+    """Lista de diferencias de hojas/encabezados respecto del contrato (vacía = coincide)."""
+    problems = []
+    actual, expected = list(workbook), list(SHEET_SCHEMAS)
+    missing = [name for name in expected if name not in actual]
+    extra = [name for name in actual if name not in SHEET_SCHEMAS]
+    if missing:
+        problems.append(f"Hojas faltantes: {missing}.")
+    if extra:
+        problems.append(f"Hojas no reconocidas: {extra}.")
+    for name in expected:
+        if name in workbook and list(workbook[name].columns) != SHEET_SCHEMAS[name]:
+            problems.append(
+                f"{name}: encabezados esperados {SHEET_SCHEMAS[name]}; recibidos {list(workbook[name].columns)}."
+            )
+    if not problems and actual != expected:
+        problems.append(f"El orden de las hojas debe ser {expected}; recibido {actual}.")
+    return problems
+
+
+def validate_workbook(workbook):
+    """Valida hojas, encabezados, obligatorios, IDs, unicidad, FKs y vocabularios.
+
+    Lanza ValueError con el primer problema; no modifica el workbook.
+    """
+    problems = compare_headers(workbook)
+    if problems:
+        raise ValueError(" ".join(problems))
+
+    for sheet_name, columns in _REQUIRED.items():
+        frame = workbook[sheet_name]
+        for column in columns:
+            for position, value in enumerate(frame[column]):
+                if not text(value):
+                    raise ValueError(f"{sheet_name}, fila {position + 2}: {column} es obligatorio.")
+    for sheet_name, frame in workbook.items():
+        for column in frame.columns:
+            for value in frame[column]:
+                if len(text(value)) > _TEXT_LIMIT:
+                    raise ValueError(f"{sheet_name}: {column} excede el límite de celda de Excel.")
+
+    for sheet_name, columns in _ID_COLUMNS.items():
+        for column in columns:
+            for value in workbook[sheet_name][column]:
+                cleaned = text(value)
+                if cleaned and (cleaned != str(value) or not _ID_PATTERN.fullmatch(cleaned)):
+                    raise ValueError(f"{sheet_name}: ID no válido en {column}: {str(value)!r}.")
+
+    for sheet_name, columns in _UNIQUE.items():
+        for column in columns:
+            values = [text(value) for value in workbook[sheet_name][column] if text(value)]
+            if column == "ruta_repo_privado":
+                values = [value.lower() for value in values]
+            duplicates = sorted({value for value in values if values.count(value) > 1})
+            if duplicates:
+                raise ValueError(f"{sheet_name}: valores duplicados en {column}: {duplicates[:5]}.")
+    emails = [text(value).lower() for value in workbook["1_Usuarios"]["correo"]]
+    if len(set(emails)) != len(emails):
+        raise ValueError("1_Usuarios: correos duplicados sin distinguir mayúsculas.")
+
+    for child_sheet, child_column, parent_sheet, parent_column in _FOREIGN_KEYS:
+        valid = {text(value) for value in workbook[parent_sheet][parent_column]}
+        invalid = sorted({
+            text(value) for value in workbook[child_sheet][child_column]
+            if text(value) and text(value) not in valid
+        })
+        if invalid:
+            raise ValueError(
+                f"{child_sheet}: referencias no válidas en {child_column}: {invalid[:5]}."
+            )
+
+    for sheet_name, columns in _BOOLEAN_COLUMNS.items():
+        for column in columns:
+            for value in workbook[sheet_name][column]:
+                if text(value) and not is_boolean_like(value):
+                    raise ValueError(f"{sheet_name}: {column} debe ser verdadero/falso.")
+    for sheet_name, columns in _NUMBER_COLUMNS.items():
+        for column in columns:
+            for value in workbook[sheet_name][column]:
+                if text(value):
+                    number = to_number(value)
+                    if number is None or number < 0:
+                        raise ValueError(f"{sheet_name}: {column} debe ser un número finito mayor o igual a 0.")
+    for sheet_name, columns in _DATE_COLUMNS.items():
+        for column in columns:
+            for value in workbook[sheet_name][column]:
+                try:
+                    parse_iso(value)
+                except ValueError as exc:
+                    raise ValueError(f"{sheet_name}: {column} no es una fecha ISO válida.") from exc
+
+    _validate_vocabularies(workbook)
+    _validate_documents_and_google(workbook)
+
+
+def workbook_warnings(workbook):
+    """Avisos no bloqueantes (p. ej. contenido heredado que la app nunca usa)."""
+    warnings = []
+    hashes = workbook["1_Usuarios"]["password_hash"] if "1_Usuarios" in workbook else []
+    if any(text(value) for value in hashes):
+        warnings.append(
+            "1_Usuarios.password_hash contiene valores. La app autentica con OIDC, no usa ni muestra "
+            "esa columna; elimina cualquier hash o clave semilla conocida."
+        )
+    return warnings
+
+
+def _validate_vocabularies(workbook):
+    for _, user in workbook["1_Usuarios"].iterrows():
+        if normalize_role(user["rol"]) is None:
+            raise ValueError(f"1_Usuarios: rol no reconocido para {text(user['user_id'])}.")
+        email = text(user["correo"])
+        if "@" not in email or any(character.isspace() for character in email):
+            raise ValueError(f"1_Usuarios: correo no válido para {text(user['user_id'])}.")
+    for _, task in workbook["3_Tareas"].iterrows():
+        if text(task["estado"]) not in TASK_STATES:
+            raise ValueError(f"3_Tareas: etapa no reconocida: {text(task['estado'])}.")
+        if text(task["prioridad"]) not in PRIORITIES:
+            raise ValueError(f"3_Tareas: prioridad no reconocida para {text(task['tarea_id'])}.")
+    for _, event in workbook["6_Calendario_Eventos"].iterrows():
+        event_id = text(event["evento_id"])
+        if text(event["estado"]) not in EVENT_STATES:
+            raise ValueError(f"6_Calendario_Eventos: estado no reconocido para {event_id}.")
+        if text(event["modalidad"]) and text(event["modalidad"]) not in EVENT_MODALITIES:
+            raise ValueError(f"6_Calendario_Eventos: modalidad no reconocida para {event_id}.")
+        if parse_iso(event["fecha_fin_iso"]) <= parse_iso(event["fecha_inicio_iso"]):
+            raise ValueError(
+                f"6_Calendario_Eventos: la finalización debe ser posterior al inicio ({event_id})."
+            )
+    for _, row in workbook["5_Workspace_Google"].iterrows():
+        if text(row["tipo"]) not in GOOGLE_TYPES:
+            raise ValueError(f"5_Workspace_Google: tipo no reconocido para {text(row['ws_doc_id'])}.")
+
+
+def _validate_documents_and_google(workbook):
+    for _, row in workbook["4_Documentos_Venta"].iterrows():
+        if not is_safe_repo_path(text(row["ruta_repo_privado"]), prefix="documentos/"):
+            raise ValueError(
+                f"4_Documentos_Venta: ruta_repo_privado no válida para {text(row['doc_id'])}."
+            )
+    for _, row in workbook["5_Workspace_Google"].iterrows():
+        if not _GOOGLE_FILE_ID.fullmatch(text(row["google_file_id"])):
+            raise ValueError(
+                f"5_Workspace_Google: google_file_id no válido para {text(row['ws_doc_id'])}."
+            )
+        url = text(row["url_edicion"])
+        if url and not url.startswith("https://docs.google.com/"):
+            raise ValueError(
+                f"5_Workspace_Google: url_edicion debe ser https://docs.google.com/… ({text(row['ws_doc_id'])})."
+            )
+
+
+_SAFE_PATH = re.compile(r"[A-Za-z0-9._ \-/áéíóúñÁÉÍÓÚÑ()]+")
+
+
+def is_safe_repo_path(path, prefix=""):
+    """Ruta relativa dentro del repo privado: sin '..', sin absolutas, sin backslash ni controles."""
+    if not path or len(path) > 300 or not path.startswith(prefix):
+        return False
+    if path.startswith("/") or "\\" in path or not _SAFE_PATH.fullmatch(path):
+        return False
+    parts = path.split("/")
+    return all(part not in ("", ".", "..") and not part.startswith(".") for part in parts)
+
+
+def _fold(value):
+    normalized = unicodedata.normalize("NFKD", value.lower())
+    return "".join(character for character in normalized if not unicodedata.combining(character))

@@ -1,0 +1,7 @@
+[client]
+# No mostrar trazas ni valores en la interfaz: pueden contener datos privados.
+showErrorDetails = "none"
+toolbarMode = "minimal"
+
+[browser]
+gatherUsageStats = false
