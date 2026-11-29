@@ -329,26 +329,53 @@ def _annual_cap(ctx):
 # --- Administración -----------------------------------------------------------------------
 
 
-def _param_value(key, value):
-    """Valor legible: moneda con separador de miles y porcentajes con su símbolo."""
-    if key.endswith("_cop"):
-        return tables.money_text(value)
-    return f"{value} %" if key.endswith("_pct") and value else value
+PARAM_GROUPS = (("money", "Precios", "pesos colombianos"), ("pct", "Comisiones y reparto", "porcentajes"), ("text", "Otros parámetros", ""))
+
+
+def _param_kind(key):
+    return "money" if key.endswith("_cop") else "pct" if key.endswith("_pct") else "text"
+
+
+def _param_text(key, value):
+    """Valor tal como se guarda en la hoja: números enteros sin «.0»; el texto, sin espacios sobrantes."""
+    if _param_kind(key) != "text" and value not in (None, ""):
+        try:
+            number = float(value)
+            return str(int(number)) if number.is_integer() else f"{number:g}"
+        except (TypeError, ValueError):
+            pass
+    return "" if value is None else str(value).strip()[:200]
 
 
 def _parameter_editor(ctx, visible):
-    """Edición en línea de parámetros: valores guardados juntos, autorizados contra el libro fresco (solo dirección)."""
-    st.caption("Edita el valor directamente en la tabla (precios, porcentajes, metas) y guarda los cambios juntos.")
-    frame = pd.DataFrame({"clave": visible["clave"].map(text), "Valor": visible["valor"].map(text), "Descripción": visible["descripcion"].map(text)})
-    changes = tables.editable_table(frame, "clave", ["Valor"], {"clave": st.column_config.TextColumn("Parámetro")}, "pm_editor")
+    """Parámetros editables directamente (sin interruptor): precios y porcentajes como números con formato."""
+    keys = visible["clave"].map(text)
+    changes = {}
+    for kind, title, note in PARAM_GROUPS:
+        part = visible[keys.map(_param_kind) == kind]
+        if part.empty:
+            continue
+        theme.section(title, note)
+        values = part["valor"].map(text)
+        if kind != "text":
+            values = pd.to_numeric(values.str.replace(",", ".", regex=False), errors="coerce")
+        frame = pd.DataFrame({"clave": part["clave"].map(text).values,
+                              "Parámetro": [(text(d) or text(k)).rstrip(".") for k, d in zip(part["clave"], part["descripcion"])],
+                              "Valor": values.values})
+        value_column = (tables.money_column("Valor") if kind == "money" else
+                        st.column_config.NumberColumn("Valor", format="%g %%", min_value=0, max_value=100) if kind == "pct" else
+                        st.column_config.TextColumn("Valor"))
+        config = {"clave": None, "Parámetro": st.column_config.TextColumn("Parámetro", width="large"), "Valor": value_column}
+        changes.update(tables.editable_table(frame, "clave", ["Valor"], config, f"pm_editor_{kind}", height=48 + 36 * len(frame)))
     if tables.save_bar(changes):
-        mapped = {rid: {"valor": str(cols["Valor"]).strip()[:200]} for rid, cols in changes.items()}
+        mapped = {rid: {"valor": _param_text(rid, cols["Valor"])} for rid, cols in changes.items()}
         if any(not v["valor"] for v in mapped.values()):
             st.error("Un valor no puede quedar vacío.")
         elif attempt(ctx, lambda: actions.apply_inline_changes(
                 ctx.store, ctx.user, "0_Parametros", "clave", mapped, lambda sheets, fresh, rid, cols: auth.check_leader(fresh),
                 "edición en línea de parámetros"), ok="Parámetros actualizados"):
             st.rerun()
+
 
 def admin_view(ctx):
     data, user = ctx.data, ctx.user
@@ -370,14 +397,7 @@ def admin_view(ctx):
                 st.rerun()
     visible = params[~params["clave"].map(text).str.startswith(auth.GOAL_PREFIX)]
     if not visible.empty:
-        if not tables.edit_toggle("pm_edit"):
-            tables.rich_table([{"key": "d", "label": "Parámetro", "kind": "strong", "width": "44%"}, {"key": "v", "label": "Valor", "kind": "pill", "tone": "info", "width": "20%"},
-                               {"key": "k", "label": "Clave técnica", "kind": "muted", "width": "36%"}],
-                              [{"k": text(r["clave"]), "v": _param_value(text(r["clave"]), text(r["valor"])), "d": text(r["descripcion"]) or text(r["clave"])}
-                               for _, r in visible.iterrows()])
-            st.caption("Activa «Editar en lote» para cambiar precios, porcentajes o metas (se guardan juntos).")
-        else:
-            _parameter_editor(ctx, visible)
+        _parameter_editor(ctx, visible)
     tab_params.__exit__(None, None, None)
     with tab_goals:
         _goals_admin(ctx)

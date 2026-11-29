@@ -281,10 +281,10 @@ def editable_table(frame, key_column, editable, config, state_key, order=None, h
 def save_bar(changes, label="Guardar cambios"):
     """Barra de guardado: True cuando la persona confirma los cambios pendientes."""
     if not changes:
-        st.caption("Haz clic en una celda, cámbiala y guarda todo junto. Las columnas en gris no se editan aquí.")
+        st.caption("Haz doble clic en un valor para cambiarlo; el botón «Guardar cambios» aparece cuando hay cambios.")
         return False
     columns = sorted({c for v in changes.values() for c in v})
-    st.info(f"{len(changes)} fila(s) con cambios en: {', '.join(columns)}")
+    st.info(f"{len(changes)} {'fila' if len(changes) == 1 else 'filas'} con cambios en: {', '.join(columns)}")
     return st.button(f"{label} ({len(changes)})", type="primary")
 
 
