@@ -36,6 +36,8 @@ def store_from_env(environ=None):
 
 
 def run(argv, store=None, out=print):
+    from sava_app.seed import _utf8_console
+    _utf8_console()
     parser = argparse.ArgumentParser(prog="sava_app.cli")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("genkey")

@@ -17,7 +17,7 @@ from sava_app.data import COT, append_unique, cot_now, replace_values, write_aud
 from sava_app.github_store import StoreError, git_blob_sha
 from sava_app.google_workspace import GoogleWorkspace
 from sava_app.schema import (
-    CLIENT_EVENT_TYPES, EVENT_MODALITIES, EVENT_STATES, EVENT_TYPES, PRIORITIES, TASK_STATES, text, to_number, truthy,
+    CLIENT_EVENT_TYPES, EVENT_MODALITIES, INSTITUTIONAL_DOC_TYPES, EVENT_STATES, EVENT_TYPES, PRIORITIES, TASK_STATES, text, to_number, truthy,
 )
 from sava_app.ui import (
     Context, active_users, attempt, authorize_fresh, cop, form_key, pending_id, person_name, sale_label, show_table, today,
@@ -32,6 +32,7 @@ SECTIONS_EMPLOYEE = ["Mi día", "Tareas y metas", "Ventas y clientes", "Calendar
 SECTIONS_LEADER = ["Centro de mando", "Tareas y metas", "Ventas y clientes", "Calendario", "Documentos y Google",
                    "Liquidación", "Equipo", "Auditoría", "Administración"]
 DOCUMENT_TYPES = ("Contrato", "Propuesta", "Cotización", "Autorización de datos", "Otro")
+INSTITUTIONAL_LABEL = "— Sin venta (documento de la empresa) —"
 UPLOAD_EXTENSIONS = ("docx", "pdf", "txt", "md", "xlsx", "png", "jpg")
 EDITABLE_EXTENSIONS = (".txt", ".md")
 CALENDAR_NOTICE = (
@@ -403,21 +404,26 @@ def _documents(ctx):
     st.caption("Los archivos se guardan en el repositorio PRIVADO de datos (carpeta documentos/); los metadatos, en 4_Documentos_Venta. "
                "Límite de 5 MB por archivo. No subas contratos de terceros que no necesites.")
     sale_ids = [text(value) for value in sales["venta_id"]]
-    if sale_ids:
+    options = ([""] if auth.is_leader(user) else []) + sale_ids
+    if options:
         with st.form(form_key("doc")):
-            sale_id = st.selectbox("Venta", sale_ids, format_func=lambda v: sale_label(sales, v))
-            doc_type = st.selectbox("Tipo de documento", DOCUMENT_TYPES)
+            sale_id = st.selectbox("Venta", options, format_func=lambda v: sale_label(sales, v) if v else INSTITUTIONAL_LABEL)
+            types = (DOCUMENT_TYPES + INSTITUTIONAL_DOC_TYPES) if auth.is_leader(user) else DOCUMENT_TYPES
+            doc_type = st.selectbox("Tipo de documento", types,
+                                    help="«Institucional (equipo)» lo ve todo el equipo; «Institucional (dirección)» solo la dirección.")
             upload = st.file_uploader("Archivo", type=list(UPLOAD_EXTENSIONS))
             notes = st.text_input("Notas")
             if st.form_submit_button("Subir al repositorio privado"):
                 if upload is None:
                     st.error("Selecciona un archivo.")
+                elif not sale_id and doc_type not in INSTITUTIONAL_DOC_TYPES:
+                    st.error("Un documento sin venta debe ser de tipo institucional.")
                 else:
                     _store_new_document(ctx, sale_id, doc_type, upload.name, upload.getvalue(), notes)
     if docs.empty:
         st.caption("No hay documentos visibles para ti.")
         return
-    labels = {text(r["doc_id"]): f"{text(r['nombre_archivo'])} · {text(r['doc_id'])}" for _, r in docs.iterrows()}
+    labels = {text(r["doc_id"]): f"{text(r['nombre_archivo'])} · {text(r['tipo_documento'])}" for _, r in docs.iterrows()}
     doc_id = st.selectbox("Documento", list(labels), format_func=labels.get)
     document = docs[docs["doc_id"].map(text) == doc_id].iloc[0]
     try:
@@ -448,7 +454,7 @@ def _documents(ctx):
 def _store_new_document(ctx, sale_id, doc_type, original_name, content, notes):
     user = ctx.user
     doc_id = pending_id("doc", "DOC")
-    path = f"documentos/{sale_id}/{doc_id}__{_safe_filename(original_name)}"
+    path = f"documentos/{sale_id or 'institucional'}/{doc_id}__{_safe_filename(original_name)}"
     row = {"doc_id": doc_id, "venta_id": sale_id, "tipo_documento": doc_type, "nombre_archivo": original_name[:150],
            "ruta_repo_privado": path, "tamano_kb": max(1, ceil(len(content) / 1024)), "subido_por_id": user["id"],
            "fecha_subida": cot_now(), "notas": notes.strip()[:500]}

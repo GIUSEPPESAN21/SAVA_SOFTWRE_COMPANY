@@ -90,6 +90,20 @@ class MonthlyCloseTests(unittest.TestCase):
         anchor = text(workbook["11_Cierres_Mensuales"].iloc[0]["hash_log_final"])
         self.assertTrue(anchor)
 
+    def test_chain_stays_valid_when_the_closed_month_has_no_log_rows_to_archive(self):
+        """Regresión: cerrar un mes SIN filas de bitácora archivables no debe mover el ancla a la última fila."""
+        fake, store = december_store()
+        for index in range(3):
+            write_audit(store, LEADER_USER, "x", f"accion {index}", "e", "d")
+        monthly.close_month(store, LEADER_USER, "2026-10", today=date(2027, 1, 2))  # la bitácora es de noviembre en adelante
+        close = fake.workbook()["11_Cierres_Mensuales"].iloc[0]
+        self.assertEqual(text(close["hash_log_final"]), "")
+        ok, verified, message = verify_log_chain(fake.workbook())
+        self.assertTrue(ok, message)
+        self.assertGreaterEqual(verified, 3)
+        write_audit(store, LEADER_USER, "x", "despues", "e", "d")
+        self.assertTrue(verify_log_chain(fake.workbook())[0])
+
     def test_cannot_close_current_month_twice_or_without_parameters(self):
         _, store = december_store()
         with self.assertRaisesRegex(DataError, "ya terminado"):
