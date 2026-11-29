@@ -18,7 +18,7 @@ import pandas as pd
 from sava_app import payroll
 from sava_app.data import DataError, append_audit, append_unique, cot_now, new_id, write_multi
 from sava_app.schema import (
-    SHEET_SCHEMAS, load_workbook_bytes, serialize_workbook, text, today_cot,
+    CLOSED_STAGES, SHEET_SCHEMAS, load_workbook_bytes, serialize_workbook, text, today_cot,
 )
 
 ARCHIVE_KEYS = {
@@ -206,3 +206,62 @@ def mark_paid(store, user, period, user_id=None):
 
 def audit_only(sheets, user_id, modulo, entity_id, action, detail):
     append_audit(sheets, user_id, modulo, entity_id, action, detail, new_id("LOG"), cot_now())
+
+
+# --- Cierre asistido: pre-validaciones y resumen ejecutivo ---------------------------------------------------------
+
+def pre_checks(workbook, period):
+    """Revisión previa al cierre: lista de ('error'|'warning'|'info', mensaje). Los errores indican datos que faltan."""
+    from sava_app.rules import missing_parameters
+    from sava_app.actions import pending_amount
+    issues = []
+    missing = missing_parameters(workbook["0_Parametros"])
+    if missing:
+        issues.append(("error", f"Faltan {len(missing)} parámetros comerciales (Administración → Cargar parámetros base)."))
+    sales = workbook["2_Clientes_Ventas"]
+    closed_here = sales[sales["fecha_cierre"].map(text).str.startswith(period)]
+    for _, sale in closed_here.iterrows():
+        name = text(sale["empresa_nombre"])
+        if not text(sale["vendedor_id"]):
+            issues.append(("error", f"{name}: venta cerrada sin vendedor registrado (no causaría comisión)."))
+        if pending_amount(sale, workbook["8_Pagos"]) > 0:
+            issues.append(("warning", f"{name}: aún falta cobrar parte del pago único; esa parte se liquidará cuando entre."))
+    pagos = workbook["8_Pagos"]
+    closed_ids = {text(v) for v in sales[sales["etapa_embudo"].map(text).isin(CLOSED_STAGES)]["venta_id"]}
+    for _, pay in pagos[pagos["fecha_pago"].map(text).str.startswith(period).astype(bool)].iterrows():
+        if text(pay["venta_id"]) not in closed_ids and text(pay["concepto"]) != "SAVA Care":
+            issues.append(("warning", f"Pago {text(pay['pago_id'])}: la venta {text(pay['venta_id'])} no está cerrada; no causa comisión."))
+    tasks = workbook["3_Tareas"]
+    due = tasks[(tasks["estado"].map(text) != "Completada") & tasks["fecha_limite"].map(lambda v: bool(text(v)) and text(v)[:7] <= period).astype(bool)]
+    if len(due):
+        issues.append(("warning", f"Hay {len(due)} tarea(s) abierta(s) con fecha límite dentro del periodo; seguirán abiertas tras el cierre."))
+    liquidations = workbook["12_Liquidaciones"]
+    unpaid = liquidations[(liquidations["estado"].map(text) == "Calculada") & (liquidations["periodo"].map(text) < period)]
+    if len(unpaid):
+        issues.append(("info", f"Hay {len(unpaid)} liquidación(es) de meses anteriores sin marcar como pagadas."))
+    closed_periods = {text(p) for p in workbook["11_Cierres_Mensuales"]["periodo"]}
+    earlier = [p for p in {text(t["fecha_completada"])[:7] for _, t in tasks.iterrows() if text(t["fecha_completada"])} if p < period and p not in closed_periods]
+    if earlier:
+        issues.append(("info", f"Hay meses anteriores sin cerrar ({', '.join(sorted(earlier))}); conviene cerrarlos en orden."))
+    return issues
+
+
+def executive_summary(workbook, period):
+    """Resumen ejecutivo determinista del mes (texto Markdown listo para revisar). None si faltan parámetros."""
+    try:
+        result = payroll.liquidate(workbook, period)
+    except payroll.PayrollError:
+        return None
+    s = result["resumen"]
+    cop = lambda v: "$" + f"{v:,.0f}".replace(",", ".")  # noqa: E731
+    top = sorted(result["filas"], key=lambda r: r["total_cop"], reverse=True)[:3]
+    lines = [
+        f"**Resumen de {period}**",
+        f"- Ventas de pago único: **{cop(s['ventas_pago_unico_cop'])}** en **{s['ventas_cerradas']}** cierre(s); SAVA Care del mes: {cop(s['ingreso_care_cop'])}.",
+        f"- Reparto: CEO 60 % **{cop(s['ceo_60_cop'])}**, bolsa del equipo 40 % **{cop(s['bolsa_40_cop'])}**.",
+        f"- Equipo: honorarios {cop(s['honorarios_cop'])}, comisiones {cop(s['comision_cop'])}, bono {cop(s['bono_equipo_cop'])}, horas extra {cop(s['horas_extra_cop'])}.",
+        f"- Reserva del mes: **{cop(s['reserva_cop'])}**. Queda al CEO (60 % + reserva): **{cop(s['queda_ceo_cop'])}**.",
+    ]
+    if top and top[0]["total_cop"]:
+        lines.append("- Mayores pagos del mes: " + ", ".join(f"{r['nombre']} ({cop(r['total_cop'])})" for r in top) + ".")
+    return "\n".join(lines)

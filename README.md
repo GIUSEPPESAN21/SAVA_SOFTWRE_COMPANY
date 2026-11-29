@@ -32,6 +32,21 @@ La app filtra los datos **en el servidor antes de renderizar** y re-autoriza cad
 
 Extras: buscador global, propuesta comercial en Word con tus precios y condiciones (sin factura DIAN, Care obligatorio, licencia sin código fuente), `.ics` de reuniones, avisos de tope anual y de mes por cerrar, tema con los colores de la marca.
 
+## Flujo de punta a punta (embudo → comisión → cierre)
+
+Prospecto → Diagnóstico → Demo y propuesta → Cierre → Instalación (SAVA Setup) → Mensualidad (SAVA Care). Cada paso es un botón del **Tablero comercial** (*Pasar a Diagnóstico*, *Generar propuesta*, *Cerrar venta*, *Programar Setup*, *Activar SAVA Care*, *Perdida*) que abre un modal con los datos ya puestos desde el historial del cliente y confirma en **un solo commit** (`pipeline.advance_sale`): cambia la etapa, crea las reuniones y tareas que siguen (diagnóstico de 30 min, demo de 48 h, instalación con las horas de Setup como hora extra autorizada, seguimiento de Care a los 7 días) y numera el cierre del mes. Los IDs son deterministas, así que repetir un clic no duplica nada. Las comisiones, el bono de equipo, la reserva y el reparto 60/40 **no se guardan aparte**: `payroll.liquidate` los recalcula siempre desde las ventas y los pagos registrados, así que cualquier cambio se refleja en el equipo, en los indicadores del CEO y en el cierre mensual sin pasos manuales.
+
+Automatizaciones: el asistente de **Nuevo prospecto** (3 pasos) cotiza en vivo con la lista oficial de `0_Parametros` (precio, Care obligatorio con suscripción/Flow, cuotas, horas de Setup) y un empleado no puede rebajar el precio; el pago sugiere la siguiente cuota; una venta nunca se guarda en $0 si falta la lista de precios. Las tablas (ventas, tareas, parámetros, equipo) se editan en línea y se guardan juntas con autorización por fila contra el libro fresco. El **cierre mensual asistido** revisa antes de cerrar (parámetros faltantes, ventas sin vendedor, saldos por cobrar, tareas abiertas), muestra un resumen ejecutivo y bloquea el cierre si hay errores. Con Google conectado, la propuesta se crea como Google Doc vinculada al cliente (y, si se configura `sales_spreadsheet_id` en `[google]`, se agrega una fila a la hoja de ventas).
+
+## Arquitectura (para quien mantenga el código)
+
+| Capa | Módulos | Regla |
+| --- | --- | --- |
+| Dominio (sin Streamlit) | `rules`, `payroll`, `pipeline`, `actions`, `monthly`, `insights` | Toda la lógica de negocio y las validaciones; se prueba directamente |
+| Datos y seguridad | `schema`, `data`, `auth`, `crypto`, `github_store` | Contrato v2, escrituras idempotentes, re-autorización, cifrado, sincronización |
+| Presentación | `views*`, `dialogs`, `tables`, `theme`, `ui` | Capa delgada: sin lógica de negocio duplicada |
+| Integraciones | `google_workspace`, `integrations` | Local primero, Google después; un fallo de Google nunca pierde lo guardado |
+
 ## Reglas de negocio (de tu Plan Comercial y los contratos CPS)
 
 Los valores salen de `0_Parametros` (versión `2026.2`), no de la lógica. `sava_app/payroll.py` implementa la cláusula séptima: comisión de quien cierra **10 %** (ventas 1 y 2 del mes) y **13 %** (desde la 3.ª); bono de equipo **5 % / 7 %** repartido en partes iguales; base = licencia, entrada de plan, desarrollo a la medida y SAVA Setup (**sin** mensualidades de SAVA Care ni impuestos); se paga en el mes en que entra el pago y en proporción a lo recibido; dos cerradores dividen en partes iguales; si cierra el CEO solo hay bono; sin vendedor registrado no hay comisión. Reparto 60 % CEO / 40 % bolsa y reserva. Horas extra autorizadas a $13.000. Alerta preventiva al 80 % del tope de 3.500 UVT ($183.309.000 con UVT 2026 = $52.374).
@@ -84,10 +99,11 @@ Solo con OAuth real (APIs de Docs, Sheets y Calendar activadas; `scripts/google_
 python -m pip install -r requirements.txt
 python -m unittest discover -s tests -v
 ```
-166 pruebas offline (GitHub falso con ramas/`sha`/409/422/429/timeouts/blobs, Google simulado, `AppTest` pulsando formularios) que pasan con **pandas 2.3 + Streamlit 1.67** (requisitos fijados) y con **pandas 3.1 + Streamlit 1.66**. Prueba opcional con copia local del workbook real: `SAVA_REAL_WORKBOOK_COPY=ruta\al\sava_company.xlsx`. Además se ejecutó una batería de integración **real** en el repo sandbox (migración v1→v2, concurrencia, archivos de 1,5 MB, cierre mensual y la Action en los servidores de GitHub).
+Más de 210 pruebas offline (GitHub falso con ramas/`sha`/409/422/429/timeouts/blobs, Google simulado, `AppTest` pulsando formularios y el cuerpo de cada modal, lógica de dominio) que pasan con **pandas 2.3 + Streamlit 1.67** (requisitos fijados) y con **pandas 3.1**. `AppTest` no abre `st.dialog` ni ve `st.data_editor`/`st.pills`: los modales se prueban ejecutando su función original dentro de la página, y la edición en línea con la función pura `tables.diff_rows` más `actions.apply_inline_changes`; el arrastre/edición de celdas en el navegador solo se revisó visualmente. Prueba opcional con copia local del workbook real: `SAVA_REAL_WORKBOOK_COPY=ruta\al\sava_company.xlsx`. Además se ejecutó una batería de integración **real** en el repo sandbox (migración v1→v2, concurrencia, archivos de 1,5 MB, cierre mensual y la Action en los servidores de GitHub).
 
 ## Qué falta / límites
 
+- Tras actualizar: el parámetro `setup.horas_estimadas` (12 h) es nuevo; en el libro real aparece como «falta» hasta pulsar *Administración → Cargar parámetros base* (no pisa lo existente).
 - Verificar con tu configuración real: token de permisos mínimos, OIDC, Google OAuth y una restauración desde respaldo.
 - Word: solo texto de párrafos (el `.docx` original se conserva intacto). Sin Gmail ni envío de correos. Sin integración con facturadores (Alegra/Siigo).
 - El slug `SAVA_SOFTWRE_COMPANY` conserva su typo (renombrarlo es una decisión aparte).

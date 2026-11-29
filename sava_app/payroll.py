@@ -16,7 +16,7 @@ Todos los porcentajes y tarifas salen de ``0_Parametros``; sin ellos no se calcu
 """
 from collections import defaultdict
 
-from sava_app.rules import parameter_number, read_parameters
+from sava_app.rules import parameter_number, read_parameters, split_exact
 from sava_app.schema import (
     CLOSED_STAGES, COMMISSIONABLE_CONCEPTS, ROLE_EMPLOYEE, normalize_role, text, to_number, truthy,
 )
@@ -51,18 +51,6 @@ def contractors(users, period):
             continue  # desactivado sin fecha de baja
         rows.append(user)
     return rows
-
-
-def split_exact(total, parts):
-    """Reparte ``total`` (COP) en ``parts`` enteros que suman EXACTAMENTE round(total).
-
-    Los pesos sobrantes van, uno a uno, a las primeras posiciones (orden determinista por user_id).
-    """
-    if parts <= 0:
-        return []
-    whole = int(round(total))
-    base, remainder = divmod(whole, parts)
-    return [base + (1 if index < remainder else 0) for index in range(parts)]
 
 
 def closing_orders(ventas):

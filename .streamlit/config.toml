@@ -1,10 +1,16 @@
 [theme]
-# Paleta de marca SAVA (tomada de sava-web): azul de acento, fondo claro, texto oscuro.
-base = "light"
-primaryColor = "#2563EB"
-backgroundColor = "#FFFFFF"
-secondaryBackgroundColor = "#F6F8FB"
-textColor = "#0F172A"
+# Tema ejecutivo azul marino de SAVA SOFTWARE (se adapta a los widgets nativos: campos, tablas, pestañas).
+base = "dark"
+primaryColor = "#2F6BFF"
+backgroundColor = "#0B1220"
+secondaryBackgroundColor = "#111B2E"
+textColor = "#E6EDF7"
+borderColor = "#223152"
+
+[theme.sidebar]
+backgroundColor = "#080E1A"
+secondaryBackgroundColor = "#101A2E"
+textColor = "#CBD5E1"
 
 [client]
 # No mostrar trazas ni valores en la interfaz: pueden contener datos privados.

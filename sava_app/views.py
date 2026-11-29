@@ -4,23 +4,23 @@ Las secciones grandes viven en ``views_home`` (inicio y buscador), ``views_sales
 ``views_master`` (perfil maestro: auditoría, equipo, liquidación, administración).
 """
 import re
-from datetime import datetime, time, timedelta
+from datetime import datetime, timedelta
 from io import BytesIO
 from math import ceil
 
 import pandas as pd
 import streamlit as st
 
-from sava_app import auth, personal, rules, theme
+from sava_app import actions, auth, dialogs, personal, rules, tables, theme
 from sava_app.crypto import PERSONAL_FIELDS, CryptoError
 from sava_app.data import COT, append_unique, cot_now, replace_values, write_audit, write_change
 from sava_app.github_store import StoreError, git_blob_sha
 from sava_app.google_workspace import GoogleWorkspace
 from sava_app.schema import (
-    CLIENT_EVENT_TYPES, EVENT_MODALITIES, INSTITUTIONAL_DOC_TYPES, EVENT_STATES, EVENT_TYPES, PRIORITIES, TASK_STATES, text, to_number, truthy,
+    INSTITUTIONAL_DOC_TYPES, EVENT_STATES, PRIORITIES, TASK_STATES, text, to_number, truthy,
 )
 from sava_app.ui import (
-    Context, active_users, attempt, authorize_fresh, cop, form_key, pending_id, person_name, sale_label, show_table, today,
+    Context, attempt, authorize_fresh, cop, form_key, pending_id, person_name, sale_label, show_table, today,
 )
 from sava_app.views_home import command_center, my_day, render_search
 from sava_app.views_master import admin_view, audit_view, payroll_view, team_view
@@ -91,14 +91,22 @@ def render_app(ctx, refresh):
 
 # --- Tareas, Kanban y metas ---------------------------------------------------------------------
 
+TASK_INLINE = {"Estado": "estado", "Prioridad": "prioridad", "Vence": "fecha_limite", "Horas reales": "horas_reales"}
+
+
 def tasks_view(ctx):
     data, user = ctx.data, ctx.user
     tasks, users, sales = data["3_Tareas"], data["1_Usuarios"], data["2_Clientes_Ventas"]
+    bar = st.columns([1.3, 3])
+    if bar[0].button("➕ Nueva tarea", type="primary", key="tk_new"):
+        dialogs.task_dialog(ctx)
     if auth.is_leader(user):
-        view = st.radio("Tablero", ["General", "Mi tablero"], horizontal=True)
-        if view == "Mi tablero":
+        scope = bar[1].radio("Ver", ["Todas", "Mis tareas"], horizontal=True, key="tk_scope", label_visibility="collapsed")
+        if scope == "Mis tareas":
             tasks = tasks[tasks["asignado_a_id"].map(text) == user["id"]]
-    tab_board, tab_new, tab_goals = st.tabs(["Tablero Kanban", "Nueva tarea", "Metas"])
+    tab_list, tab_board, tab_goals = st.tabs(["Lista", "Tablero Kanban", "Metas"])
+    with tab_list:
+        _task_list(ctx, tasks, users)
     with tab_board:
         for column, state in zip(st.columns(len(TASK_STATES)), TASK_STATES):
             with column:
@@ -106,13 +114,53 @@ def tasks_view(ctx):
                 theme.kanban_header(state, len(in_state))
                 for _, task in in_state.iterrows():
                     _task_card(ctx, task, state, users, sales)
-    with tab_new:
-        _create_task_form(ctx)
     with tab_goals:
-        theme.section("Metas del mes", "se calculan solas las de cierres y ventas")
+        theme.section("Metas del mes", "«Cierres» y «Ventas (COP)» se calculan solas")
         _monthly_goals(ctx)
         theme.section("Mis objetivos personales", "texto libre, solo tú y la dirección")
         _personal_goals(ctx)
+
+
+def _task_list(ctx, tasks, users):
+    """Tabla editable: cambia etapa, prioridad, fecha y horas sin abrir formularios; se guarda todo junto."""
+    if tasks.empty:
+        st.info("No hay tareas todavía. Crea la primera con «➕ Nueva tarea».")
+        return
+    states = tables.pill_filter("Etapa", [tables.with_emoji(s, tables.TASK_EMOJI) for s in TASK_STATES], key="tk_filter")
+    view = tasks
+    if states:
+        wanted = {tables.strip_emoji(s, tables.TASK_EMOJI) for s in states}
+        view = tasks[tasks["estado"].map(text).isin(wanted)]
+    view = view.assign(_due=view["fecha_limite"].map(text)).sort_values(["_due"], ascending=True)
+    frame = pd.DataFrame({
+        "tarea_id": view["tarea_id"].map(text), "Tarea": view["titulo"].map(text),
+        "Responsable": view["asignado_a_id"].map(lambda v: person_name(users, v)),
+        "Estado": view["estado"].map(lambda v: tables.with_emoji(v, tables.TASK_EMOJI)),
+        "Prioridad": view["prioridad"].map(lambda v: tables.with_emoji(v, tables.PRIORITY_EMOJI)),
+        "Vence": view["fecha_limite"].map(tables.to_date), "Horas reales": view["horas_reales"].map(lambda v: tables.number_or_none(v) or 0.0),
+        "Avance": view["estado"].map(lambda v: rules.task_progress(text(v))),
+    })
+    config = {
+        "tarea_id": None, "Estado": tables.select_column("Estado", [tables.with_emoji(s, tables.TASK_EMOJI) for s in TASK_STATES]),
+        "Prioridad": tables.select_column("Prioridad", [tables.with_emoji(p, tables.PRIORITY_EMOJI) for p in PRIORITIES]),
+        "Vence": tables.date_column("Vence", editable=True), "Avance": tables.progress_column("Avance"),
+        "Horas reales": st.column_config.NumberColumn("Horas reales", min_value=0.0, max_value=500.0, step=0.5),
+    }
+    changes = tables.editable_table(frame, "tarea_id", list(TASK_INLINE), config, "tk_editor")
+    if tables.save_bar(changes):
+        mapped = {}
+        for row_id, cols in changes.items():
+            clean = {}
+            for column, value in cols.items():
+                field = TASK_INLINE[column]
+                clean[field] = (tables.strip_emoji(value, tables.TASK_EMOJI if field == "estado" else tables.PRIORITY_EMOJI)
+                                if field in ("estado", "prioridad") else value)
+            mapped[row_id] = clean
+        if attempt(ctx, lambda: actions.apply_inline_changes(
+                ctx.store, ctx.user, "3_Tareas", "tarea_id", mapped,
+                lambda sheets, fresh, rid, cols: auth.check_edit_task(sheets, fresh, rid, cols), "edición en línea de tareas",
+                normalize=actions.task_columns), ok="Tareas actualizadas"):
+            st.rerun()
 
 
 def _task_card(ctx, task, state, users, sales):
@@ -146,57 +194,22 @@ def _task_card(ctx, task, state, users, sales):
                     ctx.store, ctx.user, "3_Tareas", lambda frame: replace_values(frame, "tarea_id", task_id, changes),
                     "actualizar tarea", task_id, "Campos: " + ", ".join(sorted(changes)),
                     check=lambda sheets, fresh: auth.check_edit_task(sheets, fresh, task_id, changes),
-                ), ok="Tarea actualizada ✅" if next_state == "Completada" else None):
+                ), ok="Tarea completada ✅" if next_state == "Completada" else "Tarea actualizada"):
+                    if next_state == "Completada":
+                        st.balloons()
                     st.rerun()
 
 
-def _create_task_form(ctx):
-    data, user = ctx.data, ctx.user
-    users, sales = data["1_Usuarios"], data["2_Clientes_Ventas"]
-    candidates = active_users(users)
-    if not auth.is_leader(user):
-        candidates = candidates[candidates["user_id"].map(text) == user["id"]]
-    options = {text(r["user_id"]): text(r["nombre_completo"]) for _, r in candidates.iterrows()}
-    if not options:
-        st.warning("No hay personas activas disponibles para asignar tareas.")
-        return
-    sale_options = [""] + [text(v) for v in sales["venta_id"]]
-    default = list(options).index(user["id"]) if user["id"] in options else 0
-    with st.form(form_key("task")):
-        title = st.text_input("Título")
-        description = st.text_area("Descripción")
-        assignee = st.selectbox("Responsable", list(options), index=default, format_func=options.get)
-        sale_id = st.selectbox("Venta relacionada (opcional)", sale_options, format_func=lambda v: sale_label(sales, v))
-        priority = st.selectbox("Prioridad", PRIORITIES, index=1)
-        due = st.date_input("Fecha límite", value=None)
-        estimated = st.number_input("Horas estimadas", min_value=0.0, max_value=500.0, step=0.5)
-        if st.form_submit_button("Crear tarea"):
-            if not title.strip():
-                st.error("Escribe un título para la tarea.")
-                return
-            task_id = pending_id("task", "TASK")
-            row = {
-                "tarea_id": task_id, "titulo": title.strip()[:200], "descripcion": description.strip()[:2000],
-                "estado": "Pendiente", "prioridad": priority, "asignado_a_id": assignee, "creado_por_id": user["id"],
-                "venta_id": sale_id, "fecha_asignacion": today().isoformat(), "fecha_limite": due.isoformat() if due else "",
-                "fecha_completada": "", "horas_estimadas": estimated, "horas_reales": "", "es_hora_extra": False, "comentarios": "",
-            }
-            if attempt(ctx, lambda: write_change(
-                ctx.store, user, "3_Tareas", lambda frame: append_unique(frame, "tarea_id", row), "crear tarea", task_id, "Tarea creada",
-                check=lambda sheets, fresh: auth.check_create_task(sheets, fresh, assignee, sale_id),
-            ), clear="task", ok="Tarea creada"):
-                st.rerun()
-
-
 def _monthly_goals(ctx):
-    live = ctx.live
-    goals = live.get("metas", [])
+    goals = ctx.live.get("metas", [])
     if not goals:
         st.caption("Aún no hay metas definidas para este mes (las define una persona líder en Administración → Metas del equipo).")
         return
-    for goal in goals:
-        label = f"{goal['Persona']} · {goal['Indicador']}" if auth.is_leader(ctx.user) else goal["Indicador"]
-        st.progress(min(goal["Avance %"] / 100, 1.0), text=f"{label}: {goal['Logrado']:.0f} / {goal['Objetivo']:.0f}")
+    frame = pd.DataFrame(goals)
+    if not auth.is_leader(ctx.user):
+        frame = frame.drop(columns="Persona")
+    shown = [c for c in ("Persona", "Indicador", "Objetivo", "Logrado", "Avance %") if c in frame.columns]
+    st.dataframe(frame[shown], hide_index=True, column_config={"Avance %": tables.progress_column("Avance")})
     manual = [g for g in goals if not g["automatico"] and (auth.is_leader(ctx.user) or g["user_id"] == ctx.user["id"])]
     if manual:
         with st.expander("Reportar mi avance semanal"):
@@ -212,7 +225,6 @@ def _monthly_goals(ctx):
                         "reportar avance", meta_id, f"logrado={done:.0f}",
                         check=lambda sheets, fresh: auth.check_meta_write(sheets, fresh, owner, changes)), ok="Avance guardado"):
                         st.rerun()
-            st.caption("«Cierres» y «Ventas (COP)» se calculan solos desde tus ventas y los pagos registrados.")
 
 
 def _personal_goals(ctx):
@@ -246,10 +258,10 @@ _EVENT_COLUMNS = ["Inicio", "Fin", "Reunión", "Tipo", "Modalidad", "Lugar o enl
 
 def _event_row(event, data):
     return {
-        "Inicio": text(event["fecha_inicio_iso"]), "Fin": text(event["fecha_fin_iso"]), "Reunión": text(event["titulo"]),
+        "Inicio": text(event["fecha_inicio_iso"]).replace("T", " "), "Fin": text(event["fecha_fin_iso"])[11:], "Reunión": text(event["titulo"]),
         "Tipo": text(event["tipo_evento"]), "Modalidad": text(event["modalidad"]), "Lugar o enlace": text(event["ubicacion_o_link"]),
         "Responsable": person_name(data["1_Usuarios"], event["responsable_id"]),
-        "Venta": sale_label(data["2_Clientes_Ventas"], event["venta_id"]), "Estado": text(event["estado"]),
+        "Venta": sale_label(data["2_Clientes_Ventas"], event["venta_id"]), "Estado": tables.with_emoji(event["estado"], tables.EVENT_EMOJI),
     }
 
 
@@ -280,74 +292,34 @@ def ics_for(event):
 
 def calendar_view(ctx):
     data, user = ctx.data, ctx.user
+    if st.button("➕ Agendar reunión", type="primary", key="ev_new"):
+        dialogs.event_dialog(ctx)
     st.info(CALENDAR_NOTICE)
     events = data["6_Calendario_Eventos"]
-    tab_agenda, tab_new, tab_follow = st.tabs(["Agenda", "Agendar reunión", "Seguimiento"])
-    tab_agenda.__enter__()
-    if events.empty:
-        st.caption("Aún no hay reuniones visibles para ti.")
-    else:
-        ordered = events.assign(_s=events["fecha_inicio_iso"].map(text)).sort_values("_s")
-        st.dataframe(pd.DataFrame([_event_row(r, data) for _, r in ordered.iterrows()], columns=_EVENT_COLUMNS), hide_index=True)
-        picked = st.selectbox("Descargar .ics de", [text(v) for v in ordered["evento_id"]],
-                              format_func=lambda v: text(ordered[ordered["evento_id"].map(text) == v].iloc[0]["titulo"]))
-        st.download_button("Descargar .ics", ics_for(ordered[ordered["evento_id"].map(text) == picked].iloc[0]),
-                           file_name=f"{picked}.ics", mime="text/calendar")
-    due_tasks = data["3_Tareas"]
-    due_tasks = due_tasks[due_tasks["fecha_limite"].map(text) != ""]
-    if not due_tasks.empty:
-        st.subheader("Tareas con fecha límite")
-        show_table(due_tasks.sort_values("fecha_limite"), ["fecha_limite", "titulo", "estado", "prioridad"])
-
-    tab_agenda.__exit__(None, None, None)
-    users, sales = data["1_Usuarios"], data["2_Clientes_Ventas"]
-    with tab_new:
-        candidates = active_users(users) if auth.is_leader(user) else users[users["user_id"].map(text) == user["id"]]
-        owners = {text(r["user_id"]): text(r["nombre_completo"]) for _, r in candidates.iterrows()}
-        directory = {text(r["user_id"]): text(r["nombre_completo"]) for _, r in active_users(users).iterrows()}
-        sale_options = [""] + [text(v) for v in sales["venta_id"]]
-        with st.form(form_key("event")):
-            title = st.text_input("Título")
-            kind = st.selectbox("Tipo", EVENT_TYPES)
-            owner = st.selectbox("Responsable", list(owners), format_func=owners.get,
-                                 index=list(owners).index(user["id"]) if user["id"] in owners else 0)
-            guests = st.multiselect("Invitados del equipo", [k for k in directory if k != owner], format_func=directory.get)
-            sale_id = st.selectbox("Venta (opcional)", sale_options, format_func=lambda v: sale_label(sales, v))
-            day = st.date_input("Fecha", value=today())
-            start_time = st.time_input("Inicio", value=time(9, 0), step=timedelta(minutes=15))
-            end_time = st.time_input("Fin", value=time(10, 0), step=timedelta(minutes=15))
-            modality = st.selectbox("Modalidad", EVENT_MODALITIES)
-            place = st.text_input("Lugar o enlace de la reunión")
-            sync = False
-            if ctx.config.google:
-                sync = st.checkbox("Crear también en Google Calendar (con invitación, recordatorios y Meet)")
-            if kind in CLIENT_EVENT_TYPES and not sale_id:
-                st.caption("Las reuniones con cliente solo las ven líderes, el responsable, los invitados y quien tenga esa venta.")
-            if st.form_submit_button("Agendar"):
-                start, end = datetime.combine(day, start_time), datetime.combine(day, end_time)
-                if not title.strip():
-                    st.error("Escribe el título de la reunión.")
-                elif end <= start:
-                    st.error("La hora de finalización debe ser posterior al inicio.")
-                else:
-                    event_id = pending_id("event", "EVT")
-                    row = {
-                        "evento_id": event_id, "tipo_evento": kind, "titulo": title.strip()[:200], "venta_id": sale_id,
-                        "responsable_id": owner, "fecha_inicio_iso": start.isoformat(timespec="minutes"),
-                        "fecha_fin_iso": end.isoformat(timespec="minutes"), "modalidad": modality,
-                        "ubicacion_o_link": place.strip()[:500], "google_event_id": "", "estado": "Programada",
-                        "notas_resultado": "", "participantes_ids": ",".join(guests),
-                    }
-                    if attempt(ctx, lambda: write_change(
-                        ctx.store, user, "6_Calendario_Eventos", lambda f: append_unique(f, "evento_id", row), "agendar reunión",
-                        event_id, f"Tipo: {kind}", check=lambda s, fresh: auth.check_event(s, fresh, owner, sale_id)), clear="event", ok="Reunión agendada"):
-                        if sync:
-                            _sync_google_event(ctx, row, [owner] + guests)
-                        st.rerun()
-
-    mine = events[(events["responsable_id"].map(text) == user["id"]) | (auth.is_leader(user))]
-    if not mine.empty:
-        with tab_follow:
+    tab_agenda, tab_follow = st.tabs(["Agenda", "Seguimiento"])
+    with tab_agenda:
+        if events.empty:
+            st.caption("Aún no hay reuniones visibles para ti.")
+        else:
+            ordered = events.assign(_s=events["fecha_inicio_iso"].map(text)).sort_values("_s")
+            st.dataframe(pd.DataFrame([_event_row(r, data) for _, r in ordered.iterrows()], columns=_EVENT_COLUMNS), hide_index=True)
+            picked = st.selectbox("Descargar .ics de", [text(v) for v in ordered["evento_id"]],
+                                  format_func=lambda v: text(ordered[ordered["evento_id"].map(text) == v].iloc[0]["titulo"]))
+            st.download_button("Descargar .ics", ics_for(ordered[ordered["evento_id"].map(text) == picked].iloc[0]),
+                               file_name=f"{picked}.ics", mime="text/calendar")
+        due_tasks = data["3_Tareas"]
+        due_tasks = due_tasks[due_tasks["fecha_limite"].map(text) != ""]
+        if not due_tasks.empty:
+            theme.section("Tareas con fecha límite")
+            st.dataframe(pd.DataFrame({"Vence": due_tasks["fecha_limite"].map(tables.to_date), "Tarea": due_tasks["titulo"].map(text),
+                                       "Etapa": due_tasks["estado"].map(lambda v: tables.with_emoji(v, tables.TASK_EMOJI)),
+                                       "Prioridad": due_tasks["prioridad"].map(lambda v: tables.with_emoji(v, tables.PRIORITY_EMOJI))}).sort_values("Vence"),
+                         hide_index=True, column_config={"Vence": tables.date_column("Vence")})
+    with tab_follow:
+        mine = events[(events["responsable_id"].map(text) == user["id"]) | (auth.is_leader(user))]
+        if mine.empty:
+            st.caption("No tienes reuniones por actualizar.")
+        else:
             labels = {text(r["evento_id"]): f"{text(r['titulo'])} · {text(r['fecha_inicio_iso'])}" for _, r in mine.iterrows()}
             with st.form("update-meeting"):
                 event_id = st.selectbox("Reunión", list(labels), format_func=labels.get)
@@ -359,28 +331,6 @@ def calendar_view(ctx):
                     "actualizar reunión", event_id, f"Estado: {state}", check=lambda s, fresh: auth.check_edit_event(s, fresh, event_id)),
                         ok="Reunión actualizada"):
                     st.rerun()
-
-
-def _sync_google_event(ctx, row, attendee_ids):
-    """Crea el evento en Google Calendar; si falla, el evento local ya está guardado (se avisa)."""
-    users = ctx.data["1_Usuarios"]
-    emails = [text(users[users["user_id"].map(text) == uid].iloc[0]["correo"]) for uid in dict.fromkeys(attendee_ids)
-              if not users[users["user_id"].map(text) == uid].empty]
-    try:
-        google = GoogleWorkspace.from_config(ctx.config.google)
-        event_id, link, meet = google.create_event(
-            row["titulo"], row["fecha_inicio_iso"] + ":00", row["fecha_fin_iso"] + ":00", [e for e in emails if e],
-            row["ubicacion_o_link"], "Agendada desde el espacio de trabajo de SAVA SOFTWARE",
-            meet=row["modalidad"] == "Virtual", request_id=row["evento_id"])
-    except StoreError as exc:
-        st.warning(f"La reunión quedó en el calendario de SAVA, pero no se creó en Google: {exc}")
-        return
-    attempt(ctx, lambda: write_change(
-        ctx.store, ctx.user, "6_Calendario_Eventos",
-        lambda f: replace_values(f, "evento_id", row["evento_id"], {"google_event_id": event_id,
-                                                                   "ubicacion_o_link": row["ubicacion_o_link"] or meet}),
-        "sincronizar Google Calendar", row["evento_id"], "Evento creado en Google Calendar"),
-        ok="Evento creado en Google Calendar")
 
 
 # --- Documentos y Google ----------------------------------------------------------------------

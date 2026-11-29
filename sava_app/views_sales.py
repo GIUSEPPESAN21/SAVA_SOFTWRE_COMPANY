@@ -1,203 +1,179 @@
-"""Ventas y clientes: embudo, registro de prospectos, cierre, pagos recibidos y propuestas."""
+"""Ventas y clientes: embudo con acciones de un clic, tabla editable en línea, propuestas y pagos."""
+import pandas as pd
 import streamlit as st
 
-from sava_app import auth, rules
-from sava_app.data import DataError, append_unique, replace_values, write_change, write_multi
-from sava_app.proposals import build_proposal
-from sava_app.schema import CLOSED_STAGES, PAYMENT_CONCEPTS, SALE_STAGES, filter_rows, text, to_number
-from sava_app.ui import active_users, attempt, cop, form_key, kpi_row, pending_id, person_name, sale_label, show_table, today
+from sava_app import actions, auth, dialogs, integrations, pipeline, rules, tables, theme
+from sava_app.proposals import build_proposal, proposal_lines
+from sava_app.schema import CLOSED_STAGES, SALE_STAGES, text, to_number
+from sava_app.ui import attempt, cop, kpi_row, person_name, sale_label, today
 
-SALE_PRODUCTS = ("SAVA Stock (Licencia)", "SAVA Stock (Suscripción)", "SAVA Flow", "SAVA Setup", "SAVA Care")
-SEGMENTS = ("Pyme (<=10 empleados)", "Empresa (>10 empleados)")
-QUALIFICATION = (
-    "Maneja inventario físico que hoy cuenta a mano o en Excel",
-    "Vende por más de un canal (tienda, WhatsApp, Instagram)",
-    "Quien decide la compra está en la conversación",
-    "Puede pagar la entrada o la primera cuota este mes",
-)
+STAGE_COLOR = {"1. Prospecto nuevo": "#8B5CF6", "2. Contacto": "#6EA0FF", "3. Diagnóstico 30m": "#F59E0B", "4. Demo 48h y Propuesta": "#F97316",
+               "5. Cierre": "#22C55E", "6. Instalación": "#14B8A6", "7. SAVA Care": "#2F6BFF", "Perdido": "#64748B"}
+INLINE_FIELDS = {"Decisor": "contacto_nombre", "Teléfono": "telefono", "Forma de pago": "forma_pago"}
 
 
 def sales_view(ctx):
-    data, user = ctx.data, ctx.user
-    sales = data["2_Clientes_Ventas"]
-    st.caption("SAVA complementa el facturador del cliente (Alegra/Siigo): no emite factura ante la DIAN. "
-               "Para que una comisión cuente, el cliente debe estar registrado a nombre del vendedor ANTES del cierre.")
-    labels = ["Embudo", "Registrar prospecto", "Cambiar etapa"] + (["Pagos recibidos"] if auth.is_leader(user) else []) + ["Propuestas"]
-    tabs = st.tabs(labels)
-    tab_list, tab_new, tab_stage = tabs[0], tabs[1], tabs[2]
-    tab_pay = tabs[3] if auth.is_leader(user) else None
-    tab_prop = tabs[-1]
-    with tab_new:
-        _new_sale_form(ctx)
-    if sales.empty:
-        with tab_list:
-            st.info("Todavía no hay ventas visibles para ti. Registra el primer prospecto en la pestaña «Registrar prospecto».")
-        return
-    tab_list.__enter__()
-    if not auth.is_leader(user):
-        st.caption("Ves los prospectos que registraste con todo su detalle y, de las demás ventas ligadas a tus tareas, solo lo básico.")
-    _pipeline_table(ctx, sales)
-    tab_list.__exit__(None, None, None)
-    with tab_stage:
-        _stage_form(ctx)
-    if tab_pay is not None:
-        with tab_pay:
-            _payment_form(ctx)
-    with tab_prop:
-        _proposal_form(ctx)
+    sales = ctx.data["2_Clientes_Ventas"]
+    leader = auth.is_leader(ctx.user)
+    bar = st.columns([1.3, 1.3, 4])
+    if bar[0].button("➕ Nuevo prospecto", type="primary", key="sv_new"):
+        dialogs.prospect_wizard(ctx)
+    if leader and bar[1].button("💰 Registrar pago", key="sv_pay"):
+        dialogs.payment_dialog(ctx)
+    st.caption("SAVA complementa el facturador del cliente (Alegra/Siigo): no emite factura ante la DIAN. Para que una comisión cuente, "
+               "el cliente debe estar registrado a nombre del vendedor ANTES del cierre.")
+    tabs = st.tabs(["Tablero comercial", "Tabla", "Propuestas"] + (["Pagos recibidos"] if leader else []))
+    with tabs[0]:
+        _board(ctx, sales)
+    with tabs[1]:
+        _table(ctx, sales)
+    with tabs[2]:
+        _proposals(ctx, sales)
+    if leader:
+        with tabs[3]:
+            _payments(ctx)
 
 
-def _pipeline_table(ctx, sales):
-    data, user = ctx.data, ctx.user
-    open_sales = sales[~sales["etapa_embudo"].map(text).isin(CLOSED_STAGES + ("Perdido",))]
+# --- Tablero comercial: tarjetas con botones de transición ---------------------------------------------------
+
+def _kpis(ctx, sales):
+    stages = sales["etapa_embudo"].map(text)
+    open_sales = sales[~stages.isin(CLOSED_STAGES + ("Perdido",))]
+    closed = sales[stages.isin(CLOSED_STAGES)]
     open_value = sum(to_number(v) or 0.0 for v in open_sales["valor_unico_cop"])
-    kpi_row([("En el embudo", len(open_sales), None),
-             ("Cerradas", int(sales["etapa_embudo"].map(text).isin(CLOSED_STAGES).sum()), None),
-             ("Valor en el embudo", cop(open_value) if open_value else "—", None)])
-    view = sales.copy()
-    view["Vendedor"] = view["vendedor_id"].map(lambda v: person_name(data["1_Usuarios"], v) if text(v) else "")
-    view["Valor"] = view["valor_unico_cop"].map(lambda v: cop(to_number(v)) if to_number(v) else "")
-    view["Recaudado"] = view["monto_recaudado_cop"].map(lambda v: cop(to_number(v)) if to_number(v) else "")
-    if auth.is_leader(user):
-        columns = ["empresa_nombre", "contacto_nombre", "ciudad", "producto", "etapa_embudo", "Vendedor", "Valor", "Recaudado"]
-    else:
-        columns = ["empresa_nombre", "contacto_nombre", "telefono", "ciudad", "producto", "etapa_embudo", "Valor"]
-    show_table(view, columns, {"empresa_nombre": "Empresa", "contacto_nombre": "Decisor", "telefono": "Teléfono", "ciudad": "Ciudad",
-                               "producto": "Producto", "etapa_embudo": "Etapa"})
+    to_collect = sum(actions.pending_amount(sale, ctx.data["8_Pagos"]) for _, sale in closed.iterrows())
+    kpi_row([("En el embudo", len(open_sales), None), ("Cerradas", len(closed), None),
+             ("Valor en el embudo", cop(open_value) if open_value else "—", None), ("Por cobrar", cop(to_collect) if to_collect else "—", None)])
 
 
-def _new_sale_form(ctx):
-    data, user = ctx.data, ctx.user
-    parameters = rules.read_parameters(data["0_Parametros"])
-    employee_stages = SALE_STAGES[:4]
-    stages = SALE_STAGES[:-1] if auth.is_leader(user) else employee_stages
-    owners = {text(r["user_id"]): text(r["nombre_completo"]) for _, r in active_users(data["1_Usuarios"]).iterrows()}
-    with st.form(form_key("sale")):
-        company = st.text_input("Empresa o negocio")
-        contact = st.text_input("Decisor")
-        phone, email, city = st.text_input("Teléfono"), st.text_input("Correo del cliente"), st.text_input("Ciudad")
-        segment = st.selectbox("Segmento", SEGMENTS, help="Guía comercial: hasta 10 empleados, suscripción; más de 10, licencia con SAVA Setup.")
-        st.markdown("**Calificación (3 de 4 pasa a diagnóstico)**")
-        answers = [st.checkbox(question, key=f"q{i}-{form_key('sale')}") for i, question in enumerate(QUALIFICATION)]
-        stage = st.selectbox("Etapa del embudo", stages)
-        product = st.selectbox("Producto", SALE_PRODUCTS)
-        setup, care = st.checkbox("Incluye SAVA Setup"), st.checkbox("Incluye SAVA Care")
-        seller = user["id"]
-        if auth.is_leader(user):
-            seller = st.selectbox("Vendedor (cerrador)", list(owners), format_func=owners.get,
-                                  index=list(owners).index(user["id"]) if user["id"] in owners else 0)
-        payment = st.text_input("Forma de pago", placeholder="Pago único, 2 cuotas de $475.000…")
-        consent = st.checkbox("Cuento con la autorización de tratamiento de datos (Ley 1581 de 2012)")
-        if st.form_submit_button("Guardar"):
-            if not company.strip():
-                st.error("El nombre de la empresa es obligatorio.")
-            elif not consent:
-                st.error("Se requiere la autorización de datos (Ley 1581) antes de registrar contactos.")
-            else:
-                one_time, monthly, care_forced = rules.sale_values(parameters, product, setup, care)
-                sale_id = pending_id("sale", "VTA")
-                row = {
-                    "venta_id": sale_id, "empresa_nombre": company.strip()[:200], "contacto_nombre": contact.strip()[:200],
-                    "telefono": phone.strip()[:40], "correo_cliente": email.strip()[:200], "ciudad": city.strip()[:100],
-                    "segmento": segment, "cumple_filtro_3de4": sum(answers) >= 3, "etapa_embudo": stage, "producto": product,
-                    "incluye_setup": setup, "incluye_care": care or care_forced, "valor_unico_cop": one_time,
-                    "valor_mensual_cop": monthly, "forma_pago": payment.strip()[:100], "monto_recaudado_cop": 0,
-                    "orden_cierre_mes": "", "autorizacion_datos_1581": True, "fecha_creacion": today().isoformat(),
-                    "fecha_cierre": "", "vendedor_id": seller, "covendedor_id": "",
-                }
-                if attempt(ctx, lambda: write_change(
-                    ctx.store, user, "2_Clientes_Ventas", lambda frame: append_unique(frame, "venta_id", row),
-                    "crear venta", sale_id, f"Etapa: {stage}",
-                    check=lambda sheets, fresh: auth.check_create_sale(fresh, seller)), clear="sale", ok="Prospecto registrado"):
-                    st.rerun()
-
-
-def _stage_form(ctx):
-    data, user = ctx.data, ctx.user
-    sales = data["2_Clientes_Ventas"]
-    mine = sales if auth.is_leader(user) else filter_rows(sales, lambda r: user["id"] in (text(r["vendedor_id"]), text(r["covendedor_id"])) and text(r["etapa_embudo"]) not in CLOSED_STAGES)
-    if mine.empty:
-        st.caption("No tienes ventas editables. Registra un prospecto a tu nombre primero.")
-        return
-    stages = SALE_STAGES if auth.is_leader(user) else SALE_STAGES[:4] + ("Perdido",)
-    with st.form("update-sale"):
-        sale_id = st.selectbox("Venta", [text(v) for v in mine["venta_id"]], format_func=lambda v: sale_label(sales, v))
-        stage = st.selectbox("Nueva etapa", stages)
-        if not auth.is_leader(user):
-            st.caption("El cierre (etapa 5) lo confirma una persona líder cuando entra el pago a la cuenta del CEO.")
-        if st.form_submit_button("Guardar etapa"):
-            closing = stage in CLOSED_STAGES
-
-            def update(frame):
-                changes = {"etapa_embudo": stage}
-                current = frame[frame["venta_id"].map(text) == sale_id]
-                if closing and not current.empty and not text(current.iloc[0]["fecha_cierre"]):
-                    month = today().strftime("%Y-%m")
-                    closed = frame[frame["fecha_cierre"].map(text).str.startswith(month)]
-                    changes.update({"fecha_cierre": today().isoformat(), "orden_cierre_mes": len(closed) + 1})
-                return replace_values(frame, "venta_id", sale_id, changes)
-
-            if attempt(ctx, lambda: write_change(
-                ctx.store, user, "2_Clientes_Ventas", update, "actualizar venta", sale_id, f"Etapa: {stage}",
-                check=lambda sheets, fresh: auth.check_edit_sale(sheets, fresh, sale_id, {"etapa_embudo": stage}),
-            ), ok="Etapa actualizada"):
-                if closing:
-                    st.balloons()
-                st.rerun()
-
-
-def _payment_form(ctx):
-    data, user = ctx.data, ctx.user
-    sales = data["2_Clientes_Ventas"]
+def _board(ctx, sales):
     if sales.empty:
+        st.info("Todavía no hay ventas visibles para ti. Crea el primer prospecto con «➕ Nuevo prospecto»: el sistema calcula el precio, el Care y las cuotas.")
         return
-    st.caption("Registra solo pagos que ya entraron a la cuenta del CEO, con soporte escrito. Las mensualidades de SAVA Care no comisionan.")
-    with st.form(form_key("payment")):
-        sale_id = st.selectbox("Venta", [text(v) for v in sales["venta_id"]], format_func=lambda v: sale_label(sales, v))
-        concept = st.selectbox("Concepto", PAYMENT_CONCEPTS)
-        amount = st.number_input("Monto recibido (COP)", min_value=0.0, step=10000.0)
-        paid_on = st.date_input("Fecha de pago", value=today())
-        notes = st.text_input("Notas (soporte, cuota…)")
-        if st.form_submit_button("Registrar pago"):
-            if amount <= 0:
-                st.error("El monto debe ser mayor que 0.")
-                return
-            pago_id = pending_id("payment", "PAG")
-            row = {"pago_id": pago_id, "venta_id": sale_id, "fecha_pago": paid_on.isoformat(), "monto_cop": amount,
-                   "concepto": concept, "registrado_por_id": user["id"], "notas": notes.strip()[:300]}
-
-            def mutate(sheets, fresh_user):
-                if not (sheets["2_Clientes_Ventas"]["venta_id"].map(text) == sale_id).any():
-                    raise DataError("La venta ya no existe.")
-                before = len(sheets["8_Pagos"])
-                sheets["8_Pagos"] = append_unique(sheets["8_Pagos"], "pago_id", row)
-                if len(sheets["8_Pagos"]) > before:  # idempotente: un reintento no suma dos veces
-                    sales_ = sheets["2_Clientes_Ventas"]
-                    current = to_number(sales_[sales_["venta_id"].map(text) == sale_id].iloc[0]["monto_recaudado_cop"]) or 0.0
-                    sheets["2_Clientes_Ventas"] = replace_values(sales_, "venta_id", sale_id, {"monto_recaudado_cop": current + amount})
-
-            if attempt(ctx, lambda: write_multi(
-                ctx.store, user, mutate, "registrar pago", pago_id, f"{concept}: {cop(amount)}", modulo="8_Pagos",
-                check=lambda sheets, fresh: auth.check_register_payment(fresh)), clear="payment", ok="Pago registrado"):
-                st.rerun()
+    _kpis(ctx, sales)
+    leader = auth.is_leader(ctx.user)
+    stages = SALE_STAGES[:5]
+    for column, stage in zip(st.columns(len(stages)), stages):
+        in_stage = sales[sales["etapa_embudo"].map(text) == stage]
+        color = STAGE_COLOR[stage]
+        with column:
+            st.markdown(f'<div class="kb-col" style="border-top:4px solid {color}"><span>{stage.split(". ", 1)[-1]}</span>'
+                        f'<span class="count" style="background:{color}">{len(in_stage)}</span></div>', unsafe_allow_html=True)
+            for _, sale in in_stage.iterrows():
+                _card(ctx, sale, leader, color)
+    stage_text = sales["etapa_embudo"].map(text)
+    later = sales[stage_text.isin(("6. Instalación", "7. SAVA Care"))]
+    st.caption(f"En instalación o Care: {len(later)} · Perdidas: {int((stage_text == 'Perdido').sum())}")
+    for _, sale in later.iterrows():
+        _card(ctx, sale, leader, STAGE_COLOR[text(sale["etapa_embudo"])], compact=True)
 
 
-def _proposal_form(ctx):
+def _card(ctx, sale, leader, color, compact=False):
+    sale_id = text(sale["venta_id"])
+    value = to_number(sale["valor_unico_cop"])
+    seller = person_name(ctx.data["1_Usuarios"], sale["vendedor_id"]) if text(sale["vendedor_id"]) else "Sin vendedor"
+    theme.info_card(text(sale["empresa_nombre"]), f"{text(sale['producto'])} · {seller}", cop(value) if value else "", accent=color)
+    if value and text(sale["etapa_embudo"]) in CLOSED_STAGES:
+        pending = actions.pending_amount(sale, ctx.data["8_Pagos"])
+        st.progress(min(1.0, max(0.0, 1 - pending / value)), text="Cobrado" if pending <= 0 else f"Falta {cop(pending)}")
+    if compact:
+        return
+    for action in pipeline.available_actions(sale, leader):
+        meta = pipeline.ACTIONS[action]
+        if st.button(f"{meta['icon']} {meta['label']}", key=f"qa-{sale_id}-{action}", type="primary" if action == "cerrar" else "secondary"):
+            dialogs.advance_dialog(ctx, sale_id, action)
+
+
+# --- Tabla con filtros y edición en línea -----------------------------------------------------------------------
+
+def _table(ctx, sales):
+    data = ctx.data
+    if sales.empty:
+        st.info("Aún no hay ventas.")
+        return
+    left, right = st.columns([3, 2])
+    with left:
+        stage_filter = tables.pill_filter("Etapa", [tables.with_emoji(s, tables.STAGE_EMOJI) for s in SALE_STAGES], key="sv_filter_stage")
+    with right:
+        needle = st.text_input("Buscar empresa o decisor", key="sv_search", placeholder="Ferretería, Ana…").strip().lower()
+    view = sales.copy()
+    if stage_filter:
+        wanted = {tables.strip_emoji(s, tables.STAGE_EMOJI) for s in stage_filter}
+        view = view[view["etapa_embudo"].map(text).isin(wanted)]
+    if needle:
+        view = view[[needle in (text(r["empresa_nombre"]) + " " + text(r["contacto_nombre"])).lower() for _, r in view.iterrows()]] if len(view) else view
+
+    def collected_pct(row):
+        value = to_number(row["valor_unico_cop"])
+        if text(row["etapa_embudo"]) in CLOSED_STAGES and value:
+            return round(100 * (1 - actions.pending_amount(row, data["8_Pagos"]) / value))
+        return None
+
+    frame = pd.DataFrame({
+        "venta_id": view["venta_id"].map(text), "Empresa": view["empresa_nombre"].map(text),
+        "Etapa": view["etapa_embudo"].map(lambda v: tables.with_emoji(v, tables.STAGE_EMOJI)), "Producto": view["producto"].map(text),
+        "Valor (COP)": view["valor_unico_cop"].map(tables.number_or_none), "Cobro": [collected_pct(r) for _, r in view.iterrows()],
+        "Vendedor": view["vendedor_id"].map(lambda v: person_name(data["1_Usuarios"], v) if text(v) else ""),
+        "Decisor": view["contacto_nombre"].map(text), "Teléfono": view["telefono"].map(text), "Forma de pago": view["forma_pago"].map(text),
+        "Cierre": view["fecha_cierre"].map(tables.to_date),
+    })
+    config = {"venta_id": None, "Valor (COP)": tables.money_column("Valor (COP)"), "Cobro": tables.progress_column("Cobro"), "Cierre": tables.date_column("Cierre")}
+    changes = tables.editable_table(frame, "venta_id", list(INLINE_FIELDS), config, "sv_editor")
+    if tables.save_bar(changes):
+        mapped = {row_id: {INLINE_FIELDS[c]: v for c, v in cols.items()} for row_id, cols in changes.items()}
+        if attempt(ctx, lambda: actions.apply_inline_changes(
+                ctx.store, ctx.user, "2_Clientes_Ventas", "venta_id", mapped,
+                lambda sheets, fresh, rid, cols: auth.check_edit_sale(sheets, fresh, rid, cols), "edición en línea de ventas"), ok="Cambios guardados"):
+            st.rerun()
+    st.caption("La etapa cambia con los botones del Tablero comercial (así se crean solas las tareas y reuniones que siguen).")
+
+
+# --- Propuestas --------------------------------------------------------------------------------------------------
+
+def _proposals(ctx, sales):
     data, user = ctx.data, ctx.user
-    sales = data["2_Clientes_Ventas"]
-    editable = filter_rows(sales, lambda r: auth.is_leader(user) or user["id"] in (text(r["vendedor_id"]), text(r["covendedor_id"])))
-    if editable.empty:
-        st.caption("Registra un prospecto a tu nombre para generar su propuesta.")
+    mine = sales[[auth.is_leader(user) or user["id"] in (text(r["vendedor_id"]), text(r["covendedor_id"])) for _, r in sales.iterrows()]] if len(sales) else sales
+    if mine.empty:
+        st.caption("Registra un prospecto a tu nombre para generar su propuesta con precios automáticos.")
         return
-    sale_id = st.selectbox("Venta", [text(v) for v in editable["venta_id"]], format_func=lambda v: sale_label(sales, v), key="proposal-sale")
-    sale = editable[editable["venta_id"].map(text) == sale_id].iloc[0]
+    sale_id = st.selectbox("Venta", [text(v) for v in mine["venta_id"]], format_func=lambda v: sale_label(sales, v), key="proposal-sale")
+    sale = mine[mine["venta_id"].map(text) == sale_id].iloc[0]
     parameters = rules.read_parameters(data["0_Parametros"])
     seller = person_name(data["1_Usuarios"], sale["vendedor_id"]) if text(sale["vendedor_id"]) else user["nombre"]
+    lines, care = proposal_lines(sale, parameters)
+    for concept, _, value in lines:
+        theme.info_card(concept, "Pago único", cop(value) if value else "A cotizar")
+    if care:
+        theme.info_card("SAVA Care", "Mensualidad", cop(care) + " / mes", accent="#22C55E")
+    left, right = st.columns(2)
     try:
         content = build_proposal(sale, parameters, seller, today().strftime("%d/%m/%Y"))
+        left.download_button("📄 Descargar propuesta (.docx)", content, file_name=f"Propuesta SAVA - {text(sale['empresa_nombre'])[:40]}.docx", type="primary",
+                             mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document")
     except Exception as exc:
-        st.error(f"No se pudo generar la propuesta ({type(exc).__name__}).")
+        left.error(f"No se pudo generar la propuesta ({type(exc).__name__}).")
+    if integrations.google_ready(ctx):
+        if right.button("🧾 Crear en Google Docs (vinculada al cliente)", key="proposal-gdoc"):
+            url = integrations.create_proposal_doc(ctx, sale)
+            if url:
+                st.link_button("Abrir en Google Docs", url)
+    else:
+        right.caption("Conecta Google Workspace para crear la propuesta como Google Doc con un clic.")
+    st.caption("Usa los precios de la venta o la lista oficial de 0_Parametros. Revísala antes de enviarla; los descuentos solo los aprueba la dirección.")
+
+
+# --- Pagos (solo dirección) -------------------------------------------------------------------------------------
+
+def _payments(ctx):
+    payments, sales, users = ctx.data["8_Pagos"], ctx.data["2_Clientes_Ventas"], ctx.data["1_Usuarios"]
+    if payments.empty:
+        st.info("Aún no hay pagos registrados. Usa «💰 Registrar pago» cuando el dinero entre a la cuenta del CEO.")
         return
-    st.download_button("Descargar propuesta (.docx)", content, file_name=f"Propuesta SAVA - {text(sale['empresa_nombre'])[:40]}.docx",
-                       mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document")
-    st.caption("Usa los precios de la venta o, si faltan, la lista oficial de 0_Parametros. Revísala antes de enviarla; los descuentos solo los aprueba la dirección.")
+    ordered = payments.assign(_d=payments["fecha_pago"].map(text)).sort_values("_d", ascending=False)
+    frame = pd.DataFrame({
+        "Fecha": ordered["fecha_pago"].map(tables.to_date), "Cliente": ordered["venta_id"].map(lambda v: sale_label(sales, v)),
+        "Concepto": ordered["concepto"].map(text), "Monto (COP)": ordered["monto_cop"].map(tables.number_or_none),
+        "Registró": ordered["registrado_por_id"].map(lambda v: person_name(users, v)), "Notas": ordered["notas"].map(text),
+    })
+    st.dataframe(frame, hide_index=True, column_config={"Fecha": tables.date_column("Fecha"), "Monto (COP)": tables.money_column("Monto (COP)")})
+    st.caption(f"Total registrado: {cop(sum(to_number(v) or 0.0 for v in payments['monto_cop']))}")

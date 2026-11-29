@@ -4,11 +4,11 @@ from datetime import date
 import pandas as pd
 import streamlit as st
 
-from sava_app import auth, insights, monthly, payroll, personal, rules, theme
+from sava_app import actions, auth, dialogs, insights, monthly, payroll, personal, rules, tables, theme
 from sava_app.crypto import PERSONAL_FIELDS, CryptoError
 from sava_app.data import DataError, append_unique, replace_values, verify_log_chain, write_audit, write_change
 from sava_app.schema import (
-    ROLES, SCHEMA_VERSION, META_INDICATORS, serialize_workbook, text, to_number, truthy,
+    SCHEMA_VERSION, META_INDICATORS, serialize_workbook, text, to_number, truthy,
 )
 from sava_app.ui import active_users, attempt, cop, form_key, kpi_row, pending_id, person_name, show_table, today
 
@@ -67,47 +67,12 @@ def audit_view(ctx):
 # --- Equipo --------------------------------------------------------------------------------
 
 def team_view(ctx):
-    data, user = ctx.data, ctx.user
-    users = data["1_Usuarios"]
-    tab_people, tab_add, tab_manage = st.tabs(["Personas", "Agregar persona", "Gestionar una persona"])
-    tab_people.__enter__()
-    team = users.drop(columns=["password_hash"]).copy()
-    team["honorarios_mes_cop"] = team["honorarios_mes_cop"].map(lambda v: cop(to_number(v)) if to_number(v) else "")
-    team["activo"] = team["activo"].map(lambda v: "Sí" if truthy(v) else "No")
-    show_table(team, ["user_id", "nombre_completo", "rol", "area", "contrato_cps", "honorarios_mes_cop", "fecha_inicio", "fecha_baja", "activo"],
-               {"user_id": "ID", "nombre_completo": "Nombre", "rol": "Rol", "area": "Área", "contrato_cps": "Contrato",
-                "honorarios_mes_cop": "Honorarios/mes", "fecha_inicio": "Inicio", "fecha_baja": "Baja", "activo": "Activo"})
-    tab_people.__exit__(None, None, None)
-    parameters = rules.read_parameters(data["0_Parametros"])
-    with tab_add:
-        with st.form(form_key("user")):
-            name, email = st.text_input("Nombre completo"), st.text_input("Correo OIDC (no se crean contraseñas)")
-            role = st.selectbox("Rol", ROLES, index=1)
-            area, contract = st.text_input("Área"), st.text_input("Contrato CPS (ej. SAVA-CPS-2026-007)")
-            fee = st.number_input("Honorarios al mes (COP)", min_value=0.0, step=10000.0,
-                                  value=float(to_number(parameters.get("contratista.honorarios_mes_cop")) or 130000.0))
-            hours = st.number_input("Horas/mes base", min_value=0.0, max_value=300.0,
-                                    value=float(to_number(parameters.get("contratista.horas_mes_base")) or 10.0))
-            start = st.date_input("Fecha de inicio", value=today())
-            if st.form_submit_button("Agregar"):
-                normalized = email.strip().lower()
-                if not name.strip() or "@" not in normalized:
-                    st.error("Indica nombre y un correo válido.")
-                else:
-                    user_id = pending_id("user", "USR")
-
-                    def add(frame):
-                        if frame["correo"].map(lambda v: text(v).lower()).eq(normalized).any():
-                            raise DataError("Ese correo ya está registrado.")
-                        return append_unique(frame, "user_id", {
-                            "user_id": user_id, "nombre_completo": name.strip()[:150], "contrato_cps": contract.strip()[:50],
-                            "rol": role, "area": area.strip()[:100], "correo": normalized, "password_hash": "",
-                            "horas_mes_base": hours, "activo": True, "honorarios_mes_cop": fee,
-                            "fecha_inicio": start.isoformat(), "fecha_baja": ""})
-
-                    if attempt(ctx, lambda: write_change(ctx.store, user, "1_Usuarios", add, "agregar usuario", user_id, f"Rol: {role}",
-                                                         check=lambda s, f: auth.check_leader(f)), clear="user", ok="Persona agregada"):
-                        st.rerun()
+    users = ctx.data["1_Usuarios"]
+    if st.button("➕ Agregar persona", type="primary", key="tm_new"):
+        dialogs.person_dialog(ctx)
+    tab_people, tab_manage = st.tabs(["Personas", "Gestionar una persona"])
+    with tab_people:
+        _people_table(ctx, users)
     people = {text(r["user_id"]): text(r["nombre_completo"]) for _, r in users.iterrows()}
     if not people:
         return
@@ -119,6 +84,33 @@ def team_view(ctx):
     _confidential(ctx, target, people[target])
     _offboarding(ctx, target, people, row)
     tab_manage.__exit__(None, None, None)
+
+
+PEOPLE_INLINE = {"Área": "area", "Contrato": "contrato_cps", "Honorarios/mes": "honorarios_mes_cop", "Horas base": "horas_mes_base"}
+
+
+def _people_table(ctx, users):
+    """Tabla del equipo con edición en línea de los datos laborales (solo dirección)."""
+    pending = int(users["correo"].map(lambda v: text(v).endswith("@sava.invalid")).sum())
+    if pending:
+        theme.alert_card("warning", f"{pending} persona(s) sin correo de Google: no pueden iniciar sesión",
+                         "Escríbelo en «Gestionar una persona → Editar datos laborales».")
+    frame = pd.DataFrame({
+        "user_id": users["user_id"].map(text), "Nombre": users["nombre_completo"].map(text), "Rol": users["rol"].map(text),
+        "Área": users["area"].map(text), "Contrato": users["contrato_cps"].map(text),
+        "Honorarios/mes": users["honorarios_mes_cop"].map(tables.number_or_none), "Horas base": users["horas_mes_base"].map(tables.number_or_none),
+        "Inicio": users["fecha_inicio"].map(tables.to_date),
+        "Acceso": users.apply(lambda r: "⛔ Sin acceso" if not truthy(r["activo"]) else ("⏳ Correo pendiente" if text(r["correo"]).endswith("@sava.invalid") else "✅ Activo"), axis=1),
+    })
+    config = {"user_id": None, "Honorarios/mes": tables.money_column("Honorarios/mes (COP)"), "Inicio": tables.date_column("Inicio"),
+              "Horas base": st.column_config.NumberColumn("Horas base", min_value=0.0, max_value=300.0, step=1.0)}
+    changes = tables.editable_table(frame, "user_id", list(PEOPLE_INLINE), config, "tm_editor")
+    if tables.save_bar(changes):
+        mapped = {rid: {PEOPLE_INLINE[c]: v for c, v in cols.items()} for rid, cols in changes.items()}
+        if attempt(ctx, lambda: actions.apply_inline_changes(
+                ctx.store, ctx.user, "1_Usuarios", "user_id", mapped, lambda sheets, fresh, rid, cols: auth.check_leader(fresh),
+                "edición en línea de personas"), ok="Cambios guardados"):
+            st.rerun()
 
 
 def _edit_person(ctx, row):
@@ -238,9 +230,10 @@ def _open_period(ctx, period):
         "horas_extra_cop": "Horas extra", "total_cop": "Total"})
     if not rows.empty:
         shown = rows.drop(columns="user_id").copy()
-        for column in ("Honorarios", "Comisión", "Bono equipo", "Horas extra", "Total"):
-            shown[column] = shown[column].map(cop)
-        st.dataframe(shown, hide_index=True)
+        total = max(1, int(shown["Total"].max()))
+        shown["Peso"] = (100 * shown["Total"] / total).round().astype(int)
+        money = {c: tables.money_column(f"{c} (COP)") for c in ("Honorarios", "Comisión", "Bono equipo", "Horas extra", "Total")}
+        st.dataframe(shown, hide_index=True, column_config=money | {"Peso": tables.progress_column("Frente al mayor pago")})
         st.download_button("Descargar liquidación (CSV)", rows.drop(columns="user_id").to_csv(index=False).encode("utf-8"),
                            file_name=f"liquidacion-{period}.csv", mime="text/csv")
     _close_month_box(ctx, period)
@@ -248,18 +241,33 @@ def _open_period(ctx, period):
 
 def _close_month_box(ctx, period):
     today_ = today()
-    theme.section("Cierre mensual", "archiva el detalle y deja lo esencial")
+    theme.section("Cierre mensual asistido", "revisión previa, resumen ejecutivo y cierre")
     if period >= f"{today_.year:04d}-{today_.month:02d}":
         st.caption("Solo se puede cerrar un mes ya terminado.")
         return
+    issues = monthly.pre_checks(ctx.data, period)
+    blocking = [m for level, m in issues if level == "error"]
+    if issues:
+        st.markdown("**Revisión previa**")
+        for level, message in issues:
+            theme.alert_card(level, message)
+    else:
+        theme.alert_card("success", "Revisión previa sin pendientes: todo listo para cerrar.")
+    summary = monthly.executive_summary(ctx.data, period)
+    if summary:
+        with st.container(border=True):
+            st.markdown(summary)
+        st.download_button("Descargar resumen (.md)", summary.encode("utf-8"), file_name=f"resumen-{period}.md", mime="text/markdown")
     info = monthly.preview(ctx.data, period)
     if info["filas_a_archivar"]:
         st.write("Se archivarán en `archivo/%s.xlsx`: " % period + ", ".join(f"{n.split('_', 1)[1]}: {c}" for n, c in info["filas_a_archivar"].items()))
     else:
         st.write("No hay filas para archivar; se registrará el resumen y la liquidación.")
     st.caption("Antes de borrar del libro activo, el archivo se sube, se relee y se verifica. Si los datos cambian durante el cierre, se aborta sin borrar nada.")
-    sure = st.checkbox("Entiendo que el detalle del mes se mueve al archivo y el libro activo queda con lo esencial", key=f"close-sure-{period}")
-    if st.button(f"Cerrar {period}", type="primary", disabled=not sure, key=f"close-{period}"):
+    sure = st.checkbox("Revisé el resumen y entiendo que el detalle del mes se mueve al archivo", key=f"close-sure-{period}", disabled=bool(blocking))
+    if blocking:
+        st.caption("Resuelve los errores de la revisión previa para habilitar el cierre.")
+    if st.button(f"Cerrar {period}", type="primary", disabled=not sure or bool(blocking), key=f"close-{period}"):
         result = attempt(ctx, lambda: monthly.close_month(ctx.store, ctx.user, period, today_))
         if result:
             st.success(f"Mes {period} cerrado. Archivo: {result['archivo']} ({result['bytes_archivo'] // 1024} KB).")
@@ -315,18 +323,17 @@ def admin_view(ctx):
                 st.rerun()
     visible = params[~params["clave"].map(text).str.startswith(auth.GOAL_PREFIX)]
     if not visible.empty:
-        show_table(visible, ["clave", "valor", "descripcion"])
-        with st.expander("Cambiar un valor (precios, porcentajes, metas)"):
-            with st.form("edit-param"):
-                key = st.selectbox("Parámetro", [text(v) for v in visible["clave"]])
-                value = st.text_input("Nuevo valor")
-                if st.form_submit_button("Guardar valor"):
-                    if not value.strip():
-                        st.error("Escribe un valor.")
-                    elif attempt(ctx, lambda: write_change(
-                            ctx.store, user, "0_Parametros", lambda f: replace_values(f, "clave", key, {"valor": value.strip()[:200]}),
-                            "cambiar parámetro", key, f"{key} actualizado", check=lambda s, f: auth.check_leader(f)), ok="Valor actualizado"):
-                        st.rerun()
+        st.caption("Edita el valor directamente en la tabla (precios, porcentajes, metas) y guarda los cambios juntos.")
+        frame = pd.DataFrame({"clave": visible["clave"].map(text), "Valor": visible["valor"].map(text), "Descripción": visible["descripcion"].map(text)})
+        changes = tables.editable_table(frame, "clave", ["Valor"], {"clave": st.column_config.TextColumn("Parámetro")}, "pm_editor")
+        if tables.save_bar(changes):
+            mapped = {rid: {"valor": str(cols["Valor"]).strip()[:200]} for rid, cols in changes.items()}
+            if any(not v["valor"] for v in mapped.values()):
+                st.error("Un valor no puede quedar vacío.")
+            elif attempt(ctx, lambda: actions.apply_inline_changes(
+                    ctx.store, user, "0_Parametros", "clave", mapped, lambda sheets, fresh, rid, cols: auth.check_leader(fresh),
+                    "edición en línea de parámetros"), ok="Parámetros actualizados"):
+                st.rerun()
     tab_params.__exit__(None, None, None)
     with tab_goals:
         _goals_admin(ctx)
