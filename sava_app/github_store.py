@@ -159,12 +159,13 @@ class GitHubWorkbookStore:
         return StoreError(f"La API de GitHub respondió HTTP {code}.", status=code)
 
     # --- Repositorio --------------------------------------------------------------------
-    def verify_private_repository(self):
+    def verify_private_repository(self, require_push=True):
         _, repo = self._request("GET", self._repo_url, what="el repositorio de datos configurado")
         if repo.get("private") is not True:
             raise StoreError("El repositorio de datos no es privado; se bloqueó el acceso para proteger la información.")
         permissions = repo.get("permissions")
-        if isinstance(permissions, dict) and permissions.get("push") is False:
+        # El GITHUB_TOKEN de Actions informa push=false aunque el workflow tenga contents: write; la CLI lo omite.
+        if require_push and isinstance(permissions, dict) and permissions.get("push") is False:
             raise StoreError("El token puede leer pero no escribir en el repositorio privado (falta Contents: Read and write).")
         self._request(
             "GET", f"{self._repo_url}/branches/{urllib.parse.quote(self.branch, safe='')}",

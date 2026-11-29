@@ -53,7 +53,7 @@ def run(argv, store=None, out=print):
         return 0
     store = store or store_from_env()
     try:
-        store.verify_private_repository()
+        store.verify_private_repository(require_push=False)
         if args.command == "migrate":
             result = store.update_workbook(lambda sheets: sheets)
             out(f"Migración: {result.status} (intentos: {result.attempts}).")
