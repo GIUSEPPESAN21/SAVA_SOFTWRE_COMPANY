@@ -420,7 +420,7 @@ def inline_table(rows, columns, state_key, row_key="id", can_edit=None, page_siz
     limit = st.session_state.get(f"{state_key}__limit", page_size)
     widths = [column.get("w", 1) for column in columns]
     template = " ".join(f"{w}fr" for w in widths)
-    cells = {}
+    cells, deleted = {}, []
     with st.container(border=True, key=f"itbl-{state_key}"):
         st.markdown(f'<div class="it-head" style="grid-template-columns:{template}">'
                     + "".join(f'<span class="{"num" if c.get("kind") in ("money", "number") else ""}">{escape(c["label"])}</span>' for c in columns)
@@ -431,13 +431,20 @@ def inline_table(rows, columns, state_key, row_key="id", can_edit=None, page_siz
             line = st.columns(widths, gap="small", vertical_alignment="center")
             for slot, column in zip(line, columns):
                 editable = column.get("edit") and (allowed is True or (isinstance(allowed, (set, frozenset)) and column["key"] in allowed))
-                if editable:
+                if editable and column["edit"] == "delete":
+                    with slot.popover("", icon=":material/delete:", help="Eliminar"):
+                        st.caption("¿Eliminar definitivamente? Queda registrado en la auditoría.")
+                        if st.button("Eliminar", type="primary", key=f"it_{state_key}_{row_id}_del", use_container_width=True):
+                            deleted.append(row_id)
+                elif editable:
                     key = f"it_{state_key}_{row_id}_{column['key']}"
                     cells[key] = (row_id, column, row.get(column["key"]))
                     with slot:
                         _inline_widget(column, row.get(column["key"]), key, state_key)
                 else:
-                    slot.markdown(f'<div class="it-cell">{_cell_html(column, row.get(column["key"]), row)}</div>', unsafe_allow_html=True)
+                    if column.get("edit") != "delete":
+                        shown = row.get(column.get("display", column["key"]))
+                        slot.markdown(f'<div class="it-cell">{_cell_html(column, shown, row)}</div>', unsafe_allow_html=True)
         if len(rows) > limit:
             if st.button(f"Ver más ({len(rows) - limit} restantes)", key=f"{state_key}__more"):
                 st.session_state[f"{state_key}__limit"] = limit + page_size
@@ -454,6 +461,8 @@ def inline_table(rows, columns, state_key, row_key="id", can_edit=None, page_siz
             new = _num(new)
         if _cmp(kind, new) != _cmp(kind, original) and not (kind in ("money", "pct", "number") and new is None and original not in (None, "")):
             changes.setdefault(row_id, {})[column["key"]] = new
+    for row_id in deleted:
+        changes[row_id] = {"__delete__": True}
     return changes
 
 

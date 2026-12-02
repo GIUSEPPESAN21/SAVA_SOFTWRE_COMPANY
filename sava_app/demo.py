@@ -129,7 +129,7 @@ def _seed_documents(store):
     frame = store._wb["4_Documentos_Venta"]
     for doc_id, kind, name, content, sale_id in (
             ("DOC-DEMO-W", "Propuesta", "Propuesta SAVA - Ferretería Demo.docx", word.getvalue(), sale),
-            ("DOC-DEMO-X", "Institucional (equipo)", "SAVA - Indicadores del mes.xlsx", excel.getvalue(), "")):
+            ("DOC-DEMO-X", "Plantilla (equipo)", "SAVA - Plantilla Cotización.xlsx", excel.getvalue(), "")):
         path = f"documentos/{sale_id or 'institucional'}/{doc_id}__{name.replace(' ', '_')}"
         store._files[path] = content
         frame = append_unique(frame, "doc_id", {"doc_id": doc_id, "venta_id": sale_id, "tipo_documento": kind, "nombre_archivo": name,

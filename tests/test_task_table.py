@@ -54,10 +54,8 @@ class TitleEditTests(unittest.TestCase):
         tasks = self.fake.workbook()["3_Tareas"]
         return text(tasks[tasks["tarea_id"] == task_id].iloc[0]["titulo"])
 
-    def test_creator_and_leader_can_rename_with_trim_and_length_limit(self):
-        with self.assertRaisesRegex(AccessError, "no creaste"):  # asignada (no creada) por la persona: solo estado y horas
-            self.edit(EMP1, {"TSK-1": {"titulo": "Otro título"}})
-        self.edit(LEADER, {"TSK-1": {"titulo": "  Visitar Ferretería Central  "}})
+    def test_owner_and_leader_can_rename_with_trim_and_length_limit(self):
+        self.edit(EMP1, {"TSK-1": {"titulo": "  Visitar Ferretería Central  "}})  # su perfil: edita sus tareas
         self.assertEqual(self.title("TSK-1"), "Visitar Ferretería Central")
         self.edit(LEADER, {"TSK-2": {"titulo": "x" * 500}})
         self.assertEqual(len(self.title("TSK-2")), 200)
@@ -139,7 +137,8 @@ class TaskScreenTests(unittest.TestCase):
         self.assertIn("Tarea de Dos", text_)
 
     def test_employee_sees_only_her_own_tasks_in_list_and_counts(self):
-        text_ = rendered_text(self.open("empleado"))
+        app = self.open("empleado")
+        text_ = rendered_text(app) + self.list_html(app)
         self.assertIn("Tarea de Uno", text_)
         self.assertNotIn("Tarea de Dos", text_)
 

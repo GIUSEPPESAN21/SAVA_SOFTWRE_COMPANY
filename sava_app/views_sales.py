@@ -17,6 +17,9 @@ INLINE_FIELDS = {"Decisor": "contacto_nombre", "Teléfono": "telefono", "Forma d
 def sales_view(ctx):
     sales = ctx.data["2_Clientes_Ventas"]
     leader = auth.is_leader(ctx.user)
+    if not leader and len(sales):  # perfil personal: en Ventas solo aparecen SUS ventas
+        me = ctx.user["id"]
+        sales = sales[[me in (text(r["vendedor_id"]), text(r["covendedor_id"])) for _, r in sales.iterrows()]]
     clicks = page_actions(ctx, [(":material/person_add: Nuevo prospecto", "sv_new", "primary")]
                           + ([(":material/payments: Registrar pago", "sv_pay", "secondary")] if leader else []))
     if clicks[0]:
@@ -139,22 +142,26 @@ def _table(ctx, sales):
              "valor": to_number(r["valor_unico_cop"]), "cobro": collected_pct(r),
              "vendedor": person_name(data["1_Usuarios"], r["vendedor_id"]) if text(r["vendedor_id"]) else "",
              "decisor": text(r["contacto_nombre"]), "telefono": text(r["telefono"]), "pago": text(r["forma_pago"]), "cierre": text(r["fecha_cierre"]),
+             "vendedor_id": text(r["vendedor_id"]),
              "owners": (text(r["vendedor_id"]), text(r["covendedor_id"])), "closed": text(r["etapa_embudo"]) in CLOSED_STAGES} for _, r in view.iterrows()]
+    sellers = {text(r["user_id"]): text(r["nombre_completo"]) for _, r in data["1_Usuarios"].iterrows() if text(r["nombre_completo"])}
     columns = [
-        {"key": "empresa", "label": "Cliente", "kind": "stack", "extra": "producto", "w": 2.4},
+        {"key": "empresa", "label": "Cliente", "kind": "stack", "extra": "producto", "w": 2.4, "edit": "text", "max_chars": 150},
         {"key": "etapa", "label": "Etapa", "kind": "pill", "tones": tables.STAGE_TONES, "strip_prefix": True, "w": 1.9},
-        {"key": "valor", "label": "Valor", "kind": "money", "w": 1.4},
+        {"key": "valor", "label": "Valor", "kind": "money", "w": 1.4, "edit": "money"},
         {"key": "cobro", "label": "Cobrado", "kind": "progress", "tone": "success", "w": 1.3},
-        {"key": "vendedor", "label": "Vendedor", "kind": "person", "w": 1.8},
+        {"key": "vendedor_id", "display": "vendedor", "label": "Vendedor", "kind": "person", "w": 1.8, "edit": "select",
+         "options": list(sellers), "format": lambda uid: sellers.get(uid, uid)},
         {"key": "decisor", "label": "Decisor", "w": 1.7, "edit": "text", "max_chars": 120},
         {"key": "telefono", "label": "Teléfono", "w": 1.4, "edit": "text", "max_chars": 40},
         {"key": "pago", "label": "Forma de pago", "w": 1.4, "edit": "text", "max_chars": 80},
         {"key": "cierre", "label": "Cierre", "kind": "date", "w": 1.2}]
-    changes = tables.inline_table(rows, columns, "sv", can_edit=lambda row: leader or (me in row["owners"] and not row["closed"]),
+    changes = tables.inline_table(rows, columns, "sv", can_edit=lambda row: True if leader else ({"decisor", "telefono", "pago"} if me in row["owners"] and not row["closed"] else False),
                                   empty=("No hay ventas con esos filtros", "Quita un filtro o crea un prospecto nuevo."), icon="search_off")
     st.caption("Decisor, teléfono y forma de pago se cambian en la tabla. La etapa avanza con los botones del Tablero comercial.")
     if changes:
-        fields = {"decisor": "contacto_nombre", "telefono": "telefono", "pago": "forma_pago"}
+        fields = {"decisor": "contacto_nombre", "telefono": "telefono", "pago": "forma_pago", "empresa": "empresa_nombre",
+                  "valor": "valor_unico_cop", "vendedor_id": "vendedor_id"}
         mapped = {rid: {fields[c]: value for c, value in cols.items()} for rid, cols in changes.items()}
         if attempt(ctx, lambda: actions.apply_inline_changes(
                 ctx.store, ctx.user, "2_Clientes_Ventas", "venta_id", mapped,
@@ -180,7 +187,14 @@ def _proposals(ctx, sales):
     if care:
         theme.info_card("SAVA Care", "Mensualidad", cop(care) + " / mes", accent="#22C55E")
     left, right = st.columns(2)
-    if left.button("Crear y guardar propuesta", type="primary", icon=":material/note_add:", key="proposal-save", use_container_width=True):
+    if not auth.is_leader(user):
+        try:
+            left.download_button("Descargar propuesta (.docx)", build_proposal(sale, parameters, seller, today().strftime("%d/%m/%Y")),
+                                 file_name=f"Propuesta SAVA - {text(sale['empresa_nombre'])[:40]}.docx", icon=":material/download:",
+                                 mime=editors.WORD_MIME, type="primary", use_container_width=True, key="proposal-dl-emp")
+        except Exception as exc:
+            left.error(f"No se pudo generar la propuesta ({type(exc).__name__}).")
+    elif left.button("Crear y guardar propuesta", type="primary", icon=":material/note_add:", key="proposal-save", use_container_width=True):
         try:
             content = build_proposal(sale, parameters, seller, today().strftime("%d/%m/%Y"))
         except Exception as exc:

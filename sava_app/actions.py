@@ -155,3 +155,25 @@ def apply_inline_changes(store, user, sheet, key, changes, row_check, action, no
 
     return write_multi(store, user, mutate, action, f"{len(changes)} fila(s)", f"Edición en línea: {', '.join(sorted({c for v in changes.values() for c in v}))}",
                        modulo=sheet)
+
+
+def delete_rows(store, user, sheet, key, ids, row_check, action, labels=None):
+    """Elimina filas en UN commit, autorizando cada una contra el workbook fresco; la bitácora guarda qué se borró."""
+    ids = [i for i in ids if i]
+    if not ids:
+        return None
+
+    def mutate(sheets, fresh_user):
+        for row_id in ids:
+            row_check(sheets, fresh_user, row_id)
+        frame = sheets[sheet]
+        sheets[sheet] = frame[~frame[key].map(text).isin(ids)].reset_index(drop=True)
+        from sava_app.schema import _FOREIGN_KEYS  # las filas que apuntaban a lo borrado quedan sin vínculo (no se pierden)
+        for child_sheet, child_column, parent_sheet, parent_column in _FOREIGN_KEYS:
+            if parent_sheet == sheet and parent_column == key and child_sheet in sheets:
+                child = sheets[child_sheet].astype(object)
+                child.loc[child[child_column].map(text).isin(ids), child_column] = ""
+                sheets[child_sheet] = child
+
+    names = "; ".join((labels or {}).get(i, i) for i in ids)
+    return write_multi(store, user, mutate, action, ", ".join(ids)[:200], f"Eliminado: {names}"[:300], modulo=sheet)

@@ -80,13 +80,16 @@ def store_document(ctx, doc_id, sale_id, doc_type, filename, content, notes=""):
 
 def store_proposal(ctx, sale, content):
     """La propuesta comercial queda guardada sola en los documentos de la venta (una por venta, se actualiza)."""
+    if not auth.is_leader(ctx.user):  # el equipo descarga la propuesta; guardarla en Documentos es de la dirección
+        return False
     sale_id = text(sale["venta_id"])
     return store_document(ctx, f"DOC-PROP-{sale_id.split('-')[-1]}", sale_id, "Propuesta",
                           f"Propuesta SAVA - {text(sale['empresa_nombre'])[:40]}.docx", content, "Generada por la app con la lista de precios oficial.")
 
 
 def can_write(document, user):
-    return auth.is_leader(user) or text(document.get("subido_por_id", "")) == user["id"]
+    """Solo la dirección gestiona y cambia documentos."""
+    return auth.is_leader(user)
 
 
 def update_document(ctx, document, content):

@@ -13,7 +13,7 @@ import pandas as pd
 
 from sava_app.schema import (
     CLIENT_EVENT_TYPES,
-    DOC_TEAM,
+    DOC_TEMPLATE,
     ROLE_LEADER,
     TEAM_EVENT_TYPES,
     filter_rows,
@@ -29,7 +29,7 @@ class AccessError(PermissionError):
 
 # Columnas de 2_Clientes_Ventas que una persona con rol Empleado puede ver (sin PII ni finanzas).
 EMPLOYEE_SALE_COLUMNS = (
-    "venta_id", "empresa_nombre", "ciudad", "segmento", "etapa_embudo", "producto",
+    "venta_id", "empresa_nombre", "ciudad", "segmento", "producto",  # sin etapa, valor ni vendedor: no ve el avance de otros
     "incluye_setup", "incluye_care",
 )
 # Columnas de 1_Usuarios visibles de otras personas para un Empleado (directorio mínimo).
@@ -155,8 +155,8 @@ def scope_workbook(workbook, user):
     uid = user["id"]
     tasks = visible_tasks(workbook["3_Tareas"], user)
     all_sales = workbook["2_Clientes_Ventas"].astype(object)
-    own_sales = _own_sale_ids(all_sales, uid)           # ventas que registró/cerró: ve todo el prospecto
-    task_sales = _sale_ids_of(tasks)                     # ventas ligadas a sus tareas: vista reducida
+    own_sales = _own_sale_ids(all_sales, uid)           # sus ventas: ve todo el prospecto
+    task_sales = _sale_ids_of(tasks)                     # cliente de una tarea suya (instalar, demo): solo datos del cliente
     sale_ids = own_sales | task_sales
     own = users["user_id"].map(text) == uid
     directory = users.copy()
@@ -169,7 +169,7 @@ def scope_workbook(workbook, user):
         if column not in EMPLOYEE_SALE_COLUMNS:
             sales.loc[reduced, column] = ""
     docs = workbook["4_Documentos_Venta"]
-    docs = docs[(docs["subido_por_id"].map(text) == uid) | (docs["tipo_documento"].map(text) == DOC_TEAM)].copy()
+    docs = docs[docs["tipo_documento"].map(text) == DOC_TEMPLATE].copy()  # el equipo solo ve las plantillas de venta
     workspace = workbook["5_Workspace_Google"]
     workspace = workspace[
         (workspace["creado_por_id"].map(text) == uid)
@@ -244,9 +244,6 @@ def check_edit_task(sheets, user, task_id, changes):
         raise AccessError("Solo una persona líder autoriza horas extra.")
     if "asignado_a_id" in changes and not is_leader(user):
         raise AccessError("Solo una persona líder reasigna tareas.")
-    if not is_leader(user) and text(match.iloc[0].get("creado_por_id", "")) != user["id"] \
-            and set(changes) - {"estado", "horas_reales", "fecha_completada", "comentarios"}:
-        raise AccessError("En una tarea que no creaste solo puedes cambiar el estado y las horas.")
 
 
 def check_event(sheets, user, responsable_id, sale_id):
@@ -279,22 +276,32 @@ def check_access_change(sheets, user, target_id, make_active):
             raise AccessError("No se puede desactivar a la última persona Líder activa.")
 
 
+def check_delete_task(sheets, user, task_id):
+    """La dirección elimina cualquier tarea; cada persona, las de su perfil (asignadas o creadas). Queda en la bitácora."""
+    tasks = sheets["3_Tareas"]
+    match = tasks[tasks["tarea_id"].map(text) == task_id]
+    if match.empty:
+        raise AccessError("La tarea ya no existe.")
+    if not can_edit_task(match.iloc[0], user):
+        raise AccessError("Solo puedes eliminar tareas de tu propio perfil.")
+
+
 def check_own_goals(user, owner_id):
     if owner_id != user["id"]:
         raise AccessError("Solo puedes editar tus propias metas.")
 
 
 def check_attach_document(sheets, user, sale_id):
-    if not sale_id:  # sin venta = documento institucional: solo la dirección
-        check_leader(user)
-    check_sale_access(sheets, user, sale_id)
+    """Solo la dirección gestiona documentos (subir, generar, reemplazar)."""
+    check_leader(user)
+    if sale_id:
+        check_sale_access(sheets, user, sale_id)
 
 
 def check_document_access(document, user):
-    if is_leader(user) or text(document.get("tipo_documento", "")) == DOC_TEAM:
+    if is_leader(user) or text(document.get("tipo_documento", "")) == DOC_TEMPLATE:
         return
-    if text(document.get("subido_por_id", "")) != user["id"]:
-        raise AccessError("No tienes acceso a este documento.")
+    raise AccessError("No tienes acceso a este documento.")
 
 
 def check_document_row(sheets, user, doc_id):
