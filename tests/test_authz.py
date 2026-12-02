@@ -46,7 +46,7 @@ class ReadScopeTests(unittest.TestCase):
         scoped = scope_workbook(self.workbook, EMP1)
         self.assertEqual(ids(scoped["3_Tareas"], "tarea_id"), ["TSK-1"])
         self.assertEqual(ids(scoped["2_Clientes_Ventas"], "venta_id"), ["VTA-1"])
-        self.assertEqual(ids(scoped["4_Documentos_Venta"], "doc_id"), ["DOC-1"])
+        self.assertEqual(ids(scoped["4_Documentos_Venta"], "doc_id"), [])  # solo ve plantillas de venta (aquí no hay)
         goals = [k for k in ids(scoped["0_Parametros"], "clave") if k.startswith("meta_personal.")]
         self.assertEqual(goals, ["meta_personal.USR-E1.01"])
         self.assertEqual(ids(scoped["5_Workspace_Google"], "ws_doc_id"), ["GWS-1"])
@@ -168,10 +168,12 @@ class WriteAuthorizationTests(unittest.TestCase):
             auth.check_own_goals(EMP1, "USR-E2")
         auth.check_own_goals(EMP1, "USR-E1")
 
-    def test_documents_are_private_to_uploader_and_leaders(self):
+    def test_only_leaders_open_documents_except_sales_templates(self):
         sheets = sample_workbook()
-        auth.check_document_row(sheets, EMP1, "DOC-1")
+        with self.assertRaises(AccessError):  # aunque lo haya subido, el equipo solo abre plantillas de venta
+            auth.check_document_row(sheets, EMP1, "DOC-1")
         auth.check_document_row(sheets, LEADER, "DOC-2")
+        auth.check_document_access({"tipo_documento": "Plantilla (equipo)"}, EMP1)
         with self.assertRaises(AccessError):
             auth.check_document_row(sheets, EMP1, "DOC-2")
 

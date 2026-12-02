@@ -106,7 +106,8 @@ EVENT_TYPES = (PRIVATE_EVENT_TYPE,) + TEAM_EVENT_TYPES + CLIENT_EVENT_TYPES
 GOOGLE_TYPES = ("docs", "sheets")
 DOC_TEAM = "Institucional (equipo)"        # biblioteca de la empresa visible para todo el equipo
 DOC_LEADER = "Institucional (dirección)"   # biblioteca de la empresa solo para la dirección
-INSTITUTIONAL_DOC_TYPES = (DOC_TEAM, DOC_LEADER)
+DOC_TEMPLATE = "Plantilla (equipo)"        # plantillas de venta: lo ÚNICO de documentos que ve el equipo
+INSTITUTIONAL_DOC_TYPES = (DOC_TEMPLATE, DOC_TEAM, DOC_LEADER)
 SALE_STAGES = (
     "1. Prospecto nuevo", "2. Contacto", "3. Diagnóstico 30m", "4. Demo 48h y Propuesta", "5. Cierre",
     "6. Instalación", "7. SAVA Care", "Perdido",

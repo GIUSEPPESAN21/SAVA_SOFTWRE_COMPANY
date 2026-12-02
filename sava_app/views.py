@@ -17,6 +17,7 @@ from sava_app.data import COT, append_unique, cot_now, replace_values, write_aud
 from sava_app.github_store import StoreError
 from sava_app.google_workspace import GoogleWorkspace
 from sava_app.schema import (
+    DOC_TEMPLATE,
     INSTITUTIONAL_DOC_TYPES, EVENT_STATES, PRIORITIES, TASK_STATES, text, to_number, truthy,
 )
 from sava_app.ui import (
@@ -201,28 +202,42 @@ def _task_list(ctx, tasks, users):
     owners = {text(r["tarea_id"]): (text(r["creado_por_id"]), text(r["asignado_a_id"])) for _, r in view.iterrows()}
     leader, me = auth.is_leader(ctx.user), ctx.user["id"]
 
+    people = {text(r["user_id"]): text(r["nombre_completo"]) for _, r in users.iterrows() if truthy(r.get("activo", True))}
+    for row in rows:
+        row["resp_id"] = owners.get(row["id"], ("", ""))[1]
+
     def can_edit(row):
         creator, assignee = owners.get(row["id"], ("", ""))
-        if leader or creator == me:
+        if leader:
             return True
-        return {"estado", "horas"} if assignee == me else False
+        return {"titulo", "estado", "prioridad", "vence", "horas", "_del"} if me in (creator, assignee) else False
 
     columns = [
         {"key": "titulo", "label": "Tarea", "kind": "stack", "extra": "detalle", "w": 3.1, "edit": "text", "max_chars": 200},
-        {"key": "resp", "label": "Responsable", "kind": "person", "w": 2},
+        {"key": "resp_id", "display": "resp", "label": "Responsable", "kind": "person", "w": 2, "edit": "select",
+         "options": list(people), "format": lambda uid: people.get(uid, uid)},
         {"key": "estado", "label": "Estado", "kind": "pill", "tones": theme.STATE_TONES, "w": 1.9, "edit": "select", "options": TASK_STATES},
         {"key": "prioridad", "label": "Prioridad", "kind": "pill", "tones": theme.PRIORITY_TONES, "w": 1.6, "edit": "select", "options": PRIORITIES},
         {"key": "vence", "label": "Vence", "kind": "due", "w": 2, "edit": "date"},
         {"key": "horas", "label": "Horas", "kind": "number", "suffix": " h", "w": 1, "edit": "number", "step": 0.5, "max": 500},
         {"key": "avance", "label": "Avance", "kind": "progress", "w": 1.3},
+        {"key": "_del", "label": "", "w": 0.5, "edit": "delete"},
     ]
     changes = tables.inline_table(rows, columns, "tk", can_edit=can_edit,
                                   empty=("No hay tareas con ese filtro", "Quita un filtro o crea una tarea nueva."), icon="filter_alt_off")
     overdue = sum(1 for r in rows if r["late"])
     st.caption(f"{len(rows)} {'tarea' if len(rows) == 1 else 'tareas'}" + (f" · {overdue} {'vencida' if overdue == 1 else 'vencidas'}" if overdue else "")
                + " · Cambia cualquier dato en la tabla y se guarda solo.")
+    removed = [rid for rid, cols in changes.items() if cols.get("__delete__")]
+    if removed:
+        titles = {r["id"]: r["titulo"] for r in rows}
+        if attempt(ctx, lambda: actions.delete_rows(
+                ctx.store, ctx.user, "3_Tareas", "tarea_id", removed, lambda sheets, fresh, rid: auth.check_delete_task(sheets, fresh, rid),
+                "eliminar tarea", titles), ok="Tarea eliminada"):
+            st.rerun()
+    changes = {rid: cols for rid, cols in changes.items() if not cols.get("__delete__")}
     if changes:
-        fields = {"titulo": "titulo", "estado": "estado", "prioridad": "prioridad", "vence": "fecha_limite", "horas": "horas_reales"}
+        fields = {"titulo": "titulo", "estado": "estado", "prioridad": "prioridad", "vence": "fecha_limite", "horas": "horas_reales", "resp_id": "asignado_a_id"}
         mapped = {rid: {fields[c]: value for c, value in cols.items()} for rid, cols in changes.items()}
         if attempt(ctx, lambda: actions.apply_inline_changes(
                 ctx.store, ctx.user, "3_Tareas", "tarea_id", mapped,
@@ -466,8 +481,12 @@ def documents_view(ctx):
         _doc_editor(ctx, docs[docs["doc_id"].map(text) == opened].iloc[0])
         return
     _doc_gallery(ctx, docs)
-    with st.expander("Subir un documento Word o Excel", icon=":material/upload_file:"):
-        _upload_form(ctx)
+    if auth.is_leader(ctx.user):
+        with st.expander("Subir un documento Word o Excel", icon=":material/upload_file:"):
+            _upload_form(ctx)
+    else:
+        st.caption("Aquí tienes las plantillas de venta (cotización, propuesta, cierre y cobro). Descárgalas y complétalas; "
+                   "solo la dirección gestiona y cambia documentos.")
     if integrations.google_ready(ctx):
         with st.expander("Google Workspace", icon=":material/cloud:"):
             _google_section(ctx)
@@ -490,10 +509,11 @@ def _doc_gallery(ctx, docs):
     if docs.empty:
         theme.empty_state("Aún no hay documentos", "Sube un Word o Excel, o genera una propuesta desde Ventas.", "folder_open")
         return
-    groups = {"Ventas y propuestas": [], "Contratos del equipo": [], "Empresa": []}
+    groups = {"Plantillas de venta": [], "Ventas y propuestas": [], "Contratos del equipo": [], "Empresa": []}
     for _, row in docs.sort_values("nombre_archivo").iterrows():
         name = text(row["nombre_archivo"])
-        key = "Ventas y propuestas" if text(row["venta_id"]) else ("Contratos del equipo" if "contrato" in name.lower() and "plantilla" not in name.lower() else "Empresa")
+        key = ("Plantillas de venta" if text(row["tipo_documento"]) == DOC_TEMPLATE else "Ventas y propuestas" if text(row["venta_id"])
+               else "Contratos del equipo" if "contrato" in name.lower() and "plantilla" not in name.lower() else "Empresa")
         groups[key].append(row)
     for title, rows in groups.items():
         if not rows:

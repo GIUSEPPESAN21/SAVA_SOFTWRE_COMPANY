@@ -126,14 +126,16 @@ class InstitutionalLibraryTests(unittest.TestCase):
         return {text(v) for v in scope_workbook(self.wb, user)["4_Documentos_Venta"]["doc_id"]}
 
     def test_documents_without_sale_are_valid_and_visibility_follows_the_type(self):
-        self.assertEqual(self.ids(EMP), {"D-T", "D-OWN"})  # equipo + lo suyo; NUNCA lo de «dirección»
+        self.assertEqual(self.ids(EMP), set())  # el equipo solo ve «Plantilla (equipo)»; nada institucional ni de otros
         self.assertEqual(self.ids(LEADER), {"D-T", "D-L", "D-OWN"})
         other = {"id": "USR-E2", "nombre": "x", "email": "dos@example.test", "rol": "Empleado", "area": ""}
-        self.assertEqual(self.ids(other), {"D-T"})
+        self.assertEqual(self.ids(other), set())
 
     def test_access_checks(self):
         docs = self.wb["4_Documentos_Venta"]
-        auth.check_document_access(docs.iloc[0], EMP)           # equipo: permitido
+        auth.check_document_access({"tipo_documento": "Plantilla (equipo)"}, EMP)  # plantillas de venta: permitido
+        with self.assertRaises(AccessError):
+            auth.check_document_access(docs.iloc[0], EMP)       # biblioteca institucional: solo dirección
         with self.assertRaises(AccessError):
             auth.check_document_access(docs.iloc[1], EMP)       # dirección: negado
         with self.assertRaises(AccessError):

@@ -141,8 +141,8 @@ def my_day(ctx):
     if overdue:
         theme.alert_card("error" if len(overdue) >= 3 else "warning", f"Tienes {len(overdue)} {'tarea vencida' if len(overdue) == 1 else 'tareas vencidas'}", "Ábrelas en Tareas y metas y actualiza su etapa.")
     tier = live["escalon"]
-    theme.alert_card("info", f"Equipo: {tier['cierres']} {'cierre' if tier['cierres'] == 1 else 'cierres'} este mes." + (
-        f" Con {tier['faltan_para_escalon_2']} más, todos suben a 13 % / 7 %." if tier["escalon"] == 1 else " Escalón 13 % / 7 % activo."))
+    theme.alert_card("info", f"Tu comisión vigente este mes: {13 if tier['escalon'] > 1 else 10} % por venta que cierres "
+                     f"(más el bono de equipo del {7 if tier['escalon'] > 1 else 5} %). El detalle está en Mi cuenta.")
     badges = insights.achievements(data, user["id"], live["periodo"], today())
     if badges:
         st.markdown("  ".join(f"**{insights.BADGES[k][0]}** ({v})" for k, v in badges.items()))
