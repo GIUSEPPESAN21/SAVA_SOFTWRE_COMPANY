@@ -6,16 +6,15 @@ Las secciones grandes viven en ``views_home`` (inicio y buscador), ``views_sales
 import re
 from datetime import datetime, timedelta
 from html import escape
-from io import BytesIO
 from math import ceil
 
 import pandas as pd
 import streamlit as st
 
-from sava_app import actions, agenda, auth, dialogs, personal, rules, tables, theme
+from sava_app import actions, agenda, auth, dialogs, editors, integrations, personal, rules, tables, theme
 from sava_app.crypto import PERSONAL_FIELDS, CryptoError
 from sava_app.data import COT, append_unique, cot_now, replace_values, write_audit, write_change
-from sava_app.github_store import StoreError, git_blob_sha
+from sava_app.github_store import StoreError
 from sava_app.google_workspace import GoogleWorkspace
 from sava_app.schema import (
     INSTITUTIONAL_DOC_TYPES, EVENT_STATES, PRIORITIES, TASK_STATES, text, to_number, truthy,
@@ -29,12 +28,12 @@ from sava_app.views_sales import sales_view
 
 __all__ = ["Context", "render_app", "events_frame"]
 
-SECTIONS_EMPLOYEE = ["Mi día", "Tareas y metas", "Ventas y clientes", "Calendario", "Documentos y Google", "Mi liquidación", "Mis datos"]
-SECTIONS_LEADER = ["Centro de mando", "Tareas y metas", "Ventas y clientes", "Calendario", "Documentos y Google",
+SECTIONS_EMPLOYEE = ["Mi día", "Tareas y metas", "Ventas y clientes", "Calendario", "Documentos", "Mi liquidación", "Mis datos"]
+SECTIONS_LEADER = ["Centro de mando", "Tareas y metas", "Ventas y clientes", "Calendario", "Documentos",
                    "Liquidación", "Equipo", "Auditoría", "Administración"]
 DOCUMENT_TYPES = ("Contrato", "Propuesta", "Cotización", "Autorización de datos", "Otro")
 INSTITUTIONAL_LABEL = "— Sin venta (documento de la empresa) —"
-UPLOAD_EXTENSIONS = ("docx", "pdf", "txt", "md", "xlsx", "png", "jpg")
+UPLOAD_EXTENSIONS = ("docx", "xlsx")
 EDITABLE_EXTENSIONS = (".txt", ".md")
 CALENDAR_NOTICE = (
     "Las reuniones se guardan en el calendario de SAVA (hora de Colombia). Si Google Workspace está conectado, puedes "
@@ -48,7 +47,7 @@ NAV = {
     "Tareas y metas": ("task_alt", "✅", "Trabajo", "Lista, tablero y edición en lote del trabajo del mes"),
     "Ventas y clientes": ("storefront", "🤝", "Comercial", "Embudo, prospectos, pagos y propuestas"),
     "Calendario": ("calendar_month", "📅", "Agenda", "Reuniones del equipo y de clientes"),
-    "Documentos y Google": ("folder_open", "📁", "Archivos", "Documentos de venta y Google Workspace"),
+    "Documentos": ("folder_open", "📁", "Archivos", "Word y Excel con editor dentro de la app"),
     "Liquidación": ("payments", "💰", "Finanzas", "Honorarios, comisiones, reparto y cierre mensual"),
     "Mi liquidación": ("payments", "💰", "Finanzas", "Tu pago del mes, claro y detallado"),
     "Equipo": ("groups", "👥", "Personas", "Altas, bajas y datos confidenciales cifrados"),
@@ -83,7 +82,7 @@ def render_app(ctx, refresh):
         render_search(ctx, query)
     {
         "Centro de mando": command_center, "Mi día": my_day, "Tareas y metas": tasks_view,
-        "Ventas y clientes": sales_view, "Calendario": calendar_view, "Documentos y Google": documents_view,
+        "Ventas y clientes": sales_view, "Calendario": calendar_view, "Documentos": documents_view,
         "Liquidación": payroll_view, "Mi liquidación": my_payroll_view, "Equipo": team_view,
         "Auditoría": audit_view, "Administración": admin_view, "Mis datos": my_data_view,
     }[section](ctx)
@@ -167,90 +166,59 @@ def _task_rows(view, users, today_):
 
 
 def _task_list(ctx, tasks, users):
-    """Lista de trabajo profesional + edición en lote (mismos campos y autorización de siempre)."""
+    """Lista de trabajo que se edita en la misma tabla: cada persona cambia lo que creó; en lo que le asignaron, estado y horas."""
     if tasks.empty:
-        theme.empty_state("No hay tareas todavía", "Crea la primera con «Nueva tarea».", "✅")
+        theme.empty_state("No hay tareas todavía", "Crea la primera con «Nueva tarea».", "task_alt")
         return
     today_ = today().isoformat()
-    search_row = st.columns([3, 2.4])
-    needle = search_row[0].text_input("Buscar", placeholder="Título, responsable o detalle…", key="tk_search", label_visibility="collapsed")
-    with search_row[1]:
-        try:
-            group = st.segmented_control("Agrupar", ["Por fecha", "Por estado"], default="Por fecha", key="tk_group", label_visibility="collapsed") or "Por fecha"
-        except Exception:  # Streamlit sin segmented_control
-            group = "Por fecha"
-    filter_row = st.columns([3, 2.4])
-    with filter_row[0]:
-        states = tables.pill_filter("Estado", [tables.with_emoji(s, tables.TASK_EMOJI) for s in TASK_STATES], key="tk_filter")
-    with filter_row[1]:
-        priorities = tables.pill_filter("Prioridad", [tables.with_emoji(p, tables.PRIORITY_EMOJI) for p in PRIORITIES], key="tk_prio_filter")
+    toolbar = st.columns([4, 1], vertical_alignment="center")
+    needle = toolbar[0].text_input("Buscar", placeholder="Buscar por título, responsable o detalle…", key="tk_search", label_visibility="collapsed")
+    with toolbar[1].popover("Filtros", icon=":material/filter_list:", use_container_width=True):
+        states = tables.pill_filter("Estado", list(TASK_STATES), key="tk_filter")
+        priorities = tables.pill_filter("Prioridad", list(PRIORITIES), key="tk_prio_filter")
     view = tasks
     if states:
-        wanted = {tables.strip_emoji(s, tables.TASK_EMOJI) for s in states}
-        view = view[view["estado"].map(text).isin(wanted)]
+        view = view[view["estado"].map(text).isin(set(states))]
     if priorities:
-        wanted_p = {tables.strip_emoji(p, tables.PRIORITY_EMOJI) for p in priorities}
-        view = view[view["prioridad"].map(text).isin(wanted_p)]
+        view = view[view["prioridad"].map(text).isin(set(priorities))]
     needle = (needle or "").strip().lower()
-    if needle:
+    if needle and len(view):
         names = {text(r["user_id"]): text(r["nombre_completo"]).lower() for _, r in users.iterrows()}
-        keep = []
-        for _, r in view.iterrows():
-            blob = " ".join([text(r["titulo"]), text(r["descripcion"]), text(r["comentarios"]), names.get(text(r["asignado_a_id"]), "")])
-            keep.append(needle in blob.lower())
-        view = view.iloc[[i for i, ok in enumerate(keep) if ok]] if len(view) else view
-    view = view.assign(_due=view["fecha_limite"].map(lambda v: text(v)[:10] or "9999"), _pri=view["prioridad"].map(text)).sort_values(["_due", "_pri"])
+        view = view[[needle in " ".join([text(r["titulo"]), text(r["descripcion"]), text(r["comentarios"]), names.get(text(r["asignado_a_id"]), "")]).lower()
+                     for _, r in view.iterrows()]]
+    if len(view):
+        view = view.assign(_due=view["fecha_limite"].map(lambda v: text(v)[:10] or "9999"), _pri=view["prioridad"].map(text)).sort_values(["_due", "_pri"])
     rows = _task_rows(view, users, today_)
-    if group == "Por estado":
-        any_rows = False
-        for state in TASK_STATES:
-            chunk = [row for row in rows if row["estado"] == state]
-            if not chunk:
-                continue
-            any_rows = True
-            theme.section(state, f"{len(chunk)}")
-            tables.rich_table(TASK_COLUMNS, chunk, empty=(" ", ""), icon="✅")
-        if not any_rows:
-            theme.empty_state("No hay tareas con ese filtro", "Quita un filtro o crea una tarea nueva.", "✅")
-    else:
-        tables.rich_table(TASK_COLUMNS, rows, empty=("No hay tareas con ese filtro", "Quita un filtro o crea una tarea nueva."), icon="✅")
+    owners = {text(r["tarea_id"]): (text(r["creado_por_id"]), text(r["asignado_a_id"])) for _, r in view.iterrows()}
+    leader, me = auth.is_leader(ctx.user), ctx.user["id"]
+
+    def can_edit(row):
+        creator, assignee = owners.get(row["id"], ("", ""))
+        if leader or creator == me:
+            return True
+        return {"estado", "horas"} if assignee == me else False
+
+    columns = [
+        {"key": "titulo", "label": "Tarea", "kind": "stack", "extra": "detalle", "w": 3.1, "edit": "text", "max_chars": 200},
+        {"key": "resp", "label": "Responsable", "kind": "person", "w": 2},
+        {"key": "estado", "label": "Estado", "kind": "pill", "tones": theme.STATE_TONES, "w": 1.9, "edit": "select", "options": TASK_STATES},
+        {"key": "prioridad", "label": "Prioridad", "kind": "pill", "tones": theme.PRIORITY_TONES, "w": 1.6, "edit": "select", "options": PRIORITIES},
+        {"key": "vence", "label": "Vence", "kind": "due", "w": 2, "edit": "date"},
+        {"key": "horas", "label": "Horas", "kind": "number", "suffix": " h", "w": 1, "edit": "number", "step": 0.5, "max": 500},
+        {"key": "avance", "label": "Avance", "kind": "progress", "w": 1.3},
+    ]
+    changes = tables.inline_table(rows, columns, "tk", can_edit=can_edit,
+                                  empty=("No hay tareas con ese filtro", "Quita un filtro o crea una tarea nueva."), icon="filter_alt_off")
     overdue = sum(1 for r in rows if r["late"])
-    st.caption(f"{len(view)} {'tarea' if len(view) == 1 else 'tareas'}" + (f" · {overdue} {'vencida' if overdue == 1 else 'vencidas'}" if overdue else "") + ". Para cambiar título, estado, prioridad, fecha u horas, elige la tarea abajo.")
-    frame = pd.DataFrame({
-        "tarea_id": view["tarea_id"].map(text), "Tarea": view["titulo"].map(text),
-        "Responsable": view["asignado_a_id"].map(lambda v: person_name(users, v)),
-        "Estado": view["estado"].map(lambda v: tables.with_emoji(v, tables.TASK_EMOJI)),
-        "Prioridad": view["prioridad"].map(lambda v: tables.with_emoji(v, tables.PRIORITY_EMOJI)),
-        "Vence": view["fecha_limite"].map(tables.to_date), "Horas reales": view["horas_reales"].map(lambda v: tables.number_or_none(v) or 0.0),
-        "Avance": view["estado"].map(lambda v: rules.task_progress(text(v))),
-    })
-    config = {
-        "tarea_id": None,
-        "Tarea": st.column_config.TextColumn("Tarea", width="large", max_chars=200, help="Qué hay que hacer"),
-        "Responsable": st.column_config.TextColumn("Responsable", width="medium"),
-        "Estado": tables.select_column("Estado", [tables.with_emoji(s, tables.TASK_EMOJI) for s in TASK_STATES]),
-        "Prioridad": tables.select_column("Prioridad", [tables.with_emoji(p, tables.PRIORITY_EMOJI) for p in PRIORITIES]),
-        "Vence": tables.date_column("Vence", editable=True), "Avance": tables.progress_column("Avance"),
-        "Horas reales": st.column_config.NumberColumn("Horas reales", min_value=0.0, max_value=500.0, step=0.5),
-    }
-    changes = tables.editable_table(frame, "tarea_id", list(TASK_INLINE), config, "tk_editor")
-    if tables.save_bar(changes):
-        mapped = {}
-        for row_id, cols in changes.items():
-            clean = {}
-            for column, value in cols.items():
-                field = TASK_INLINE[column]
-                if field in ("estado", "prioridad"):
-                    clean[field] = tables.strip_emoji(value, tables.TASK_EMOJI if field == "estado" else tables.PRIORITY_EMOJI)
-                elif field == "titulo":
-                    clean[field] = text(value)[:200]
-                else:
-                    clean[field] = value
-            mapped[row_id] = clean
+    st.caption(f"{len(rows)} {'tarea' if len(rows) == 1 else 'tareas'}" + (f" · {overdue} {'vencida' if overdue == 1 else 'vencidas'}" if overdue else "")
+               + " · Cambia cualquier dato en la tabla y se guarda solo.")
+    if changes:
+        fields = {"titulo": "titulo", "estado": "estado", "prioridad": "prioridad", "vence": "fecha_limite", "horas": "horas_reales"}
+        mapped = {rid: {fields[c]: value for c, value in cols.items()} for rid, cols in changes.items()}
         if attempt(ctx, lambda: actions.apply_inline_changes(
                 ctx.store, ctx.user, "3_Tareas", "tarea_id", mapped,
                 lambda sheets, fresh, rid, cols: auth.check_edit_task(sheets, fresh, rid, cols), "edición en línea de tareas",
-                normalize=actions.task_columns), ok="Tareas actualizadas"):
+                normalize=actions.task_columns), ok="Guardado"):
             st.rerun()
 
 
@@ -296,24 +264,9 @@ def _task_card(ctx, task, state, users, sales):
 def _monthly_goals(ctx):
     goals = ctx.live.get("metas", [])
     if not goals:
-        st.caption("Aún no hay metas definidas para este mes (las define una persona líder en Administración → Metas del equipo).")
+        st.caption("Aún no hay metas definidas para este mes (la dirección las define en Administración → Metas del equipo).")
         return
-    tables.goal_table(goals, with_person=auth.is_leader(ctx.user))
-    manual = [g for g in goals if not g["automatico"] and (auth.is_leader(ctx.user) or g["user_id"] == ctx.user["id"])]
-    if manual:
-        with st.expander("Reportar mi avance semanal"):
-            labels = {g["meta_id"]: f"{g['Persona']} · {g['Indicador']}" for g in manual}
-            with st.form("report-goal"):
-                meta_id = st.selectbox("Meta", list(labels), format_func=labels.get)
-                done = st.number_input("Total logrado en el mes", min_value=0.0, step=1.0)
-                if st.form_submit_button("Guardar avance"):
-                    owner = next(g["user_id"] for g in manual if g["meta_id"] == meta_id)
-                    changes = {"logrado": done, "actualizado_en": today().isoformat()}
-                    if attempt(ctx, lambda: write_change(
-                        ctx.store, ctx.user, "9_Metas", lambda f: replace_values(f, "meta_id", meta_id, changes),
-                        "reportar avance", meta_id, f"logrado={done:.0f}",
-                        check=lambda sheets, fresh: auth.check_meta_write(sheets, fresh, owner, changes)), ok="Avance guardado"):
-                        st.rerun()
+    editors.goals_editor(ctx, goals, "goals_month", with_person=auth.is_leader(ctx.user))
 
 
 def _personal_goals(ctx):
@@ -411,29 +364,30 @@ def calendar_view(ctx):
     with st.expander("¿Cómo funciona el calendario?"):
         st.caption(CALENDAR_NOTICE)
 
-
 def _calendar_panel(ctx):
     cursor, mode = st.session_state["cal_cursor"], st.session_state["cal_mode"]
-    top = st.columns([0.5, 1, 0.5, 3, 1.9, 2.1], vertical_alignment="center")
+    top = st.columns([0.5, 1, 0.5, 4, 2.1], vertical_alignment="center")
     top[0].button(":material/chevron_left:", key="cal_prev", on_click=_cal_move, args=(-1,), help="Anterior", use_container_width=True)
     top[1].button("Hoy", key="cal_today", on_click=_cal_today, use_container_width=True)
     top[2].button(":material/chevron_right:", key="cal_next", on_click=_cal_move, args=(1,), help="Siguiente", use_container_width=True)
     title = agenda.month_title(cursor.year, cursor.month) if mode == "Mes" else (
         f"Semana del {agenda.week_days(cursor)[0].day} de {agenda.MONTHS_ES[agenda.week_days(cursor)[0].month - 1]}" if mode == "Semana" else "Próximos 30 días")
     top[3].markdown(f'<div class="sv-cal-title">{escape(title)}</div>', unsafe_allow_html=True)
-    top[4].date_input("Ir a una fecha", key="cal_goto", on_change=_cal_goto, label_visibility="collapsed", format="DD/MM/YYYY")
-    if top[5].button(":material/event: Agendar reunión", type="primary", key="ev_new", use_container_width=True):
+    if top[4].button(":material/event: Agendar reunión", type="primary", key="ev_new", use_container_width=True):
         dialogs.event_dialog(ctx, day=cursor)
-    options = st.columns([3, 6.5], vertical_alignment="bottom")
+    options = st.columns([4, 1.2], vertical_alignment="center")
     options[0].radio("Vista", CAL_MODES, horizontal=True, key="cal_mode", label_visibility="collapsed")
-    with options[1]:
+    filters = options[1].popover("Filtros", icon=":material/filter_list:", use_container_width=True)
+    with filters:
         shown = tables.pill_filter("Mostrar", list(agenda.KIND_LABELS.values()), key="cal_kinds", default=list(agenda.KIND_LABELS.values()))
+        st.date_input("Ir a una fecha", key="cal_goto", on_change=_cal_goto, format="DD/MM/YYYY")
     cursor, mode = st.session_state["cal_cursor"], st.session_state["cal_mode"]
     wanted = {k for k, label in agenda.KIND_LABELS.items() if not shown or label in shown}
     start, end = agenda.view_range(cursor, mode)
     items = agenda.collect_items(ctx.data, start, end, wanted, today())
     by_day = agenda.group_by_day(items)
-    st.markdown(agenda.legend_html(wanted), unsafe_allow_html=True)
+    with filters:
+        st.markdown(agenda.legend_html(wanted), unsafe_allow_html=True)
     if mode == "Mes":
         st.markdown(agenda.month_html(cursor.year, cursor.month, by_day, today(), cursor), unsafe_allow_html=True)
     elif mode == "Semana":
@@ -490,78 +444,152 @@ def _meeting_follow_up(ctx):
             st.rerun()
 
 
-# --- Documentos y Google ----------------------------------------------------------------------
+# --- Documentos ----------------------------------------------------------------------
 
 def documents_view(ctx):
-    tab_docs, tab_google = st.tabs(["Documentos de venta", "Google Workspace"])
-    with tab_docs:
-        _documents(ctx)
-    with tab_google:
-        _google_section(ctx)
-
-
-def _safe_filename(name):
-    stem = re.sub(r"[^A-Za-z0-9._-]+", "_", name).strip("._") or "documento"
-    return stem[-80:]
-
-
-def _documents(ctx):
-    data, user = ctx.data, ctx.user
-    sales, docs = data["2_Clientes_Ventas"], data["4_Documentos_Venta"]
-    st.caption("Los archivos se guardan en el repositorio PRIVADO de datos (carpeta documentos/); los metadatos, en 4_Documentos_Venta. "
-               "Límite de 5 MB por archivo. No subas contratos de terceros que no necesites.")
-    sale_ids = [text(value) for value in sales["venta_id"]]
-    options = ([""] if auth.is_leader(user) else []) + sale_ids
-    if options:
-        with st.form(form_key("doc")):
-            sale_id = st.selectbox("Venta", options, format_func=lambda v: sale_label(sales, v) if v else INSTITUTIONAL_LABEL)
-            types = (DOCUMENT_TYPES + INSTITUTIONAL_DOC_TYPES) if auth.is_leader(user) else DOCUMENT_TYPES
-            doc_type = st.selectbox("Tipo de documento", types,
-                                    help="«Institucional (equipo)» lo ve todo el equipo; «Institucional (dirección)» solo la dirección.")
-            upload = st.file_uploader("Archivo", type=list(UPLOAD_EXTENSIONS))
-            notes = st.text_input("Notas")
-            if st.form_submit_button("Subir al repositorio privado"):
-                if upload is None:
-                    st.error("Selecciona un archivo.")
-                elif not sale_id and doc_type not in INSTITUTIONAL_DOC_TYPES:
-                    st.error("Un documento sin venta debe ser de tipo institucional.")
-                else:
-                    _store_new_document(ctx, sale_id, doc_type, upload.name, upload.getvalue(), notes)
-    if docs.empty:
-        st.caption("No hay documentos visibles para ti.")
+    """Documentos en tarjetas (solo Word y Excel) con editor dentro de la app; Google Workspace queda como opción."""
+    docs = ctx.data["4_Documentos_Venta"]
+    if len(docs):
+        docs = docs[docs["nombre_archivo"].map(lambda v: text(v).lower().endswith((".docx", ".xlsx")))]
+        docs = docs[[_visible(r, ctx.user) for _, r in docs.iterrows()]]
+    opened = st.session_state.get("doc_open")
+    if opened and len(docs) and opened in set(docs["doc_id"].map(text)):
+        _doc_editor(ctx, docs[docs["doc_id"].map(text) == opened].iloc[0])
         return
-    labels = {text(r["doc_id"]): f"{text(r['nombre_archivo'])} · {text(r['tipo_documento'])}" for _, r in docs.iterrows()}
-    doc_id = st.selectbox("Documento", list(labels), format_func=labels.get)
-    document = docs[docs["doc_id"].map(text) == doc_id].iloc[0]
+    _doc_gallery(ctx, docs)
+    with st.expander("Subir un documento Word o Excel", icon=":material/upload_file:"):
+        _upload_form(ctx)
+    if integrations.google_ready(ctx):
+        with st.expander("Google Workspace", icon=":material/cloud:"):
+            _google_section(ctx)
+
+
+def _visible(document, user):
     try:
         auth.check_document_access(document, user)
-    except auth.AccessError as exc:
-        st.error(str(exc))
+        return True
+    except auth.AccessError:
+        return False
+
+
+def _doc_title(name):
+    stem = re.sub(r"\.(docx|xlsx)$", "", text(name), flags=re.I)
+    return re.sub(r"^SAVA( SOFTWARE)? - ", "", stem)
+
+
+def _doc_gallery(ctx, docs):
+    if docs.empty:
+        theme.empty_state("Aún no hay documentos", "Sube un Word o Excel, o genera una propuesta desde Ventas.", "folder_open")
         return
-    path, filename = text(document["ruta_repo_privado"]), text(document["nombre_archivo"])
-    if st.button("Cargar documento", key=f"load-doc-{doc_id}"):
-        try:
-            st.session_state[f"_doc_{doc_id}"] = ctx.store.get_document(path)
-        except StoreError as exc:
-            st.error(str(exc))
+    groups = {"Ventas y propuestas": [], "Contratos del equipo": [], "Empresa": []}
+    for _, row in docs.sort_values("nombre_archivo").iterrows():
+        name = text(row["nombre_archivo"])
+        key = "Ventas y propuestas" if text(row["venta_id"]) else ("Contratos del equipo" if "contrato" in name.lower() and "plantilla" not in name.lower() else "Empresa")
+        groups[key].append(row)
+    for title, rows in groups.items():
+        if not rows:
+            continue
+        theme.section(title, f"{len(rows)} {'documento' if len(rows) == 1 else 'documentos'}")
+        grid = st.columns(3)
+        for n, row in enumerate(rows):
+            excel = text(row["nombre_archivo"]).lower().endswith(".xlsx")
+            meta = f"{'Excel' if excel else 'Word'} · {text(row['tamano_kb']) or '—'} KB · {tables.date_text(text(row['fecha_subida'])[:10])}"
+            with grid[n % 3].container(border=True):
+                st.markdown(f'<div class="doc-card"><div class="ic {"x" if excel else "w"}"><span class="msi">{"table_chart" if excel else "description"}</span></div>'
+                            f'<div><div class="t">{escape(_doc_title(row["nombre_archivo"]))}</div><div class="m">{escape(meta)}</div></div></div>',
+                            unsafe_allow_html=True)
+                if st.button("Abrir", key=f"open-{text(row['doc_id'])}", icon=":material/open_in_new:", use_container_width=True):
+                    st.session_state["doc_open"] = text(row["doc_id"])
+                    st.rerun()
+
+
+def _doc_editor(ctx, document):
+    doc_id, path, filename = text(document["doc_id"]), text(document["ruta_repo_privado"]), text(document["nombre_archivo"])
     content = st.session_state.get(f"_doc_{doc_id}")
     if content is None:
+        try:
+            content = st.session_state[f"_doc_{doc_id}"] = ctx.store.get_document(path)
+        except StoreError as exc:
+            st.error(str(exc))
+            content = None
+    head = st.columns([6, 1.6, 1.3], vertical_alignment="center")
+    head[0].markdown(f"#### {escape(_doc_title(filename))}")
+    if content is not None:
+        head[1].download_button("Descargar", content, file_name=filename, icon=":material/download:", use_container_width=True, key=f"dl-{doc_id}",
+                                mime=editors.EXCEL_MIME if filename.lower().endswith(".xlsx") else editors.WORD_MIME)
+    if head[2].button("Cerrar", icon=":material/close:", use_container_width=True, key=f"close-{doc_id}"):
+        st.session_state.pop("doc_open", None)
+        st.rerun()
+    if content is None:
         return
-    st.download_button("Descargar archivo original", content, file_name=filename, key=f"dl-{doc_id}")
-    lowered = filename.lower()
-    if lowered.endswith(EDITABLE_EXTENSIONS):
-        edited = st.text_area("Contenido editable", value=content.decode("utf-8", errors="replace"), height=300, key=f"edit-{doc_id}")
-        if st.button("Guardar nueva versión", key=f"save-{doc_id}"):
-            _update_text_document(ctx, doc_id, path, edited)
-        _word_export(filename, edited)
-    elif lowered.endswith(".docx"):
-        _docx_preview(content)
+    writable = editors.can_write(document, ctx.user)
+    if filename.lower().endswith(".xlsx"):
+        _excel_editor(ctx, document, content, writable)
+        return
+    try:
+        lines = editors.docx_lines(content)
+    except Exception as exc:
+        st.error(f"No se pudo leer el documento Word ({type(exc).__name__}).")
+        return
+    left, right = st.columns(2)
+    with left, st.container(key=f"docedit-{doc_id}"):
+        new_text = st.text_area("Contenido", value="\n".join(lines), height=560, key=f"docx-{doc_id}", label_visibility="collapsed", disabled=not writable)
+        st.caption("Cada línea es un párrafo · «# » título · «## » subtítulo · «- » viñeta. Tablas, imágenes y estilos del original se conservan.")
+        if writable and st.button("Guardar nueva versión", type="primary", icon=":material/save:", key=f"save-{doc_id}"):
+            new_content = editors.docx_apply(content, new_text)
+            if editors.update_document(ctx, document, new_content):
+                st.session_state[f"_doc_{doc_id}"] = new_content
+                st.session_state.pop(f"docx-{doc_id}", None)
+                st.rerun()
+    right.markdown(editors.page_html(new_text), unsafe_allow_html=True)
+
+
+def _excel_editor(ctx, document, content, writable):
+    doc_id = text(document["doc_id"])
+    try:
+        sheets, sheet, rows, columns = editors.xlsx_sheet(content, st.session_state.get(f"xl-sheet-{doc_id}"))
+    except Exception as exc:
+        st.error(f"No se pudo leer el Excel ({type(exc).__name__}).")
+        return
+    if len(sheets) > 1:
+        st.segmented_control("Hoja", sheets, default=sheet, key=f"xl-sheet-{doc_id}", label_visibility="collapsed")
+    changes = tables.inline_table(rows, columns, f"xl_{doc_id}_{sheet}", can_edit=lambda row: writable, page_size=30,
+                                  empty=("Hoja vacía", ""), icon="table_chart")
+    st.caption("Cambia una celda y se guarda como nueva versión del Excel (las fórmulas se escriben empezando con «=»).")
+    if changes and writable:
+        new_content = editors.xlsx_apply(content, sheet, changes)
+        if editors.update_document(ctx, document, new_content):
+            st.session_state[f"_doc_{doc_id}"] = new_content
+            st.rerun()
+
+
+def _upload_form(ctx):
+    data, user = ctx.data, ctx.user
+    sales = data["2_Clientes_Ventas"]
+    options = ([""] if auth.is_leader(user) else []) + [text(value) for value in sales["venta_id"]]
+    if not options:
+        st.caption("Registra una venta para adjuntarle documentos.")
+        return
+    with st.form(form_key("doc")):
+        cols = st.columns(2)
+        sale_id = cols[0].selectbox("Venta", options, format_func=lambda v: sale_label(sales, v) if v else INSTITUTIONAL_LABEL)
+        types = (DOCUMENT_TYPES + INSTITUTIONAL_DOC_TYPES) if auth.is_leader(user) else DOCUMENT_TYPES
+        doc_type = cols[1].selectbox("Tipo", types, help="«Institucional (equipo)» lo ve todo el equipo; «Institucional (dirección)» solo la dirección.")
+        upload = st.file_uploader("Archivo Word o Excel", type=list(UPLOAD_EXTENSIONS))
+        notes = st.text_input("Notas (opcional)")
+        if st.form_submit_button("Subir", type="primary", icon=":material/upload:"):
+            if upload is None:
+                st.error("Selecciona un archivo.")
+            elif not sale_id and doc_type not in INSTITUTIONAL_DOC_TYPES:
+                st.error("Un documento sin venta debe ser de tipo institucional.")
+            else:
+                _store_new_document(ctx, sale_id, doc_type, upload.name, upload.getvalue(), notes)
 
 
 def _store_new_document(ctx, sale_id, doc_type, original_name, content, notes):
     user = ctx.user
     doc_id = pending_id("doc", "DOC")
-    path = f"documentos/{sale_id or 'institucional'}/{doc_id}__{_safe_filename(original_name)}"
+    path = f"documentos/{sale_id or 'institucional'}/{doc_id}__{editors.safe_filename(original_name)}"
     row = {"doc_id": doc_id, "venta_id": sale_id, "tipo_documento": doc_type, "nombre_archivo": original_name[:150],
            "ruta_repo_privado": path, "tamano_kb": max(1, ceil(len(content) / 1024)), "subido_por_id": user["id"],
            "fecha_subida": cot_now(), "notas": notes.strip()[:500]}
@@ -580,53 +608,6 @@ def _store_new_document(ctx, sale_id, doc_type, original_name, content, notes):
         st.rerun()
     else:
         st.warning("El archivo se subió pero sus metadatos no se guardaron; reintenta con el mismo archivo.")
-
-
-def _update_text_document(ctx, doc_id, path, text_value):
-    content = text_value.encode("utf-8")
-
-    def check(sheets, fresh):
-        auth.check_document_row(sheets, fresh, doc_id)
-
-    try:
-        authorize_fresh(ctx, check)
-        ctx.store.put_document(path, content, "Actualizar documento de venta", overwrite=True)
-    except (StoreError, auth.AccessError) as exc:
-        st.error(f"No se pudo guardar el documento: {exc}")
-        return
-    if attempt(ctx, lambda: write_change(
-        ctx.store, ctx.user, "4_Documentos_Venta",
-        lambda frame: replace_values(frame, "doc_id", doc_id, {"tamano_kb": max(1, ceil(len(content) / 1024))}),
-        "editar documento", doc_id, f"sha {git_blob_sha(content)[:8]}", check=check), ok="Nueva versión guardada"):
-        st.session_state[f"_doc_{doc_id}"] = content
-
-
-def _word_export(filename, body):
-    try:
-        from docx import Document
-        output = BytesIO()
-        document = Document()
-        for paragraph in body.splitlines():
-            document.add_paragraph(paragraph)
-        document.save(output)
-    except ImportError:
-        st.warning("Falta python-docx para exportar a Word.")
-        return
-    st.download_button("Exportar texto a Word (.docx)", output.getvalue(), file_name=f"{filename}.docx",
-                       mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document")
-    st.caption("Word: exportación/lectura básica de PÁRRAFOS. No se garantizan tablas, imágenes, estilos ni fidelidad de Microsoft Word.")
-
-
-def _docx_preview(content):
-    try:
-        from docx import Document
-        paragraphs = [paragraph.text for paragraph in Document(BytesIO(content)).paragraphs]
-    except Exception as exc:
-        st.error(f"No se pudo leer el documento Word ({type(exc).__name__}).")
-        return
-    st.text_area("Vista previa de párrafos (solo lectura)", value="\n".join(paragraphs), height=240)
-    st.caption("La vista previa solo muestra el texto de los párrafos; descarga el original para ver tablas, imágenes y estilos. "
-               "Edita el .docx en Word o Google Docs: la app no lo reescribe.")
 
 
 def _google_section(ctx):

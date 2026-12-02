@@ -344,6 +344,119 @@ def save_bar(changes, label="Guardar cambios"):  # noqa: ARG001
     return bool(changes)
 
 
+def _num(value):
+    raw = re.sub(r"[^\d,.\-]", "", text(value))
+    if not raw:
+        return None
+    if "," in raw:  # 12,5 -> 12.5 ; 1.234,5 -> 1234.5
+        raw = raw.replace(".", "").replace(",", ".")
+    elif raw.count(".") > 1 or re.fullmatch(r"-?\d{1,3}(\.\d{3})+", raw):  # 1.234.567 -> miles
+        raw = raw.replace(".", "")
+    try:
+        return float(raw)
+    except ValueError:
+        return None
+
+
+def _cmp(kind, value):
+    """Forma comparable de un valor según el tipo de campo (evita guardar «cambios» que no lo son)."""
+    if kind in ("money", "pct", "number"):
+        number = value if isinstance(value, (int, float)) and not isinstance(value, bool) else _num(value)
+        return None if number is None or number != number else round(float(number), 4)
+    if kind == "date":
+        if isinstance(value, (datetime, date)):
+            return value.isoformat()[:10]
+        return text(value)[:10]
+    return text(value).strip()
+
+
+def _display(kind, value):
+    if kind == "money":
+        number = _cmp("money", value)
+        return "" if number is None else "$ " + f"{number:,.0f}".replace(",", ".")
+    if kind == "pct":
+        number = _cmp("pct", value)
+        return "" if number is None else f"{number:g} %".replace(".", ",")
+    return text(value)
+
+
+def _inline_widget(column, value, key, state_key):
+    """Campo sin borde dentro de la celda; al cambiar marca la celda para guardarla."""
+    kind = column["edit"]
+    common = {"label": column["label"], "key": key, "label_visibility": "collapsed", "on_change": _mark_cell, "args": (state_key, key)}
+    if kind == "select":
+        options = list(column["options"])
+        current = text(value)
+        return st.selectbox(index=options.index(current) if current in options else None, options=options,
+                            format_func=column.get("format", str), placeholder="—", **common)
+    if kind == "date":
+        day = value if isinstance(value, date) else to_date(value)
+        if isinstance(day, datetime):
+            day = day.date()
+        return st.date_input(value=day if isinstance(day, date) else None, format="DD/MM/YYYY", **common)
+    if kind == "number":
+        step = float(column.get("step", 1))
+        number = _cmp("number", value)
+        return st.number_input(value=number, min_value=float(column.get("min", 0)), max_value=float(column.get("max", 1e9)), step=step,
+                               format="%.1f" if step < 1 else "%.0f", **common)
+    return st.text_input(value=_display(kind, value), max_chars=column.get("max_chars", 250), placeholder=column.get("placeholder", "—"), **common)
+
+
+def _mark_cell(state_key, key):
+    st.session_state.setdefault("_inline_dirty", {}).setdefault(state_key, set()).add(key)
+
+
+def inline_table(rows, columns, state_key, row_key="id", can_edit=None, page_size=25, empty=("No hay datos todavía", ""), icon="inventory_2"):
+    """Tabla visual que se edita en el mismo lugar (sin modo aparte): cada celda editable es un campo sin borde y se guarda
+    apenas cambia.
+
+    ``columns``: specs de ``rich_table`` (key, label, kind…) más ``w`` (ancho relativo) y, si se edita, ``edit``
+    («text», «money», «pct», «number», «date», «select» con ``options``). ``can_edit(row)`` devuelve True, False o el
+    conjunto de claves de columna que esa persona puede cambiar en esa fila. Devuelve {id: {columna: nuevo}} una sola vez.
+    """
+    if not rows:
+        theme.empty_state(empty[0], empty[1], icon)
+        return {}
+    limit = st.session_state.get(f"{state_key}__limit", page_size)
+    widths = [column.get("w", 1) for column in columns]
+    template = " ".join(f"{w}fr" for w in widths)
+    cells = {}
+    with st.container(border=True, key=f"itbl-{state_key}"):
+        st.markdown(f'<div class="it-head" style="grid-template-columns:{template}">'
+                    + "".join(f'<span class="{"num" if c.get("kind") in ("money", "number") else ""}">{escape(c["label"])}</span>' for c in columns)
+                    + "</div>", unsafe_allow_html=True)
+        for row in rows[:limit]:
+            row_id = text(row[row_key])
+            allowed = can_edit(row) if can_edit else True
+            line = st.columns(widths, gap="small", vertical_alignment="center")
+            for slot, column in zip(line, columns):
+                editable = column.get("edit") and (allowed is True or (isinstance(allowed, (set, frozenset)) and column["key"] in allowed))
+                if editable:
+                    key = f"it_{state_key}_{row_id}_{column['key']}"
+                    cells[key] = (row_id, column, row.get(column["key"]))
+                    with slot:
+                        _inline_widget(column, row.get(column["key"]), key, state_key)
+                else:
+                    slot.markdown(f'<div class="it-cell">{_cell_html(column, row.get(column["key"]), row)}</div>', unsafe_allow_html=True)
+        if len(rows) > limit:
+            if st.button(f"Ver más ({len(rows) - limit} restantes)", key=f"{state_key}__more"):
+                st.session_state[f"{state_key}__limit"] = limit + page_size
+                st.rerun()
+    dirty = st.session_state.get("_inline_dirty", {}).pop(state_key, set())
+    changes = {}
+    for key in dirty:
+        if key not in cells:
+            continue
+        row_id, column, original = cells[key]
+        kind = column["edit"]
+        new = st.session_state.pop(key, None)  # el campo vuelve a leer el dato guardado en la siguiente pasada
+        if kind in ("money", "pct"):
+            new = _num(new)
+        if _cmp(kind, new) != _cmp(kind, original) and not (kind in ("money", "pct", "number") and new is None and original not in (None, "")):
+            changes.setdefault(row_id, {})[column["key"]] = new
+    return changes
+
+
 def show_dataframe(frame, config=None, height=None):
     options = {"height": height} if height else {}
     st.dataframe(frame, hide_index=True, column_config=config or {}, **options)

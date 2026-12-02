@@ -54,8 +54,10 @@ class TitleEditTests(unittest.TestCase):
         tasks = self.fake.workbook()["3_Tareas"]
         return text(tasks[tasks["tarea_id"] == task_id].iloc[0]["titulo"])
 
-    def test_owner_and_leader_can_rename_with_trim_and_length_limit(self):
-        self.edit(EMP1, {"TSK-1": {"titulo": "  Visitar Ferretería Central  "}})
+    def test_creator_and_leader_can_rename_with_trim_and_length_limit(self):
+        with self.assertRaisesRegex(AccessError, "no creaste"):  # asignada (no creada) por la persona: solo estado y horas
+            self.edit(EMP1, {"TSK-1": {"titulo": "Otro título"}})
+        self.edit(LEADER, {"TSK-1": {"titulo": "  Visitar Ferretería Central  "}})
         self.assertEqual(self.title("TSK-1"), "Visitar Ferretería Central")
         self.edit(LEADER, {"TSK-2": {"titulo": "x" * 500}})
         self.assertEqual(len(self.title("TSK-2")), 200)
@@ -63,7 +65,7 @@ class TitleEditTests(unittest.TestCase):
     def test_blank_title_is_rejected_and_nothing_is_saved(self):
         before, puts = self.title("TSK-1"), self.fake.puts
         with self.assertRaisesRegex(DataError, "título"):
-            self.edit(EMP1, {"TSK-1": {"titulo": "   ", "prioridad": "Alta"}})
+            self.edit(LEADER, {"TSK-1": {"titulo": "   ", "prioridad": "Alta"}})
         self.assertEqual((self.title("TSK-1"), self.fake.puts), (before, puts))
 
     def test_an_employee_cannot_rename_someone_elses_task(self):
@@ -117,8 +119,9 @@ class TaskScreenTests(unittest.TestCase):
 
     @staticmethod
     def list_html(app):
-        """Solo las tablas ricas (la lista de trabajo); el Tablero es otra pestaña y no usa estos filtros."""
-        return " ".join(m.value for m in app.markdown if 'class="sv-table"' in m.value)
+        """La lista de trabajo editable: celdas de lectura y títulos editables (el Tablero es otra pestaña)."""
+        return " ".join([m.value for m in app.markdown if 'class="it-cell"' in m.value]
+                        + [str(t.value) for t in app.text_input if str(t.key).startswith("it_tk_")])
 
     def test_search_filters_the_list_by_title_and_responsible(self):
         both = self.list_html(self.open("lider"))

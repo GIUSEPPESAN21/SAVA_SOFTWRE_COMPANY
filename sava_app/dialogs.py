@@ -6,7 +6,7 @@ from datetime import datetime, time, timedelta
 
 import streamlit as st
 
-from sava_app import actions, auth, integrations, payroll, pipeline, rules, theme
+from sava_app import actions, auth, editors, integrations, payroll, pipeline, rules, theme
 from sava_app.proposals import build_proposal
 from sava_app.schema import (
     EVENT_MODALITIES, EVENT_TYPES, PRIORITIES, PAYMENT_CONCEPTS, ROLES, SALE_PRODUCTS, SEGMENTS, QUALIFICATION_QUESTIONS,
@@ -237,7 +237,7 @@ def advance_dialog(ctx, sale_id, action):
     elif action == "propuesta":
         options["assignee_id"] = st.selectbox("¿Quién prepara la demo con los productos del prospecto?", list(people), format_func=people.get,
                                               index=list(people).index(seller) if seller in people else 0, key="ad_demo")
-        st.caption("Se crea la tarea «Preparar demo (48 h)». Mientras tanto puedes bajar la propuesta lista:")
+        st.caption("Se crea la tarea «Preparar demo (48 h)» y la propuesta queda guardada en Documentos. También puedes bajarla ya:")
         try:
             content = build_proposal(sale, parameters, person_name(ctx.data["1_Usuarios"], seller), today().strftime("%d/%m/%Y"))
             st.download_button(":material/download: Descargar propuesta (.docx)", content, file_name=f"Propuesta SAVA - {text(sale['empresa_nombre'])[:40]}.docx", key="ad_doc",
@@ -262,8 +262,17 @@ def advance_dialog(ctx, sale_id, action):
         options["installer_id"] = st.selectbox("Instalador", list(people), format_func=people.get, index=list(people).index(seller) if seller in people else 0, key="ad_inst2")
         day = st.date_input("Fecha de la instalación", value=pipeline.default_meeting_start(today(), days=2).date(), key="ad_iday")
         options["when"] = datetime.combine(day, st.time_input("Hora", value=time(9, 0), step=timedelta(minutes=30), key="ad_itime"))
-    if st.button(f"Confirmar · {meta['label']}", type="primary", key="ad_ok"):
+    confirmed = True
+    if action == "perdida":
+        st.warning("La venta saldrá del embudo activo y quedará registrada como perdida.")
+        confirmed = st.checkbox("Confirmo marcar esta venta como perdida", key=f"ad_loss_confirm_{sale_id}")
+    if st.button(f"Confirmar · {meta['label']}", type="primary", key="ad_ok", disabled=not confirmed):
         effects = attempt(ctx, lambda: pipeline.advance_sale(ctx.store, ctx.user, sale_id, action, today(), options))
+        if effects and action == "propuesta":
+            try:  # la propuesta queda guardada sola en los documentos de la venta
+                editors.store_proposal(ctx, sale, build_proposal(sale, parameters, person_name(ctx.data["1_Usuarios"], seller), today().strftime("%d/%m/%Y")))
+            except Exception:  # nunca bloquea el avance de la venta
+                pass
         if effects:
             st.toast(" · ".join(effects[:3]), icon=":material/check_circle:")
             if action == "cerrar":

@@ -244,6 +244,9 @@ def check_edit_task(sheets, user, task_id, changes):
         raise AccessError("Solo una persona líder autoriza horas extra.")
     if "asignado_a_id" in changes and not is_leader(user):
         raise AccessError("Solo una persona líder reasigna tareas.")
+    if not is_leader(user) and text(match.iloc[0].get("creado_por_id", "")) != user["id"] \
+            and set(changes) - {"estado", "horas_reales", "fecha_completada", "comentarios"}:
+        raise AccessError("En una tarea que no creaste solo puedes cambiar el estado y las horas.")
 
 
 def check_event(sheets, user, responsable_id, sale_id):
