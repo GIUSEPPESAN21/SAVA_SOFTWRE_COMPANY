@@ -210,8 +210,8 @@ def rendered_text(app):
 
 
 class ViewSmokeTests(unittest.TestCase):
-    SECTIONS_EMPLOYEE = ("Mi día", "Tareas y metas", "Ventas y clientes", "Calendario", "Documentos y Google", "Mi liquidación", "Mis datos")
-    SECTIONS_LEADER = ("Centro de mando", "Tareas y metas", "Ventas y clientes", "Calendario", "Documentos y Google",
+    SECTIONS_EMPLOYEE = ("Mi día", "Tareas y metas", "Ventas y clientes", "Calendario", "Documentos", "Mi liquidación", "Mis datos")
+    SECTIONS_LEADER = ("Centro de mando", "Tareas y metas", "Ventas y clientes", "Calendario", "Documentos",
                        "Liquidación", "Equipo", "Auditoría", "Administración")
 
     def open_section(self, role, section):

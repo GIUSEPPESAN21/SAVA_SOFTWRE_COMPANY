@@ -43,7 +43,7 @@ def icon_html(icon):
 
 CSS = """
 <style>
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap');
 @import url('https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..48,400,0..1,0&display=block');
 :root {
   --bg:#F3F6FC; --surface:#FFFFFF; --surface2:#F7F9FD; --hover:#EEF3FC; --line:#E1E7F2; --line2:#CBD5E6;
@@ -314,6 +314,44 @@ table.sv-table td .sv-pill { max-width:none; overflow:visible; }
 .sv-cal-title { text-align:center; font-size:1.25rem; line-height:2.5rem; margin:0; }
 .sv-legend { gap:6px 14px; }
 button:focus-visible, a:focus-visible, [role="radio"]:focus-visible { outline:2px solid var(--blue) !important; outline-offset:2px; }
+/* ---- Fuentes: Plus Jakarta Sans en títulos, Inter con cifras tabulares en el cuerpo ---- */
+html, body, .stApp { font-feature-settings:'cv11','ss01','ss03'; -webkit-font-smoothing:antialiased; text-rendering:optimizeLegibility; }
+h1, h2, h3, .sv-head h1, .sv-hero h2, .sv-section h3, .sv-cal-title, [data-testid="stMetricValue"], .sv-stat .n, .doc-card .t {
+  font-family:'Plus Jakarta Sans', 'Inter', system-ui, sans-serif !important; letter-spacing:-.02em; }
+/* ---- Barra de Streamlit Cloud (Share, estrella, editar, GitHub) oculta ---- */
+[data-testid="stToolbar"], [data-testid="stToolbarActions"], [data-testid="stAppDeployButton"], .stAppDeployButton, [data-testid="stDecoration"] { display:none !important; }
+header[data-testid="stHeader"] { background:transparent; backdrop-filter:none; }
+/* ---- Tabla editable en el mismo lugar ---- */
+[class*="st-key-itbl-"] { padding:0 !important; overflow:hidden; }
+[class*="st-key-itbl-"] > div, [class*="st-key-itbl-"] > [data-testid="stVerticalBlock"] { gap:0 !important; }
+.it-head { display:grid; gap:.5rem; padding:10px 14px; background:#F4F7FC; border-bottom:1px solid var(--line); }
+.it-head span { font-size:.6875rem; font-weight:800; letter-spacing:.08em; text-transform:uppercase; color:#64748B; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.it-head span.num { text-align:right; }
+[class*="st-key-itbl-"] [data-testid="stHorizontalBlock"] { gap:.5rem; padding:4px 14px; border-bottom:1px solid var(--line); min-height:46px; transition:background .12s ease; }
+[class*="st-key-itbl-"] [data-testid="stHorizontalBlock"]:hover { background:#F7FAFF; }
+[class*="st-key-itbl-"] [data-testid="stElementContainer"] { margin:0 !important; }
+.it-cell { font-size:.875rem; color:var(--ink); min-width:0; overflow:hidden; }
+.it-cell .sv-person span:last-child { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+[class*="st-key-itbl-"] :is([data-testid="stTextInputRootElement"], [data-testid="stNumberInputContainer"], [data-testid="stDateInputField"], [data-baseweb="input"], [data-baseweb="select"] > div, [data-testid="stSelectbox"] div:has(> input)) {
+  background:transparent !important; border-color:transparent !important; box-shadow:none !important; min-height:36px; }
+[class*="st-key-itbl-"] :is([data-testid="stTextInputRootElement"], [data-testid="stNumberInputContainer"], [data-baseweb="input"], [data-baseweb="select"] > div, [data-testid="stSelectbox"] div:has(> input)):hover {
+  border-color:var(--line2) !important; background:#fff !important; }
+[class*="st-key-itbl-"] :is([data-testid="stTextInputRootElement"], [data-testid="stNumberInputContainer"], [data-baseweb="input"], [data-baseweb="select"] > div, [data-testid="stSelectbox"] div:has(> input)):focus-within {
+  border-color:var(--blue) !important; background:#fff !important; box-shadow:0 0 0 3px var(--ring) !important; }
+[class*="st-key-itbl-"] [data-testid="stMarkdownContainer"] { margin-bottom:0 !important; }
+[class*="st-key-itbl-"] input { font-size:.875rem !important; font-weight:600; color:var(--ink); }
+[class*="st-key-itbl-"] [data-testid="stNumberInputStepUp"], [class*="st-key-itbl-"] [data-testid="stNumberInputStepDown"] { display:none; }
+/* ---- Documentos en tarjetas y editor con hoja ---- */
+.doc-card { display:flex; gap:12px; align-items:flex-start; }
+.doc-card .ic { width:42px; height:42px; border-radius:12px; display:grid; place-items:center; flex:none; }
+.doc-card .ic.w { background:#E8EEFD; color:#1D4ED8; } .doc-card .ic.x { background:#E3F6EA; color:#15803D; }
+.doc-card .t { font-weight:700; font-size:.9375rem; line-height:1.3; color:var(--ink); display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+.doc-card .m { color:var(--muted); font-size:.75rem; margin-top:3px; }
+.doc-page { background:#fff; border:1px solid var(--line); border-radius:12px; box-shadow:var(--sh); padding:40px 48px; max-height:70vh; overflow:auto;
+  font-family:'Inter', serif; font-size:.875rem; line-height:1.6; color:#1F2A44; }
+.doc-page h1 { font-size:1.25rem !important; margin:.2rem 0 .6rem 0 !important; } .doc-page h2 { font-size:1rem !important; margin:.8rem 0 .4rem 0 !important; }
+.doc-page h3 { font-size:.9375rem !important; margin:.6rem 0 .3rem 0 !important; } .doc-page p { margin:0 0 .55rem 0; } .doc-page li { margin-left:1.1rem; }
+[class*="st-key-docedit"] textarea { font-family:'Inter', system-ui, sans-serif !important; font-size:.875rem !important; line-height:1.6 !important; }
 </style>
 """
 

@@ -98,6 +98,46 @@ def append_audit_demo(wb, index, period):
                  new_id("LOG"), f"{period}-{10 + index:02d}T09:00:00-05:00")
 
 
+def _seed_documents(store):
+    """Un Word y un Excel de ejemplo para probar la galería y el editor de documentos (solo en la demostración)."""
+    from io import BytesIO
+
+    from docx import Document
+    from openpyxl import Workbook
+
+    from sava_app.data import append_unique
+    from sava_app.schema import text
+
+    doc = Document()
+    doc.add_heading("Propuesta comercial · Ferretería Demo", 1)
+    doc.add_paragraph("Gracias por su interés en SAVA Stock: inventario claro, ventas más ágiles.")
+    doc.add_heading("Inversión", 2)
+    doc.add_paragraph("Suscripción SAVA Stock: $ 950.000 (pago único)", style="List Bullet")
+    doc.add_paragraph("SAVA Care: $ 85.000 / mes", style="List Bullet")
+    word = BytesIO()
+    doc.save(word)
+    book = Workbook()
+    sheet = book.active
+    sheet.title = "Resumen"
+    for row in (["Concepto", "Valor"], ["Ventas del mes", 7650000], ["Meta del mes", 6850000], ["Cumplimiento", "=B2/B3"]):
+        sheet.append(row)
+    excel = BytesIO()
+    book.save(excel)
+    users, sales = store._wb["1_Usuarios"], store._wb["2_Clientes_Ventas"]
+    leader = next((text(r["user_id"]) for _, r in users.iterrows() if text(r["rol"]) == "Lider"), "")
+    sale = text(sales["venta_id"].iloc[0]) if len(sales) else ""
+    frame = store._wb["4_Documentos_Venta"]
+    for doc_id, kind, name, content, sale_id in (
+            ("DOC-DEMO-W", "Propuesta", "Propuesta SAVA - Ferretería Demo.docx", word.getvalue(), sale),
+            ("DOC-DEMO-X", "Institucional (equipo)", "SAVA - Indicadores del mes.xlsx", excel.getvalue(), "")):
+        path = f"documentos/{sale_id or 'institucional'}/{doc_id}__{name.replace(' ', '_')}"
+        store._files[path] = content
+        frame = append_unique(frame, "doc_id", {"doc_id": doc_id, "venta_id": sale_id, "tipo_documento": kind, "nombre_archivo": name,
+                                                "ruta_repo_privado": path, "tamano_kb": max(1, len(content) // 1024), "subido_por_id": leader,
+                                                "fecha_subida": "2026-12-01T09:00:00-05:00", "notas": ""})
+    store._wb["4_Documentos_Venta"] = frame
+
+
 class DemoStore:
     """Almacén en memoria con la misma interfaz que ``GitHubWorkbookStore`` (lo que la app necesita)."""
     repository, branch, path = "demo", "demo", "demo.xlsx"
@@ -105,6 +145,7 @@ class DemoStore:
     def __init__(self, workbook):
         self._wb = {n: f.copy() for n, f in workbook.items()}
         self._files = {}
+        _seed_documents(self)
 
     def verify_private_repository(self, require_push=True):
         return None

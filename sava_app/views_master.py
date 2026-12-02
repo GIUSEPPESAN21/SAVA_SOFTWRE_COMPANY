@@ -4,7 +4,7 @@ from datetime import date
 import pandas as pd
 import streamlit as st
 
-from sava_app import actions, auth, dialogs, insights, monthly, payroll, personal, rules, tables, theme
+from sava_app import actions, auth, dialogs, editors, insights, monthly, payroll, personal, rules, tables, theme
 from sava_app.crypto import PERSONAL_FIELDS, CryptoError
 from sava_app.data import DataError, append_unique, replace_values, verify_log_chain, write_audit, write_change
 from sava_app.schema import (
@@ -106,30 +106,26 @@ def _people_table(ctx, users):
                          "Escríbelo en «Gestionar una persona → Editar datos laborales».")
     def access(r):
         return "Sin acceso" if not truthy(r["activo"]) else ("Correo pendiente" if text(r["correo"]).endswith("@sava.invalid") else "Activo")
-    rows = [{"nombre": text(r["nombre_completo"]), "rol": text(r["rol"]), "area": text(r["area"]), "contrato": text(r["contrato_cps"]),
-             "fee": to_number(r["honorarios_mes_cop"]), "horas": to_number(r["horas_mes_base"]), "inicio": text(r["fecha_inicio"]), "acceso": access(r)}
-            for _, r in users.iterrows()]
-    tables.rich_table([
-        {"key": "nombre", "label": "Persona", "kind": "person"}, {"key": "rol", "label": "Rol", "kind": "pill", "tones": {"Lider": "violet", "Empleado": "info"}},
-        {"key": "area", "label": "Área", "kind": "text"}, {"key": "contrato", "label": "Contrato CPS", "kind": "muted"},
-        {"key": "fee", "label": "Honorarios/mes", "kind": "money"}, {"key": "inicio", "label": "Inicio", "kind": "date"},
-        {"key": "acceso", "label": "Acceso", "kind": "pill", "tones": {"Activo": "success", "Correo pendiente": "warning", "Sin acceso": "neutral"}}], rows)
-    st.caption("Para corregir área, contrato, honorarios u horas base, elige a la persona abajo.")
-    frame = pd.DataFrame({
-        "user_id": users["user_id"].map(text), "Nombre": users["nombre_completo"].map(text), "Rol": users["rol"].map(text),
-        "Área": users["area"].map(text), "Contrato": users["contrato_cps"].map(text),
-        "Honorarios/mes": users["honorarios_mes_cop"].map(tables.number_or_none), "Horas base": users["horas_mes_base"].map(tables.number_or_none),
-        "Inicio": users["fecha_inicio"].map(tables.to_date),
-        "Acceso": users.apply(lambda r: "⛔ Sin acceso" if not truthy(r["activo"]) else ("⏳ Correo pendiente" if text(r["correo"]).endswith("@sava.invalid") else "✅ Activo"), axis=1),
-    })
-    config = {"user_id": None, "Honorarios/mes": tables.money_column("Honorarios/mes (COP)"), "Inicio": tables.date_column("Inicio"),
-              "Horas base": st.column_config.NumberColumn("Horas base", min_value=0.0, max_value=300.0, step=1.0)}
-    changes = tables.editable_table(frame, "user_id", list(PEOPLE_INLINE), config, "tm_editor")
-    if tables.save_bar(changes):
-        mapped = {rid: {PEOPLE_INLINE[c]: v for c, v in cols.items()} for rid, cols in changes.items()}
+    rows = [{"id": text(r["user_id"]), "nombre": text(r["nombre_completo"]), "rol": text(r["rol"]), "area": text(r["area"]),
+             "contrato": text(r["contrato_cps"]), "fee": to_number(r["honorarios_mes_cop"]), "horas": to_number(r["horas_mes_base"]),
+             "inicio": text(r["fecha_inicio"]), "acceso": access(r)} for _, r in users.iterrows()]
+    columns = [
+        {"key": "nombre", "label": "Persona", "kind": "person", "w": 2.4},
+        {"key": "rol", "label": "Rol", "kind": "pill", "tones": {"Lider": "violet", "Empleado": "info"}, "w": 1.1},
+        {"key": "area", "label": "Área", "w": 1.8, "edit": "text", "max_chars": 80},
+        {"key": "contrato", "label": "Contrato CPS", "w": 1.3, "edit": "text", "max_chars": 40},
+        {"key": "fee", "label": "Honorarios/mes", "kind": "money", "w": 1.6, "edit": "money"},
+        {"key": "horas", "label": "Horas base", "kind": "number", "suffix": " h", "w": 1.1, "edit": "number", "step": 1, "max": 300},
+        {"key": "inicio", "label": "Inicio", "kind": "date", "w": 1.3},
+        {"key": "acceso", "label": "Acceso", "kind": "pill", "tones": {"Activo": "success", "Correo pendiente": "warning", "Sin acceso": "neutral"}, "w": 1.5}]
+    changes = tables.inline_table(rows, columns, "tm")
+    st.caption("Cambia área, contrato, honorarios u horas base directamente en la tabla; se guarda solo.")
+    if changes:
+        fields = {"area": "area", "contrato": "contrato_cps", "fee": "honorarios_mes_cop", "horas": "horas_mes_base"}
+        mapped = {rid: {fields[c]: value for c, value in cols.items()} for rid, cols in changes.items()}
         if attempt(ctx, lambda: actions.apply_inline_changes(
                 ctx.store, ctx.user, "1_Usuarios", "user_id", mapped, lambda sheets, fresh, rid, cols: auth.check_leader(fresh),
-                "edición en línea de personas"), ok="Cambios guardados"):
+                "edición en línea de personas"), ok="Guardado"):
             st.rerun()
 
 
@@ -197,7 +193,8 @@ def _offboarding(ctx, target, people, row):
     with st.expander("Baja o eliminación"):
         reassign = st.selectbox("Pasar sus tareas abiertas a", [""] + list(others), format_func=lambda v: others.get(v, "— (no tiene tareas abiertas) —"), key=f"reassign-{target}")
         if truthy(row["activo"]):
-            if st.button("Dar de baja (sin acceso, conserva su historial)", key=f"baja-{target}"):
+            confirmed = st.checkbox(f"Confirmo dar de baja a {people[target]}; conservará su historial.", key=f"baja-confirm-{target}")
+            if st.button("Dar de baja (sin acceso, conserva su historial)", key=f"baja-{target}", disabled=not confirmed):
                 if attempt(ctx, lambda: personal.deactivate_user(ctx.store, user, target, reassign), ok="Baja registrada"):
                     st.rerun()
         else:
@@ -346,7 +343,7 @@ def _param_text(key, value):
 
 
 def _parameter_editor(ctx, visible):
-    """Parámetros editables directamente (sin interruptor): precios y porcentajes como números con formato."""
+    """Parámetros editables en la misma tabla, agrupados; precios con «$» y porcentajes con «%» (se guardan sin formato)."""
     keys = visible["clave"].map(text)
     changes = {}
     for kind, title, note in PARAM_GROUPS:
@@ -354,24 +351,19 @@ def _parameter_editor(ctx, visible):
         if part.empty:
             continue
         theme.section(title, note)
-        values = part["valor"].map(text)
-        if kind != "text":
-            values = pd.to_numeric(values.str.replace(",", ".", regex=False), errors="coerce")
-        frame = pd.DataFrame({"clave": part["clave"].map(text).values,
-                              "Parámetro": [(text(d) or text(k)).rstrip(".") for k, d in zip(part["clave"], part["descripcion"])],
-                              "Valor": values.values})
-        value_column = (tables.money_column("Valor") if kind == "money" else
-                        st.column_config.NumberColumn("Valor", format="%g %%", min_value=0, max_value=100) if kind == "pct" else
-                        st.column_config.TextColumn("Valor"))
-        config = {"clave": None, "Parámetro": st.column_config.TextColumn("Parámetro", width="large"), "Valor": value_column}
-        changes.update(tables.editable_table(frame, "clave", ["Valor"], config, f"pm_editor_{kind}", all_rows=True))
-    if tables.save_bar(changes):
-        mapped = {rid: {"valor": _param_text(rid, cols["Valor"])} for rid, cols in changes.items()}
-        if any(not v["valor"] for v in mapped.values()):
+        rows = [{"id": text(r["clave"]), "p": (text(r["descripcion"]) or text(r["clave"])).rstrip("."), "v": text(r["valor"]), "k": text(r["clave"])}
+                for _, r in part.iterrows()]
+        columns = [{"key": "p", "label": "Parámetro", "kind": "strong", "w": 4},
+                   {"key": "v", "label": "Valor", "w": 1.6, "edit": {"money": "money", "pct": "pct"}.get(kind, "text")},
+                   {"key": "k", "label": "Clave", "kind": "muted", "w": 2}]
+        changes.update(tables.inline_table(rows, columns, f"pm_{kind}", page_size=50))
+    if changes:
+        mapped = {rid: {"valor": _param_text(rid, cols["v"])} for rid, cols in changes.items()}
+        if any(not value["valor"] for value in mapped.values()):
             st.error("Un valor no puede quedar vacío.")
         elif attempt(ctx, lambda: actions.apply_inline_changes(
                 ctx.store, ctx.user, "0_Parametros", "clave", mapped, lambda sheets, fresh, rid, cols: auth.check_leader(fresh),
-                "edición en línea de parámetros"), ok="Parámetros actualizados"):
+                "edición en línea de parámetros"), ok="Parámetro actualizado"):
             st.rerun()
 
 
@@ -442,5 +434,4 @@ def _goals_admin(ctx):
                         f"{indicator} {period}", check=lambda s, f: auth.check_leader(f)), clear="meta", ok="Meta guardada"):
                     st.rerun()
     goals = payroll.goal_progress(data, today().strftime("%Y-%m"))
-    if goals:
-        tables.goal_table(goals)
+    editors.goals_editor(ctx, goals, "goals_admin")
