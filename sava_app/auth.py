@@ -262,6 +262,26 @@ def check_edit_event(sheets, user, event_id):
         raise AccessError("Solo el responsable o una persona líder puede modificar la reunión.")
 
 
+def check_edit_event_fields(sheets, user, event_id, changes):
+    """El responsable edita su reunión (fecha, título, lugar, estado); tipo, responsable y venta los cambia la dirección."""
+    check_edit_event(sheets, user, event_id)
+    if not is_leader(user) and set(changes) & {"tipo_evento", "responsable_id", "venta_id"}:
+        raise AccessError("Solo la dirección cambia el tipo, el responsable o la venta de una reunión.")
+
+
+def check_edit_person(sheets, user, target_id, changes):
+    """Solo la dirección edita personas; el correo debe ser válido y no repetirse (es con el que se inicia sesión)."""
+    check_leader(user)
+    if "correo" in changes:
+        email = text(changes["correo"]).strip().lower()
+        if "@" not in email or " " in email:
+            raise AccessError("Escribe un correo válido.")
+        users = sheets["1_Usuarios"]
+        others = users[users["user_id"].map(text) != target_id]
+        if others["correo"].map(lambda v: text(v).lower()).eq(email).any():
+            raise AccessError("Ese correo ya está registrado en otra persona.")
+
+
 def check_access_change(sheets, user, target_id, make_active):
     """Solo líderes; nadie se desactiva a sí mismo ni se deja el espacio sin un Líder activo."""
     check_leader(user)

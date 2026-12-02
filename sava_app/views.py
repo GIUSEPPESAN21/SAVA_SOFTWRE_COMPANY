@@ -13,12 +13,12 @@ import streamlit as st
 
 from sava_app import actions, agenda, auth, dialogs, editors, integrations, personal, rules, tables, theme
 from sava_app.crypto import PERSONAL_FIELDS, CryptoError
-from sava_app.data import COT, append_unique, cot_now, replace_values, write_audit, write_change
+from sava_app.data import COT, DataError, append_unique, cot_now, replace_values, write_audit, write_change
 from sava_app.github_store import StoreError
 from sava_app.google_workspace import GoogleWorkspace
 from sava_app.schema import (
     DOC_TEMPLATE,
-    INSTITUTIONAL_DOC_TYPES, EVENT_STATES, PRIORITIES, TASK_STATES, text, to_number, truthy,
+    INSTITUTIONAL_DOC_TYPES, EVENT_STATES, EVENT_TYPES, PRIORITIES, TASK_STATES, text, to_number, truthy,
 )
 from sava_app.ui import (
     Context, attempt, authorize_fresh, cop, form_key, kpi_row, page_actions, pending_id, view_switch, person_name, sale_label, today,
@@ -47,7 +47,7 @@ CALENDAR_NOTICE = (
 NAV = {
     "Centro de mando": ("space_dashboard", "🧭", "Dirección", "Todo el negocio de un vistazo"),
     "Mi día": ("today", "☀️", "Mi espacio", "Lo que importa hoy"),
-    "Tareas y metas": ("task_alt", "✅", "Trabajo", "Lista, tablero y edición en lote del trabajo del mes"),
+    "Tareas y metas": ("task_alt", "✅", "Trabajo", "Lista, tablero y metas del mes"),
     "Ventas y clientes": ("storefront", "🤝", "Comercial", "Embudo, prospectos, pagos y propuestas"),
     "Calendario": ("calendar_month", "📅", "Agenda", "Reuniones del equipo y de clientes"),
     "Documentos": ("folder_open", "📁", "Archivos", "Word y Excel con editor dentro de la app"),
@@ -85,9 +85,10 @@ def render_app(ctx, refresh):
     icon, _emoji, kicker, subtitle = NAV[section]
     if section not in ("Centro de mando", "Mi día"):
         with st.container(key="pagehead"):
-            head = st.columns([3, 2], vertical_alignment="center")
-            head[0].markdown(theme.page_title_html(icon, kicker, SHORT.get(section, section), subtitle), unsafe_allow_html=True)
-            ctx.actions = head[1].container(key="pageactions")
+            head = st.columns([2.5, 2.6, 2.5], vertical_alignment="center")
+            head[0].markdown(theme.page_side_html(icon, kicker), unsafe_allow_html=True)
+            head[1].markdown(theme.page_title_html(icon, kicker, SHORT.get(section, section), subtitle), unsafe_allow_html=True)
+            ctx.actions = head[2].container(key="pageactions")
     if query.strip():
         render_search(ctx, query)
     {
@@ -116,15 +117,14 @@ TASK_COLUMNS = [
 def tasks_view(ctx):
     data, user = ctx.data, ctx.user
     tasks, users, sales = data["3_Tareas"], data["1_Usuarios"], data["2_Clientes_Ventas"]
-    bar = st.columns([2, 3])
     if page_actions(ctx, [(":material/add: Nueva tarea", "tk_new", "primary")])[0]:
         dialogs.task_dialog(ctx)
     if auth.is_leader(user):
-        scope = bar[0].segmented_control("Alcance", ["Todas", "Mis tareas"], default="Todas", key="tk_scope", label_visibility="collapsed")
+        scope = st.segmented_control("Alcance", ["Todas", "Mis tareas"], default="Todas", key="tk_scope", label_visibility="collapsed")
         if scope == "Mis tareas":
             tasks = tasks[tasks["asignado_a_id"].map(text) == user["id"]]
     else:
-        bar[0].caption("Tus tareas y las que creaste")
+        st.caption("Tus tareas y las que creaste")
     _task_stats(tasks)
     view_tk_view = view_switch(["Lista de trabajo", "Tablero", "Metas"], "tk_view")
     if view_tk_view == "Lista de trabajo":
@@ -213,15 +213,14 @@ def _task_list(ctx, tasks, users):
         return {"titulo", "estado", "prioridad", "vence", "horas", "_del"} if me in (creator, assignee) else False
 
     columns = [
-        {"key": "titulo", "label": "Tarea", "kind": "stack", "extra": "detalle", "w": 3.1, "edit": "text", "max_chars": 200},
-        {"key": "resp_id", "display": "resp", "label": "Responsable", "kind": "person", "w": 2, "edit": "select",
+        {"key": "titulo", "label": "Tarea", "kind": "stack", "extra": "detalle", "w": 3.6, "edit": "text", "max_chars": 200},
+        {"key": "resp_id", "display": "resp", "label": "Responsable", "kind": "person", "w": 2.4, "edit": "select",
          "options": list(people), "format": lambda uid: people.get(uid, uid)},
-        {"key": "estado", "label": "Estado", "kind": "pill", "tones": theme.STATE_TONES, "w": 1.9, "edit": "select", "options": TASK_STATES},
+        {"key": "estado", "label": "Estado", "kind": "pill", "tones": theme.STATE_TONES, "w": 2.1, "edit": "select", "options": TASK_STATES},
         {"key": "prioridad", "label": "Prioridad", "kind": "pill", "tones": theme.PRIORITY_TONES, "w": 1.6, "edit": "select", "options": PRIORITIES},
         {"key": "vence", "label": "Vence", "kind": "due", "w": 2, "edit": "date"},
         {"key": "horas", "label": "Horas", "kind": "number", "suffix": " h", "w": 1, "edit": "number", "step": 0.5, "max": 500},
-        {"key": "avance", "label": "Avance", "kind": "progress", "w": 1.3},
-        {"key": "_del", "label": "", "w": 0.5, "edit": "delete"},
+        {"key": "_del", "label": "", "w": 0.8, "edit": "delete"},
     ]
     changes = tables.inline_table(rows, columns, "tk", can_edit=can_edit,
                                   empty=("No hay tareas con ese filtro", "Quita un filtro o crea una tarea nueva."), icon="filter_alt_off")
@@ -390,18 +389,19 @@ def calendar_view(ctx):
 
 def _calendar_panel(ctx):
     cursor, mode = st.session_state["cal_cursor"], st.session_state["cal_mode"]
-    top = st.columns([0.5, 1, 0.5, 6.1], vertical_alignment="center")
-    top[0].button(":material/chevron_left:", key="cal_prev", on_click=_cal_move, args=(-1,), help="Anterior", use_container_width=True)
-    top[1].button("Hoy", key="cal_today", on_click=_cal_today, use_container_width=True)
-    top[2].button(":material/chevron_right:", key="cal_next", on_click=_cal_move, args=(1,), help="Siguiente", use_container_width=True)
+    left, middle, right = st.columns([2.4, 4, 2.4], vertical_alignment="center")
+    left.radio("Vista", CAL_MODES, horizontal=True, key="cal_mode", label_visibility="collapsed")
+    nav = middle.columns([1, 4, 1], vertical_alignment="center")
+    nav[0].button(":material/chevron_left:", key="cal_prev", on_click=_cal_move, args=(-1,), help="Anterior", use_container_width=True)
     title = agenda.month_title(cursor.year, cursor.month) if mode == "Mes" else (
         f"Semana del {agenda.week_days(cursor)[0].day} de {agenda.MONTHS_ES[agenda.week_days(cursor)[0].month - 1]}" if mode == "Semana" else "Próximos 30 días")
-    top[3].markdown(f'<div class="sv-cal-title">{escape(title)}</div>', unsafe_allow_html=True)
+    nav[1].markdown(f'<div class="sv-cal-title">{escape(title)}</div>', unsafe_allow_html=True)
+    nav[2].button(":material/chevron_right:", key="cal_next", on_click=_cal_move, args=(1,), help="Siguiente", use_container_width=True)
+    end = right.columns([1, 1.5], vertical_alignment="center")
+    end[0].button("Hoy", key="cal_today", on_click=_cal_today, use_container_width=True)
+    filters = end[1].popover("Filtros", icon=":material/filter_list:", use_container_width=True)
     if page_actions(ctx, [(":material/event: Agendar reunión", "ev_new", "primary")])[0]:
         dialogs.event_dialog(ctx, day=cursor)
-    options = st.columns([4, 1.2], vertical_alignment="center")
-    options[0].radio("Vista", CAL_MODES, horizontal=True, key="cal_mode", label_visibility="collapsed")
-    filters = options[1].popover("Filtros", icon=":material/filter_list:", use_container_width=True)
     with filters:
         shown = tables.pill_filter("Mostrar", list(agenda.KIND_LABELS.values()), key="cal_kinds", default=list(agenda.KIND_LABELS.values()))
         st.date_input("Ir a una fecha", key="cal_goto", on_change=_cal_goto, format="DD/MM/YYYY")
@@ -427,22 +427,77 @@ def _calendar_panel(ctx):
     st.markdown(agenda.agenda_html(by_day.get(cursor, []), today(), "Día libre: no hay nada programado."), unsafe_allow_html=True)
 
 
+def _event_fields(row, cols):
+    """Traduce lo editado en la tabla a columnas del contrato; al mover la reunión se conserva su duración."""
+    fields = {"titulo": "titulo", "tipo": "tipo_evento", "lugar": "ubicacion_o_link", "resp_id": "responsable_id", "estado": "estado"}
+    out = {fields[c]: v for c, v in cols.items() if c in fields}
+    if "inicio" in cols or "hora" in cols:
+        hour = text(cols.get("hora", row["hora"])).strip()
+        if not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", hour):
+            raise DataError("La hora debe tener el formato HH:MM (por ejemplo 14:30).")
+        day = cols.get("inicio", row["inicio"])
+        day = day.isoformat()[:10] if hasattr(day, "isoformat") else text(day)[:10]
+        start = datetime.fromisoformat(f"{day}T{hour}")
+        try:
+            length = datetime.fromisoformat(row["fin_iso"]) - datetime.fromisoformat(row["inicio_iso"])
+        except ValueError:
+            length = timedelta(minutes=30)
+        out["fecha_inicio_iso"] = start.strftime("%Y-%m-%dT%H:%M")
+        out["fecha_fin_iso"] = (start + length).strftime("%Y-%m-%dT%H:%M")
+    return out
+
+
 def _meeting_list(ctx):
-    data = ctx.data
+    data, user = ctx.data, ctx.user
     events = data["6_Calendario_Eventos"]
     if events.empty:
-        theme.empty_state("Aún no hay reuniones visibles para ti", "Agenda la primera con «Agendar reunión».", "🗓️")
+        theme.empty_state("Aún no hay reuniones visibles para ti", "Agenda la primera con «Agendar reunión».", "event")
         return
+    leader, me = auth.is_leader(user), user["id"]
     ordered = events.assign(_s=events["fecha_inicio_iso"].map(text)).sort_values("_s")
-    rows = [{"inicio": text(r["fecha_inicio_iso"])[:10], "hora": text(r["fecha_inicio_iso"])[11:16], "titulo": text(r["titulo"]), "tipo": text(r["tipo_evento"]),
-             "modalidad": text(r["modalidad"]), "lugar": text(r["ubicacion_o_link"]), "resp": person_name(data["1_Usuarios"], r["responsable_id"]),
-             "venta": sale_label(data["2_Clientes_Ventas"], r["venta_id"]) if text(r["venta_id"]) else "", "estado": text(r["estado"])}
-            for _, r in ordered.iterrows()]
-    tables.rich_table([
-        {"key": "inicio", "label": "Fecha", "kind": "date"}, {"key": "hora", "label": "Hora", "kind": "muted"}, {"key": "titulo", "label": "Reunión", "kind": "strong"},
-        {"key": "tipo", "label": "Tipo", "kind": "pill", "tones": agenda.EVENT_TONES}, {"key": "modalidad", "label": "Modalidad", "kind": "muted"},
-        {"key": "lugar", "label": "Lugar o enlace", "kind": "muted"}, {"key": "resp", "label": "Responsable", "kind": "person"},
-        {"key": "venta", "label": "Venta", "kind": "text"}, {"key": "estado", "label": "Estado", "kind": "pill", "tones": tables.EVENT_TONES}], rows)
+    people = {text(r["user_id"]): text(r["nombre_completo"]) for _, r in data["1_Usuarios"].iterrows() if truthy(r.get("activo", True))}
+    rows = [{"id": text(r["evento_id"]), "inicio": text(r["fecha_inicio_iso"])[:10], "hora": text(r["fecha_inicio_iso"])[11:16],
+             "titulo": text(r["titulo"]), "tipo": text(r["tipo_evento"]), "lugar": text(r["ubicacion_o_link"]),
+             "resp_id": text(r["responsable_id"]), "resp": person_name(data["1_Usuarios"], r["responsable_id"]), "estado": text(r["estado"]),
+             "inicio_iso": text(r["fecha_inicio_iso"]), "fin_iso": text(r["fecha_fin_iso"])} for _, r in ordered.iterrows()]
+    columns = [
+        {"key": "inicio", "label": "Fecha", "kind": "date", "w": 1.7, "edit": "date"},
+        {"key": "hora", "label": "Hora", "w": 1, "edit": "text", "max_chars": 5, "placeholder": "HH:MM"},
+        {"key": "titulo", "label": "Reunión", "kind": "strong", "w": 3, "edit": "text", "max_chars": 150},
+        {"key": "tipo", "label": "Tipo", "w": 2.4, "edit": "select", "options": EVENT_TYPES},
+        {"key": "lugar", "label": "Lugar o enlace", "w": 2, "edit": "text", "max_chars": 300},
+        {"key": "resp_id", "display": "resp", "label": "Responsable", "kind": "person", "w": 2, "edit": "select",
+         "options": list(people), "format": lambda uid: people.get(uid, uid)},
+        {"key": "estado", "label": "Estado", "w": 1.7, "edit": "select", "options": EVENT_STATES},
+        {"key": "_del", "label": "", "w": 0.8, "edit": "delete"}]
+
+    def can_edit(row):
+        if leader:
+            return True
+        return {"inicio", "hora", "titulo", "lugar", "estado", "_del"} if row["resp_id"] == me else False
+
+    changes = tables.inline_table(rows, columns, "ev", can_edit=can_edit, empty=("Aún no hay reuniones visibles para ti", ""), icon="event")
+    st.caption("Cambia fecha, hora, lugar o estado directamente en la tabla; se guarda solo. Si la reunión está en Google Calendar, "
+               "ese evento no se actualiza solo.")
+    removed = [rid for rid, cols in changes.items() if cols.get("__delete__")]
+    if removed:
+        titles = {r["id"]: r["titulo"] for r in rows}
+        if attempt(ctx, lambda: actions.delete_rows(
+                ctx.store, ctx.user, "6_Calendario_Eventos", "evento_id", removed,
+                lambda sheets, fresh, rid: auth.check_edit_event(sheets, fresh, rid), "eliminar reunión", titles), ok="Reunión eliminada"):
+            st.rerun()
+    edits = {rid: cols for rid, cols in changes.items() if not cols.get("__delete__")}
+    if edits:
+        by_id = {r["id"]: r for r in rows}
+        try:
+            mapped = {rid: _event_fields(by_id[rid], cols) for rid, cols in edits.items()}
+        except (DataError, ValueError) as exc:
+            st.error(str(exc) if isinstance(exc, DataError) else "La fecha o la hora no son válidas.")
+        else:
+            if attempt(ctx, lambda: actions.apply_inline_changes(
+                    ctx.store, ctx.user, "6_Calendario_Eventos", "evento_id", mapped,
+                    lambda sheets, fresh, rid, cols: auth.check_edit_event_fields(sheets, fresh, rid, cols), "edición en línea de reuniones"), ok="Guardado"):
+                st.rerun()
     picked = st.selectbox("Descargar .ics de", [text(v) for v in ordered["evento_id"]],
                           format_func=lambda v: text(ordered[ordered["evento_id"].map(text) == v].iloc[0]["titulo"]))
     st.download_button("Descargar .ics", ics_for(ordered[ordered["evento_id"].map(text) == picked].iloc[0]), file_name=f"{picked}.ics", mime="text/calendar")

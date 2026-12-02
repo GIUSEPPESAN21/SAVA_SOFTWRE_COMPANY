@@ -379,6 +379,52 @@ header[data-testid="stHeader"] { background:transparent; backdrop-filter:none; }
 [class*="st-key-sact-"] [data-testid="stHorizontalBlock"] { gap:.35rem; }
 [class*="st-key-sact-"] button { font-size:.8125rem !important; padding:.4rem .5rem !important; min-height:2.25rem; }
 [class*="st-key-sact-"] button p { white-space:nowrap !important; overflow:hidden; text-overflow:ellipsis; }
+/* ---- Simetría: todo centrado sobre un mismo eje ---- */
+.block-container { margin-inline:auto; }
+.sv-head-side { display:flex; align-items:center; gap:12px; }
+.sv-head-side .ico { width:44px; height:44px; border-radius:12px; display:grid; place-items:center; background:var(--soft); flex:none; }
+.sv-head-side .ico .msi { font-size:1.5rem; color:var(--blue); }
+.sv-head-side .kick { margin:0; font-size:.75rem; font-weight:800; letter-spacing:.14em; text-transform:uppercase; color:var(--blue); }
+.sv-head-mid { text-align:center; }
+.sv-head-mid h1 { margin:0 !important; padding:0 !important; font-size:1.5rem !important; font-weight:900 !important; letter-spacing:-.03em; line-height:1.15; }
+.sv-head-mid .sub { margin:.2rem 0 0 0; color:var(--muted); font-size:.875rem; }
+.st-key-pageactions .stButton { display:flex; justify-content:flex-end; }
+.st-key-pageactions .stButton > button { width:auto !important; min-width:9rem; padding:.5rem .9rem; font-size:.875rem; }
+.st-key-pageactions .stButton > button p { white-space:nowrap !important; }
+.st-key-pageactions [data-testid="stHorizontalBlock"] { gap:.5rem; flex-wrap:nowrap; }
+.st-key-pageactions [data-testid="stColumn"] { width:auto !important; flex:0 0 auto !important; min-width:0; }
+.sv-section { display:grid; grid-template-columns:1fr auto 1fr; align-items:center; gap:16px; }
+.sv-section .mid { text-align:center; }
+.sv-section .mid h3 { white-space:normal; }
+.sv-section .mid .note { display:block; margin-top:2px; }
+.sv-section .rule.l { background:linear-gradient(90deg, transparent, var(--line2)); }
+.sv-section .rule.r { background:linear-gradient(90deg, var(--line2), transparent); }
+.sv-hero { text-align:center; }
+.sv-hero p { margin-inline:auto; }
+.sv-hero .sv-chips { justify-content:center; }
+[data-testid="stMetric"] { display:flex; flex-direction:column; align-items:center; text-align:center; }
+[data-testid="stMetric"]::before { left:0; right:0; top:0; bottom:auto; width:auto; height:4px; }
+[data-testid="stMetric"] > div, [data-testid="stMetricLabel"], [data-testid="stMetricValue"], [data-testid="stMetricDelta"] { width:100%; justify-content:center; text-align:center; }
+[data-testid="stMetricLabel"] p, [data-testid="stMetricLabel"] div { justify-content:center; text-align:center; }
+.sv-stat { align-items:center; text-align:center; }
+.kb-col { justify-content:center; gap:10px; }
+.sv-card { text-align:center; }
+table.sv-table th, table.sv-table td, table.sv-table .num, table.sv-table th.num { text-align:center; }
+table.sv-table th:first-child, table.sv-table td:first-child { text-align:left; }
+table.sv-table .sv-person { justify-content:center; }
+table.sv-table td:first-child .sv-person { justify-content:flex-start; }
+.it-head span, .it-head span.num { text-align:center; }
+.it-head span:first-child { text-align:left; }
+[class*="st-key-itbl-"] [data-testid="stColumn"]:not(:first-of-type) .it-cell { text-align:center; }
+[class*="st-key-itbl-"] [data-testid="stColumn"]:not(:first-of-type) .sv-person { justify-content:center; }
+[class*="st-key-itbl-"] [data-testid="stColumn"]:not(:first-of-type) input { text-align:center; }
+[class*="st-key-itbl-"] [data-testid="stColumn"]:not(:first-of-type) [data-baseweb="select"] > div > div:first-child { justify-content:center; }
+[class*="st-key-itbl-"] [data-testid="stColumn"]:not(:first-of-type) .stPopover { display:flex; justify-content:center; }
+[data-testid="stElementContainer"]:has(> [data-testid="stButtonGroup"]) { align-self:center; }
+[data-testid="stPopoverBody"] [data-testid="stElementContainer"]:has(> [data-testid="stButtonGroup"]) { align-self:stretch; }
+.sv-side-logo { text-align:center; }
+.sv-user { flex-direction:column; text-align:center; gap:6px; }
+.sv-cal-title { text-align:center; }
 </style>
 """
 
@@ -444,10 +490,15 @@ def timeline_html(items):
     return f'<div class="sv-tl">{rows}</div>'
 
 
-def page_title_html(icon, kicker, title, subtitle=""):
+def page_side_html(icon, kicker):
+    """Zona izquierda del encabezado: ícono y etiqueta de la sección (la derecha lleva las acciones)."""
+    return f'<div class="sv-head-side"><div class="ico">{icon_html(icon)}</div><p class="kick">{escape(kicker)}</p></div>'
+
+
+def page_title_html(icon, kicker, title, subtitle=""):  # noqa: ARG001
+    """Zona central del encabezado: título y subtítulo centrados."""
     sub = f'<p class="sub">{escape(subtitle)}</p>' if subtitle else ""
-    return (f'<div class="sv-head flat"><div class="ico">{icon_html(icon)}</div><div><p class="kick">{escape(kicker)}</p>'
-            f'<h1>{escape(title)}</h1>{sub}</div></div>')
+    return f'<div class="sv-head-mid"><h1>{escape(title)}</h1>{sub}</div>'
 
 
 def page_header(icon, kicker, title, subtitle=""):
@@ -470,8 +521,10 @@ def badge(text_, color="#1D4ED8"):
 
 
 def section(title, note=""):
-    right = f'<span class="note">{escape(note)}</span>' if note else ""
-    st.markdown(f'<div class="sv-section"><h3>{escape(title)}</h3><div class="rule"></div>{right}</div>', unsafe_allow_html=True)
+    """Título de sección centrado entre dos líneas simétricas; la nota va debajo, también centrada."""
+    sub = f'<span class="note">{escape(note)}</span>' if note else ""
+    st.markdown(f'<div class="sv-section"><div class="rule l"></div><div class="mid"><h3>{escape(title)}</h3>{sub}</div><div class="rule r"></div></div>',
+                unsafe_allow_html=True)
 
 
 def empty_state(title, text_="", icon="📭"):
@@ -511,7 +564,7 @@ def task_card_head(title, priority, meta=""):
 
 def info_card(title, meta="", value="", accent="#1D4ED8"):
     st.markdown(
-        f'<div class="sv-card" style="border-left:4px solid {accent}"><div class="t">{escape(title)}</div>'
+        f'<div class="sv-card" style="border-top:4px solid {accent}"><div class="t">{escape(title)}</div>'
         f'<div class="m">{escape(meta)}</div>' + (f'<div class="v">{escape(value)}</div>' if value else "") + "</div>", unsafe_allow_html=True)
 
 

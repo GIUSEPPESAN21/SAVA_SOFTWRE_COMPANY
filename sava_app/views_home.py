@@ -17,13 +17,16 @@ def greeting(user):
 
 def quick_actions(ctx):
     """Atajos de un clic: abren el diálogo correspondiente con valores inteligentes ya puestos."""
-    columns = st.columns(4, gap="small")
+    leader = auth.is_leader(ctx.user)
+    columns = st.columns(4 if leader else 3, gap="small")
     if columns[0].button(":material/person_add: Nuevo prospecto", type="primary", key="qa_prospect", use_container_width=True):
         dialogs.prospect_wizard(ctx)
     if columns[1].button(":material/add_task: Nueva tarea", key="qa_task", use_container_width=True):
         dialogs.task_dialog(ctx)
     if columns[2].button(":material/event: Agendar reunión", key="qa_event", use_container_width=True):
         dialogs.event_dialog(ctx)
+    if leader and columns[3].button(":material/payments: Registrar pago", key="qa_pay", use_container_width=True):
+        dialogs.payment_dialog(ctx)
 
 
 def _funnel(ctx):
