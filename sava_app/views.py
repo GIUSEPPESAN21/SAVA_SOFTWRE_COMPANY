@@ -485,7 +485,7 @@ def documents_view(ctx):
         with st.expander("Subir un documento Word o Excel", icon=":material/upload_file:"):
             _upload_form(ctx)
     else:
-        st.caption("Aquí tienes las plantillas de venta (cotización, propuesta, cierre y cobro). Descárgalas y complétalas; "
+        st.caption("Aquí tienes las plantillas de cotización y venta. Descárgalas y complétalas; "
                    "solo la dirección gestiona y cambia documentos.")
     if integrations.google_ready(ctx):
         with st.expander("Google Workspace", icon=":material/cloud:"):
@@ -509,10 +509,11 @@ def _doc_gallery(ctx, docs):
     if docs.empty:
         theme.empty_state("Aún no hay documentos", "Sube un Word o Excel, o genera una propuesta desde Ventas.", "folder_open")
         return
-    groups = {"Plantillas de venta": [], "Ventas y propuestas": [], "Contratos del equipo": [], "Empresa": []}
+    groups = {"Plantillas de venta": [], "Ventas y propuestas": [], "Cobro y facturación": [], "Contratos del equipo": [], "Empresa": []}
     for _, row in docs.sort_values("nombre_archivo").iterrows():
         name = text(row["nombre_archivo"])
         key = ("Plantillas de venta" if text(row["tipo_documento"]) == DOC_TEMPLATE else "Ventas y propuestas" if text(row["venta_id"])
+               else "Cobro y facturación" if any(w in name.lower() for w in ("cobro", "factura"))
                else "Contratos del equipo" if "contrato" in name.lower() and "plantilla" not in name.lower() else "Empresa")
         groups[key].append(row)
     for title, rows in groups.items():
