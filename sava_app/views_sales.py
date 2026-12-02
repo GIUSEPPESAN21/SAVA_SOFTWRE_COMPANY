@@ -6,7 +6,7 @@ import streamlit as st
 from sava_app import actions, auth, dialogs, editors, integrations, pipeline, rules, tables, theme
 from sava_app.proposals import build_proposal, proposal_lines
 from sava_app.schema import CLOSED_STAGES, SALE_STAGES, text, to_number
-from sava_app.ui import attempt, cop, kpi_row, person_name, sale_label, today
+from sava_app.ui import attempt, cop, kpi_row, page_actions, person_name, sale_label, today
 
 STAGE_COLOR = {"1. Prospecto nuevo": "#8B5CF6", "2. Contacto": "#6EA0FF", "3. Diagnóstico 30m": "#F59E0B", "4. Demo 48h y Propuesta": "#F97316",
                "5. Cierre": "#22C55E", "6. Instalación": "#14B8A6", "7. SAVA Care": "#2F6BFF", "Perdido": "#64748B"}
@@ -17,13 +17,15 @@ INLINE_FIELDS = {"Decisor": "contacto_nombre", "Teléfono": "telefono", "Forma d
 def sales_view(ctx):
     sales = ctx.data["2_Clientes_Ventas"]
     leader = auth.is_leader(ctx.user)
-    bar = st.columns([1.3, 1.3, 4])
-    if bar[0].button(":material/person_add: Nuevo prospecto", type="primary", key="sv_new"):
+    clicks = page_actions(ctx, [(":material/person_add: Nuevo prospecto", "sv_new", "primary")]
+                          + ([(":material/payments: Registrar pago", "sv_pay", "secondary")] if leader else []))
+    if clicks[0]:
         dialogs.prospect_wizard(ctx)
-    if leader and bar[1].button(":material/payments: Registrar pago", key="sv_pay"):
+    if leader and clicks[1]:
         dialogs.payment_dialog(ctx)
-    st.caption("SAVA complementa el facturador del cliente (Alegra/Siigo): no emite factura ante la DIAN. Para que una comisión cuente, "
-               "el cliente debe estar registrado a nombre del vendedor ANTES del cierre.")
+    with st.expander("Reglas de comisión y facturación", icon=":material/info:"):
+        st.caption("SAVA complementa el facturador del cliente (Alegra/Siigo): no emite factura ante la DIAN. Para que una comisión cuente, "
+                   "el cliente debe estar registrado a nombre del vendedor ANTES del cierre.")
     tabs = st.tabs(["Tablero comercial", "Tabla", "Propuestas"] + (["Pagos recibidos"] if leader else []))
     with tabs[0]:
         _board(ctx, sales)

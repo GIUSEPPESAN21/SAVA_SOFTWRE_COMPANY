@@ -352,6 +352,28 @@ header[data-testid="stHeader"] { background:transparent; backdrop-filter:none; }
 .doc-page h1 { font-size:1.25rem !important; margin:.2rem 0 .6rem 0 !important; } .doc-page h2 { font-size:1rem !important; margin:.8rem 0 .4rem 0 !important; }
 .doc-page h3 { font-size:.9375rem !important; margin:.6rem 0 .3rem 0 !important; } .doc-page p { margin:0 0 .55rem 0; } .doc-page li { margin-left:1.1rem; }
 [class*="st-key-docedit"] textarea { font-family:'Inter', system-ui, sans-serif !important; font-size:.875rem !important; line-height:1.6 !important; }
+/* ---- Encabezado de página: título a la izquierda, acciones principales a la derecha ---- */
+.st-key-pagehead { background:var(--surface); border:1px solid var(--line); border-radius:16px; box-shadow:var(--sh-sm); padding:12px 20px;
+  margin-bottom:.9rem; position:relative; overflow:hidden; }
+.st-key-pagehead [data-testid="stMarkdownContainer"] { margin-bottom:0 !important; }
+.st-key-pagehead { padding:16px 20px; }
+.st-key-pagehead::before { content:""; position:absolute; left:0; top:0; bottom:0; width:5px; background:linear-gradient(180deg,var(--blue),var(--blue-m)); }
+.sv-head.flat { background:none; border:none; box-shadow:none; padding:0; margin:0; }
+.sv-head.flat::before { display:none; }
+.st-key-pageactions [data-testid="stHorizontalBlock"] { justify-content:flex-end; }
+.st-key-pageactions .stButton > button { white-space:nowrap; }
+/* ---- Menú lateral agrupado ---- */
+[class*="st-key-nav-"] [role="radiogroup"] > :first-child, .st-key-nav-leader [role="radiogroup"] > :nth-child(6),
+.st-key-nav-leader [role="radiogroup"] > :nth-child(7), .st-key-nav-employee [role="radiogroup"] > :nth-child(6) { margin-top:26px !important; position:relative; overflow:visible; }
+[class*="st-key-nav-"] [role="radiogroup"] > :first-child::before, .st-key-nav-leader [role="radiogroup"] > :nth-child(6)::before,
+.st-key-nav-leader [role="radiogroup"] > :nth-child(7)::before, .st-key-nav-employee [role="radiogroup"] > :nth-child(6)::before {
+  position:absolute; top:-20px; left:12px; font-size:.6875rem; font-weight:800; letter-spacing:.14em; text-transform:uppercase; color:#8FA3D1; pointer-events:none; }
+[class*="st-key-nav-"] [role="radiogroup"] > :first-child::before { content:"Trabajo"; }
+.st-key-nav-leader [role="radiogroup"] > :nth-child(6)::before { content:"Finanzas"; }
+.st-key-nav-leader [role="radiogroup"] > :nth-child(7)::before { content:"Dirección"; }
+.st-key-nav-employee [role="radiogroup"] > :nth-child(6)::before { content:"Mi cuenta"; }
+[class*="st-key-nav-"] { margin-top:.2rem; }
+.st-key-sidefoot .stButton > button { font-size:.8125rem; padding:.4rem .6rem; }
 </style>
 """
 
@@ -415,6 +437,12 @@ def timeline_html(items):
     rows = "".join(f'<div class="it"><div class="when">{escape(w)}</div><div class="what">{escape(t)}</div>'
                    + (f'<div class="who">{escape(who)}</div>' if who else "") + "</div>" for w, t, who in items)
     return f'<div class="sv-tl">{rows}</div>'
+
+
+def page_title_html(icon, kicker, title, subtitle=""):
+    sub = f'<p class="sub">{escape(subtitle)}</p>' if subtitle else ""
+    return (f'<div class="sv-head flat"><div class="ico">{icon_html(icon)}</div><div><p class="kick">{escape(kicker)}</p>'
+            f'<h1>{escape(title)}</h1>{sub}</div></div>')
 
 
 def page_header(icon, kicker, title, subtitle=""):

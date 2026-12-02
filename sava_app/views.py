@@ -20,7 +20,7 @@ from sava_app.schema import (
     INSTITUTIONAL_DOC_TYPES, EVENT_STATES, PRIORITIES, TASK_STATES, text, to_number, truthy,
 )
 from sava_app.ui import (
-    Context, attempt, authorize_fresh, cop, form_key, kpi_row, pending_id, person_name, sale_label, today,
+    Context, attempt, authorize_fresh, cop, form_key, kpi_row, page_actions, pending_id, person_name, sale_label, today,
 )
 from sava_app.views_home import command_center, my_day, render_search
 from sava_app.views_master import admin_view, audit_view, payroll_view, team_view
@@ -68,16 +68,22 @@ def render_app(ctx, refresh):
     with st.sidebar:
         theme.sidebar_brand(user["nombre"], "Perfil maestro · Líder" if auth.is_leader(user) else f"Equipo · {user.get('area') or 'Colaborador'}")
         query = st.text_input("Buscar", placeholder="Buscar en todo…", label_visibility="collapsed")
-        section = st.radio("Navegación", sections, label_visibility="collapsed", format_func=_nav_label)
-        st.markdown("<div style='height:.6rem'></div>", unsafe_allow_html=True)
-        if st.button("↻  Actualizar datos"):
-            refresh()
-            st.rerun()
-        if st.button("Cerrar sesión"):
-            st.logout()
+        with st.container(key="nav-leader" if auth.is_leader(user) else "nav-employee"):
+            section = st.radio("Navegación", sections, label_visibility="collapsed", format_func=_nav_label)
+        st.markdown("<div style='height:.8rem'></div>", unsafe_allow_html=True)
+        with st.container(key="sidefoot"):
+            foot = st.columns(2, gap="small")
+            if foot[0].button(":material/refresh: Actualizar", key="nav_refresh", use_container_width=True, help="Vuelve a leer los datos del repositorio"):
+                refresh()
+                st.rerun()
+            if foot[1].button(":material/logout: Salir", key="nav_logout", use_container_width=True):
+                st.logout()
     icon, _emoji, kicker, subtitle = NAV[section]
     if section not in ("Centro de mando", "Mi día"):
-        theme.page_header(icon, kicker, section, subtitle)
+        with st.container(key="pagehead"):
+            head = st.columns([3, 2], vertical_alignment="center")
+            head[0].markdown(theme.page_title_html(icon, kicker, section, subtitle), unsafe_allow_html=True)
+            ctx.actions = head[1].container(key="pageactions")
     if query.strip():
         render_search(ctx, query)
     {
@@ -106,15 +112,15 @@ TASK_COLUMNS = [
 def tasks_view(ctx):
     data, user = ctx.data, ctx.user
     tasks, users, sales = data["3_Tareas"], data["1_Usuarios"], data["2_Clientes_Ventas"]
-    bar = st.columns([1.15, 1.6, 2.25])
-    if bar[0].button(":material/add: Nueva tarea", type="primary", key="tk_new"):
+    bar = st.columns([2, 3])
+    if page_actions(ctx, [(":material/add: Nueva tarea", "tk_new", "primary")])[0]:
         dialogs.task_dialog(ctx)
     if auth.is_leader(user):
-        scope = bar[1].segmented_control("Alcance", ["Todas", "Mis tareas"], default="Todas", key="tk_scope", label_visibility="collapsed")
+        scope = bar[0].segmented_control("Alcance", ["Todas", "Mis tareas"], default="Todas", key="tk_scope", label_visibility="collapsed")
         if scope == "Mis tareas":
             tasks = tasks[tasks["asignado_a_id"].map(text) == user["id"]]
     else:
-        bar[1].caption("Tus tareas y las que creaste")
+        bar[0].caption("Tus tareas y las que creaste")
     _task_stats(tasks)
     tab_list, tab_board, tab_goals = st.tabs(["Lista de trabajo", "Tablero", "Metas"])
     with tab_list:
@@ -366,14 +372,14 @@ def calendar_view(ctx):
 
 def _calendar_panel(ctx):
     cursor, mode = st.session_state["cal_cursor"], st.session_state["cal_mode"]
-    top = st.columns([0.5, 1, 0.5, 4, 2.1], vertical_alignment="center")
+    top = st.columns([0.5, 1, 0.5, 6.1], vertical_alignment="center")
     top[0].button(":material/chevron_left:", key="cal_prev", on_click=_cal_move, args=(-1,), help="Anterior", use_container_width=True)
     top[1].button("Hoy", key="cal_today", on_click=_cal_today, use_container_width=True)
     top[2].button(":material/chevron_right:", key="cal_next", on_click=_cal_move, args=(1,), help="Siguiente", use_container_width=True)
     title = agenda.month_title(cursor.year, cursor.month) if mode == "Mes" else (
         f"Semana del {agenda.week_days(cursor)[0].day} de {agenda.MONTHS_ES[agenda.week_days(cursor)[0].month - 1]}" if mode == "Semana" else "Próximos 30 días")
     top[3].markdown(f'<div class="sv-cal-title">{escape(title)}</div>', unsafe_allow_html=True)
-    if top[4].button(":material/event: Agendar reunión", type="primary", key="ev_new", use_container_width=True):
+    if page_actions(ctx, [(":material/event: Agendar reunión", "ev_new", "primary")])[0]:
         dialogs.event_dialog(ctx, day=cursor)
     options = st.columns([4, 1.2], vertical_alignment="center")
     options[0].radio("Vista", CAL_MODES, horizontal=True, key="cal_mode", label_visibility="collapsed")

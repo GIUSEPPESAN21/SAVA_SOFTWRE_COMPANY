@@ -20,6 +20,17 @@ class Context:
     invalidate: callable
     warnings: list = field(default_factory=list)   # avisos calculados sobre datos SIN filtrar (solo Líderes)
     live: dict = field(default_factory=dict)       # liquidación/metas/rachas calculadas sobre datos completos
+    actions: object = None                        # zona de botones principales del encabezado de la página
+
+
+def page_actions(ctx, specs):
+    """Botones principales arriba a la derecha del encabezado de la página (mismo lugar en todas las secciones).
+
+    ``specs``: [(etiqueta, key, tipo)]. Devuelve [bool] en el mismo orden.
+    """
+    target = ctx.actions if ctx.actions is not None else st.container()
+    slots = target.columns(len(specs), gap="small") if len(specs) > 1 else [target]
+    return [slot.button(label, key=key, type=kind, use_container_width=True) for slot, (label, key, kind) in zip(slots, specs)]
 
 
 def today():

@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 import pandas as pd
 import streamlit as st
 
-from sava_app import agenda, auth, dialogs, insights, rules, tables, theme
+from sava_app import editors, agenda, auth, dialogs, insights, rules, tables, theme
 from sava_app.schema import COT, text, to_number
 from sava_app.ui import cop, kpi_row, long_date, period_label, person_name, today
 
@@ -80,37 +80,43 @@ def command_center(ctx):
     alerts = insights.smart_alerts(data, parameters, today())
     if live.get("error"):
         alerts.insert(0, ("info", "Para ver comisiones, bono y reserva del mes: Administración → Parámetros → cargar parámetros base.", ""))
-    left, right = st.columns([3, 2])
-    with left:
-        theme.section("Requiere tu atención", f"{len(alerts)} {'alerta' if len(alerts) == 1 else 'alertas'}, de mayor a menor gravedad" if alerts else "")
-        if not alerts:
-            theme.alert_card("success", "Todo en orden: no hay cuellos de botella ni pendientes urgentes.")
-        for level, message, sub in alerts[:5]:
-            theme.alert_card(level, message, sub)
-        if len(alerts) > 5:
-            with st.expander(f"Ver {len(alerts) - 5} {'alerta' if len(alerts) - 5 == 1 else 'alertas'} más"):
-                for level, message, sub in alerts[5:]:
-                    theme.alert_card(level, message, sub)
-    with right:
-        _upcoming(ctx, days=7, title="Agenda de la semana")
-
-    theme.section("Embudo de ventas", "ventas que llegaron a cada etapa")
-    _funnel(ctx)
-
-    theme.section("Metas del equipo", "avance del mes")
-    tables.goal_table(live.get("metas", []))
-
+    tab_now, tab_sales, tab_team = st.tabs(["Hoy", "Ventas y metas", "Equipo y actividad"])
+    with tab_now:
+        left, right = st.columns([3, 2])
+        with left:
+            theme.section("Requiere tu atención", f"{len(alerts)} {'alerta' if len(alerts) == 1 else 'alertas'}, de mayor a menor gravedad" if alerts else "")
+            if not alerts:
+                theme.alert_card("success", "Todo en orden: no hay cuellos de botella ni pendientes urgentes.")
+            for level, message, sub in alerts[:5]:
+                theme.alert_card(level, message, sub)
+            if len(alerts) > 5:
+                with st.expander(f"Ver {len(alerts) - 5} {'alerta' if len(alerts) - 5 == 1 else 'alertas'} más"):
+                    for level, message, sub in alerts[5:]:
+                        theme.alert_card(level, message, sub)
+        with right:
+            _upcoming(ctx, days=7, title="Agenda de la semana")
     history = insights.revenue_history(data, period, 6)
-    left, right = st.columns([5, 3])
-    with left:
-        theme.section("Equipo", "tareas y horas")
-        _team_tabs(ctx, parameters)
-    with right:
-        if sum(1 for _, value in history if value) >= 2:
+    with tab_sales:
+        left, right = st.columns([3, 2])
+        with left:
+            theme.section("Embudo de ventas", "ventas que llegaron a cada etapa")
+            _funnel(ctx)
+        with right:
             theme.section("Evolución de ventas", "pago único por mes")
-            st.bar_chart(pd.DataFrame({"Ventas (COP)": [v for _, v in history]}, index=[p for p, _ in history]), color="#1D4ED8")
-        theme.section("Actividad reciente", "lo último que pasó")
-        _activity(ctx)
+            if sum(1 for _, value in history if value) >= 2:
+                st.bar_chart(pd.DataFrame({"Ventas (COP)": [v for _, v in history]}, index=[p for p, _ in history]), color="#1D4ED8")
+            else:
+                st.caption("La gráfica aparece cuando haya al menos dos meses con ventas.")
+        theme.section("Metas del equipo", "edita objetivos y avances aquí mismo")
+        editors.goals_editor(ctx, live.get("metas", []), "goals_home")
+    with tab_team:
+        left, right = st.columns([5, 3])
+        with left:
+            theme.section("Equipo", "tareas y horas")
+            _team_tabs(ctx, parameters)
+        with right:
+            theme.section("Actividad reciente", "lo último que pasó")
+            _activity(ctx)
 
 
 def _activity(ctx):

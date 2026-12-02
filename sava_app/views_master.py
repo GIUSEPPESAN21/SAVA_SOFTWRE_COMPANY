@@ -10,7 +10,7 @@ from sava_app.data import DataError, append_unique, replace_values, verify_log_c
 from sava_app.schema import (
     SCHEMA_VERSION, META_INDICATORS, serialize_workbook, text, to_number, truthy,
 )
-from sava_app.ui import active_users, attempt, cop, form_key, kpi_row, pending_id, person_name, today
+from sava_app.ui import active_users, attempt, cop, form_key, kpi_row, page_actions, pending_id, person_name, today
 
 
 # --- Auditoría ----------------------------------------------------------------------------
@@ -77,7 +77,7 @@ def audit_view(ctx):
 
 def team_view(ctx):
     users = ctx.data["1_Usuarios"]
-    if st.button(":material/person_add: Agregar persona", type="primary", key="tm_new"):
+    if page_actions(ctx, [(":material/person_add: Agregar persona", "tm_new", "primary")])[0]:
         dialogs.person_dialog(ctx)
     tab_people, tab_manage = st.tabs(["Personas", "Gestionar una persona"])
     with tab_people:
