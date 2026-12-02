@@ -79,5 +79,19 @@ class InlineValueTests(unittest.TestCase):
         self.assertEqual(tables._cmp("money", "$ 950.000"), tables._cmp("money", 950000))
 
 
+
+class ProposalContactTests(unittest.TestCase):
+    def test_proposal_uses_private_contact_payment_and_vat_parameters(self):
+        from sava_app.proposals import proposal_text
+        sale = {"empresa_nombre": "Cliente X", "contacto_nombre": "", "producto": "SAVA Stock (Suscripción)", "valor_unico_cop": 950000,
+                "valor_mensual_cop": 85000, "incluye_setup": False, "incluye_care": True, "forma_pago": ""}
+        params = {"precio.care_mensual_cop": "85000", "empresa.pago": "Llave Bre-B 3000000000 (dato de prueba)",
+                  "empresa.contacto": "300 000 0000", "empresa.iva": "persona natural no responsable de IVA"}
+        body = proposal_text(sale, params, "Vendedor", "01/12/2026")
+        for expected in ("Llave Bre-B 3000000000", "Contacto: 300 000 0000", "no responsable de IVA"):
+            self.assertIn(expected, body)
+        self.assertIn("cuenta indicada por SAVA", proposal_text(sale, {"precio.care_mensual_cop": "85000"}, "V", "01/12/2026"))
+
+
 if __name__ == "__main__":
     unittest.main()
