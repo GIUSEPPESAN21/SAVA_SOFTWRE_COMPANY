@@ -6,7 +6,7 @@ import streamlit as st
 
 from sava_app import editors, agenda, auth, dialogs, insights, rules, tables, theme
 from sava_app.schema import COT, text, to_number
-from sava_app.ui import cop, kpi_row, long_date, period_label, person_name, today
+from sava_app.ui import view_switch, cop, kpi_row, long_date, period_label, person_name, today
 
 
 def greeting(user):
@@ -35,13 +35,13 @@ def _funnel(ctx):
 
 def _team_tabs(ctx, parameters):
     data = ctx.data
-    tab_progress, tab_hours = st.tabs(["Avance del equipo", "Horas del mes"])
-    with tab_progress:
+    view_team_view = view_switch(["Avance del equipo", "Horas del mes"], "team_view")
+    if view_team_view == "Avance del equipo":
         progress = rules.personal_progress(data["3_Tareas"], data["1_Usuarios"])
         tables.rich_table([{"key": "Persona", "label": "Persona", "kind": "person"}, {"key": "Tareas", "label": "Tareas", "kind": "number"},
                            {"key": "Abiertas", "label": "Abiertas", "kind": "number"}, {"key": "Avance promedio", "label": "Avance promedio", "kind": "progress"}],
                           progress, empty=("Aún no hay tareas asignadas", ""), icon="✅")
-    with tab_hours:
+    if view_team_view == "Horas del mes":
         usage = rules.hours_usage(data["3_Tareas"], data["1_Usuarios"], parameters, today().strftime("%Y-%m"))
         rows = [dict(r, uso=round(100 * r["Horas del mes"] / r["Horas base"]) if r["Horas base"] else 0) for r in usage]
         tables.rich_table([{"key": "Persona", "label": "Persona", "kind": "person"}, {"key": "Horas del mes", "label": "Horas del mes", "kind": "number"},
@@ -56,7 +56,7 @@ def command_center(ctx):
     period = live.get("periodo", insights.current_period(today()))
     theme.hero("Centro de mando · perfil maestro", greeting(user),
                "Así va SAVA hoy: ventas frente a la meta, escalón de comisión, embudo, agenda y equipo.",
-               (long_date(today()), period_label(period), "Controla tu inventario. Vende más."))
+               (long_date(today()), period_label(period)))
     quick_actions(ctx)
 
     summary = (live.get("liquidacion") or {}).get("resumen", {})
@@ -80,8 +80,8 @@ def command_center(ctx):
     alerts = insights.smart_alerts(data, parameters, today())
     if live.get("error"):
         alerts.insert(0, ("info", "Para ver comisiones, bono y reserva del mes: Administración → Parámetros → cargar parámetros base.", ""))
-    tab_now, tab_sales, tab_team = st.tabs(["Hoy", "Ventas y metas", "Equipo y actividad"])
-    with tab_now:
+    view_cc_view = view_switch(["Hoy", "Ventas y metas", "Equipo y actividad"], "cc_view")
+    if view_cc_view == "Hoy":
         left, right = st.columns([3, 2])
         with left:
             theme.section("Requiere tu atención", f"{len(alerts)} {'alerta' if len(alerts) == 1 else 'alertas'}, de mayor a menor gravedad" if alerts else "")
@@ -96,7 +96,7 @@ def command_center(ctx):
         with right:
             _upcoming(ctx, days=7, title="Agenda de la semana")
     history = insights.revenue_history(data, period, 6)
-    with tab_sales:
+    if view_cc_view == "Ventas y metas":
         left, right = st.columns([3, 2])
         with left:
             theme.section("Embudo de ventas", "ventas que llegaron a cada etapa")
@@ -109,7 +109,7 @@ def command_center(ctx):
                 st.caption("La gráfica aparece cuando haya al menos dos meses con ventas.")
         theme.section("Metas del equipo", "edita objetivos y avances aquí mismo")
         editors.goals_editor(ctx, live.get("metas", []), "goals_home")
-    with tab_team:
+    if view_cc_view == "Equipo y actividad":
         left, right = st.columns([5, 3])
         with left:
             theme.section("Equipo", "tareas y horas")

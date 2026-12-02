@@ -10,7 +10,7 @@ from sava_app.data import DataError, append_unique, replace_values, verify_log_c
 from sava_app.schema import (
     SCHEMA_VERSION, META_INDICATORS, serialize_workbook, text, to_number, truthy,
 )
-from sava_app.ui import active_users, attempt, cop, form_key, kpi_row, page_actions, pending_id, person_name, today
+from sava_app.ui import active_users, attempt, cop, form_key, kpi_row, page_actions, pending_id, person_name, today, view_switch
 
 
 # --- Auditoría ----------------------------------------------------------------------------
@@ -20,57 +20,54 @@ def audit_view(ctx):
     log = data["7_Log_Trazabilidad"].copy()
     st.caption("Registro de todo lo que hace cada persona. Cada fila queda encadenada con un hash: editar o borrar filas se DETECTA "
                "(no se impide: quien tenga permiso de escritura en el repositorio privado podría recalcular la cadena).")
-    tab_log, tab_activity, tab_integrity = st.tabs(["Bitácora", "Actividad por persona", "Integridad"])
-    tab_log.__enter__()
-    left, middle, right = st.columns(3)
-    names = {text(r["user_id"]): text(r["nombre_completo"]) for _, r in users.iterrows()}
-    who = left.multiselect("Persona", list(names), format_func=lambda v: names.get(v, v))
-    modules = sorted({text(v) for v in log["modulo"] if text(v)})
-    what = middle.multiselect("Módulo", modules)
-    needle = right.text_input("Acción o detalle contiene")
-    if who:
-        log = log[log["usuario_id"].map(text).isin(who)]
-    if what:
-        log = log[log["modulo"].map(text).isin(what)]
-    if needle.strip():
-        n = needle.strip().lower()
-        log = log[log.apply(lambda r: n in (text(r["accion"]) + " " + text(r["detalle_cambio"])).lower(), axis=1)]
-    log = log.assign(_t=log["timestamp_cot"].map(text)).sort_values("_t", ascending=False)
-    view = log.head(500).copy()
-    view["Persona"] = view["usuario_id"].map(lambda v: names.get(text(v), text(v)))
-    st.write(f"{len(log)} registros (se muestran los 500 más recientes).")
-    tables.rich_table([
-        {"key": "t", "label": "Fecha (COT)", "kind": "muted"}, {"key": "persona", "label": "Persona", "kind": "person"},
-        {"key": "modulo", "label": "Módulo", "kind": "pill", "tone": "info"}, {"key": "accion", "label": "Acción", "kind": "strong"},
-        {"key": "entidad", "label": "Entidad", "kind": "muted"}, {"key": "detalle", "label": "Detalle", "kind": "text"}],
-        [{"t": text(r["timestamp_cot"]).replace("T", " ")[:19], "persona": r["Persona"], "modulo": text(r["modulo"]), "accion": text(r["accion"]),
-          "entidad": text(r["entidad_id"]), "detalle": text(r["detalle_cambio"])} for _, r in view.iterrows()], limit=200,
-        empty=("No hay registros con esos filtros", ""), icon="🛡️")
-    st.download_button("Descargar bitácora filtrada (CSV)", log.drop(columns="_t").to_csv(index=False).encode("utf-8"),
-                       file_name=f"bitacora-sava-{today().isoformat()}.csv", mime="text/csv")
-    tab_log.__exit__(None, None, None)
-    tab_activity.__enter__()
-    theme.section("Últimos 30 días")
-    recent = data["7_Log_Trazabilidad"]
-    cutoff = (today().toordinal() - 30)
-    recent = recent[recent["timestamp_cot"].map(lambda v: bool(text(v)) and date.fromisoformat(text(v)[:10]).toordinal() >= cutoff).astype(bool)]
-    if recent.empty:
-        st.caption("Sin actividad reciente.")
-    else:
-        activity = recent.groupby("usuario_id").size().rename("Acciones").reset_index()
-        activity["Persona"] = activity["usuario_id"].map(lambda v: names.get(text(v), text(v)))
-        top = int(activity["Acciones"].max()) or 1
-        tables.rich_table([{"key": "p", "label": "Persona", "kind": "person"}, {"key": "n", "label": "Acciones", "kind": "number"},
-                           {"key": "w", "label": "Actividad", "kind": "progress"}],
-                          [{"p": r["Persona"], "n": int(r["Acciones"]), "w": round(100 * r["Acciones"] / top)}
-                           for _, r in activity.sort_values("Acciones", ascending=False).iterrows()])
-    tab_activity.__exit__(None, None, None)
-    tab_integrity.__enter__()
-    st.markdown("Cada fila de la bitácora guarda el hash de la anterior: si alguien edita o borra filas, la cadena deja de coincidir.")
-    if st.button("Verificar cadena de hashes", type="primary"):
-        ok, verified, message = verify_log_chain(data)
-        (st.success if ok else st.error)(f"{message} Filas verificadas: {verified}.")
-    tab_integrity.__exit__(None, None, None)
+    view_aud_view = view_switch(["Bitácora", "Actividad por persona", "Integridad"], "aud_view")
+    if view_aud_view == "Bitácora":
+        left, middle, right = st.columns(3)
+        names = {text(r["user_id"]): text(r["nombre_completo"]) for _, r in users.iterrows()}
+        who = left.multiselect("Persona", list(names), format_func=lambda v: names.get(v, v))
+        modules = sorted({text(v) for v in log["modulo"] if text(v)})
+        what = middle.multiselect("Módulo", modules)
+        needle = right.text_input("Acción o detalle contiene")
+        if who:
+            log = log[log["usuario_id"].map(text).isin(who)]
+        if what:
+            log = log[log["modulo"].map(text).isin(what)]
+        if needle.strip():
+            n = needle.strip().lower()
+            log = log[log.apply(lambda r: n in (text(r["accion"]) + " " + text(r["detalle_cambio"])).lower(), axis=1)]
+        log = log.assign(_t=log["timestamp_cot"].map(text)).sort_values("_t", ascending=False)
+        view = log.head(500).copy()
+        view["Persona"] = view["usuario_id"].map(lambda v: names.get(text(v), text(v)))
+        st.write(f"{len(log)} registros (se muestran los 500 más recientes).")
+        tables.rich_table([
+            {"key": "t", "label": "Fecha (COT)", "kind": "muted"}, {"key": "persona", "label": "Persona", "kind": "person"},
+            {"key": "modulo", "label": "Módulo", "kind": "pill", "tone": "info"}, {"key": "accion", "label": "Acción", "kind": "strong"},
+            {"key": "entidad", "label": "Entidad", "kind": "muted"}, {"key": "detalle", "label": "Detalle", "kind": "text"}],
+            [{"t": text(r["timestamp_cot"]).replace("T", " ")[:19], "persona": r["Persona"], "modulo": text(r["modulo"]), "accion": text(r["accion"]),
+              "entidad": text(r["entidad_id"]), "detalle": text(r["detalle_cambio"])} for _, r in view.iterrows()], limit=200,
+            empty=("No hay registros con esos filtros", ""), icon="🛡️")
+        st.download_button("Descargar bitácora filtrada (CSV)", log.drop(columns="_t").to_csv(index=False).encode("utf-8"),
+                           file_name=f"bitacora-sava-{today().isoformat()}.csv", mime="text/csv")
+    if view_aud_view == "Actividad por persona":
+        theme.section("Últimos 30 días")
+        recent = data["7_Log_Trazabilidad"]
+        cutoff = (today().toordinal() - 30)
+        recent = recent[recent["timestamp_cot"].map(lambda v: bool(text(v)) and date.fromisoformat(text(v)[:10]).toordinal() >= cutoff).astype(bool)]
+        if recent.empty:
+            st.caption("Sin actividad reciente.")
+        else:
+            activity = recent.groupby("usuario_id").size().rename("Acciones").reset_index()
+            activity["Persona"] = activity["usuario_id"].map(lambda v: names.get(text(v), text(v)))
+            top = int(activity["Acciones"].max()) or 1
+            tables.rich_table([{"key": "p", "label": "Persona", "kind": "person"}, {"key": "n", "label": "Acciones", "kind": "number"},
+                               {"key": "w", "label": "Actividad", "kind": "progress"}],
+                              [{"p": r["Persona"], "n": int(r["Acciones"]), "w": round(100 * r["Acciones"] / top)}
+                               for _, r in activity.sort_values("Acciones", ascending=False).iterrows()])
+    if view_aud_view == "Integridad":
+        st.markdown("Cada fila de la bitácora guarda el hash de la anterior: si alguien edita o borra filas, la cadena deja de coincidir.")
+        if st.button("Verificar cadena de hashes", type="primary"):
+            ok, verified, message = verify_log_chain(data)
+            (st.success if ok else st.error)(f"{message} Filas verificadas: {verified}.")
 
 
 # --- Equipo --------------------------------------------------------------------------------
@@ -79,20 +76,19 @@ def team_view(ctx):
     users = ctx.data["1_Usuarios"]
     if page_actions(ctx, [(":material/person_add: Agregar persona", "tm_new", "primary")])[0]:
         dialogs.person_dialog(ctx)
-    tab_people, tab_manage = st.tabs(["Personas", "Gestionar una persona"])
-    with tab_people:
+    view_tm_view = view_switch(["Personas", "Gestionar una persona"], "tm_view")
+    if view_tm_view == "Personas":
         _people_table(ctx, users)
     people = {text(r["user_id"]): text(r["nombre_completo"]) for _, r in users.iterrows()}
     if not people:
         return
-    tab_manage.__enter__()
-    target = st.selectbox("Persona", list(people), format_func=people.get, key="manage-target")
-    row = users[users["user_id"].map(text) == target].iloc[0]
-    st.caption(f"{text(row['rol'])} · {'activa' if truthy(row['activo']) else 'sin acceso'}")
-    _edit_person(ctx, row)
-    _confidential(ctx, target, people[target])
-    _offboarding(ctx, target, people, row)
-    tab_manage.__exit__(None, None, None)
+    if view_tm_view == "Gestionar una persona":
+        target = st.selectbox("Persona", list(people), format_func=people.get, key="manage-target")
+        row = users[users["user_id"].map(text) == target].iloc[0]
+        st.caption(f"{text(row['rol'])} · {'activa' if truthy(row['activo']) else 'sin acceso'}")
+        _edit_person(ctx, row)
+        _confidential(ctx, target, people[target])
+        _offboarding(ctx, target, people, row)
 
 
 PEOPLE_INLINE = {"Área": "area", "Contrato": "contrato_cps", "Honorarios/mes": "honorarios_mes_cop", "Horas base": "horas_mes_base"}
@@ -369,49 +365,49 @@ def _parameter_editor(ctx, visible):
 
 def admin_view(ctx):
     data, user = ctx.data, ctx.user
-    tab_params, tab_goals, tab_diag = st.tabs(["Parámetros y precios", "Metas del equipo", "Diagnóstico y respaldo"])
-    tab_params.__enter__()
-    params = data["0_Parametros"]
-    parameters = rules.read_parameters(params)
-    missing = rules.missing_parameters(params)
-    if missing:
-        st.warning(f"Faltan {len(missing)} parámetros comerciales.")
-        if st.button(f"Cargar parámetros base (v{rules.PARAMETERS_VERSION})"):
-            def update(frame):
-                for key in missing:
-                    value, description = rules.PARAMETER_DEFAULTS[key]
-                    frame = append_unique(frame, "clave", {"clave": key, "valor": value, "descripcion": description})
-                return frame
-            if attempt(ctx, lambda: write_change(ctx.store, user, "0_Parametros", update, "cargar parámetros", rules.PARAMETERS_VERSION,
-                                                 f"{len(missing)} parámetros", check=lambda s, f: auth.check_leader(f)), ok="Parámetros cargados"):
-                st.rerun()
-    visible = params[~params["clave"].map(text).str.startswith(auth.GOAL_PREFIX)]
-    if not visible.empty:
-        _parameter_editor(ctx, visible)
-    tab_params.__exit__(None, None, None)
-    with tab_goals:
+    view_adm_view = view_switch(["Parámetros y precios", "Metas del equipo", "Diagnóstico y respaldo", "Auditoría"], "adm_view")
+    if view_adm_view == "Parámetros y precios":
+        params = data["0_Parametros"]
+        parameters = rules.read_parameters(params)
+        missing = rules.missing_parameters(params)
+        if missing:
+            st.warning(f"Faltan {len(missing)} parámetros comerciales.")
+            if st.button(f"Cargar parámetros base (v{rules.PARAMETERS_VERSION})"):
+                def update(frame):
+                    for key in missing:
+                        value, description = rules.PARAMETER_DEFAULTS[key]
+                        frame = append_unique(frame, "clave", {"clave": key, "valor": value, "descripcion": description})
+                    return frame
+                if attempt(ctx, lambda: write_change(ctx.store, user, "0_Parametros", update, "cargar parámetros", rules.PARAMETERS_VERSION,
+                                                     f"{len(missing)} parámetros", check=lambda s, f: auth.check_leader(f)), ok="Parámetros cargados"):
+                    st.rerun()
+        visible = params[~params["clave"].map(text).str.startswith(auth.GOAL_PREFIX)]
+        if not visible.empty:
+            _parameter_editor(ctx, visible)
+    if view_adm_view == "Metas del equipo":
         _goals_admin(ctx)
-    tab_diag.__enter__()
-    st.write(f"Contrato `{SCHEMA_VERSION}` · rama `{ctx.config.branch}` · archivo `{ctx.config.workbook_path}`")
-    st.write("Cifrado de datos confidenciales: " + (":material/check_circle: activo" if ctx.config.data_key else ":material/warning: desactivado (falta security.data_key)"))
-    st.write("Google Workspace: " + (":material/check_circle: configurado" if ctx.config.google else ":material/warning: desactivado"))
-    tables.rich_table([{"key": "h", "label": "Hoja", "kind": "strong"}, {"key": "n", "label": "Filas", "kind": "number"}],
-                      [{"h": n, "n": len(f)} for n, f in data.items()])
-    for warning in ctx.warnings:
-        st.warning(warning)
-    theme.section("Respaldo")
-    st.caption("El historial de Git NO es un respaldo suficiente. Descarga copias periódicas, guárdalas cifradas y prueba la restauración. "
-               "Incluye datos personales; password_hash se exporta en blanco y los datos confidenciales siguen cifrados.")
-    if st.button("Preparar copia de respaldo (.xlsx)"):
-        if attempt(ctx, lambda: write_audit(ctx.store, user, "7_Log_Trazabilidad", "exportar respaldo", "workbook", "Descarga de respaldo")):
-            st.session_state["_backup_bytes"] = serialize_workbook(data)
-    if "_backup_bytes" in st.session_state:
-        st.download_button("Descargar respaldo", st.session_state["_backup_bytes"], file_name=f"respaldo-sava-{today().isoformat()}.xlsx")
-    for level, message in insights.month_alerts(data, parameters, today()):
-        st.caption(message)
-    st.caption(f"Cierre automático mensual: {'activado' if truthy(parameters.get('cierre.automatico')) else 'desactivado'} "
-               "(parámetro cierre.automatico; lo ejecuta GitHub Actions en el repo privado).")
-    tab_diag.__exit__(None, None, None)
+    if view_adm_view == "Diagnóstico y respaldo":
+        st.write(f"Contrato `{SCHEMA_VERSION}` · rama `{ctx.config.branch}` · archivo `{ctx.config.workbook_path}`")
+        st.write("Cifrado de datos confidenciales: " + (":material/check_circle: activo" if ctx.config.data_key else ":material/warning: desactivado (falta security.data_key)"))
+        st.write("Google Workspace: " + (":material/check_circle: configurado" if ctx.config.google else ":material/warning: desactivado"))
+        tables.rich_table([{"key": "h", "label": "Hoja", "kind": "strong"}, {"key": "n", "label": "Filas", "kind": "number"}],
+                          [{"h": n, "n": len(f)} for n, f in data.items()])
+        for warning in ctx.warnings:
+            st.warning(warning)
+        theme.section("Respaldo")
+        st.caption("El historial de Git NO es un respaldo suficiente. Descarga copias periódicas, guárdalas cifradas y prueba la restauración. "
+                   "Incluye datos personales; password_hash se exporta en blanco y los datos confidenciales siguen cifrados.")
+        if st.button("Preparar copia de respaldo (.xlsx)"):
+            if attempt(ctx, lambda: write_audit(ctx.store, user, "7_Log_Trazabilidad", "exportar respaldo", "workbook", "Descarga de respaldo")):
+                st.session_state["_backup_bytes"] = serialize_workbook(data)
+        if "_backup_bytes" in st.session_state:
+            st.download_button("Descargar respaldo", st.session_state["_backup_bytes"], file_name=f"respaldo-sava-{today().isoformat()}.xlsx")
+        for level, message in insights.month_alerts(data, parameters, today()):
+            st.caption(message)
+        st.caption(f"Cierre automático mensual: {'activado' if truthy(parameters.get('cierre.automatico')) else 'desactivado'} "
+                   "(parámetro cierre.automatico; lo ejecuta GitHub Actions en el repo privado).")
+    if view_adm_view == "Auditoría":
+        audit_view(ctx)
 
 
 def _goals_admin(ctx):

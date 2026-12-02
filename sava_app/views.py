@@ -20,7 +20,7 @@ from sava_app.schema import (
     INSTITUTIONAL_DOC_TYPES, EVENT_STATES, PRIORITIES, TASK_STATES, text, to_number, truthy,
 )
 from sava_app.ui import (
-    Context, attempt, authorize_fresh, cop, form_key, kpi_row, page_actions, pending_id, person_name, sale_label, today,
+    Context, attempt, authorize_fresh, cop, form_key, kpi_row, page_actions, pending_id, view_switch, person_name, sale_label, today,
 )
 from sava_app.views_home import command_center, my_day, render_search
 from sava_app.views_master import admin_view, audit_view, payroll_view, team_view
@@ -28,9 +28,11 @@ from sava_app.views_sales import sales_view
 
 __all__ = ["Context", "render_app", "events_frame"]
 
-SECTIONS_EMPLOYEE = ["Mi día", "Tareas y metas", "Ventas y clientes", "Calendario", "Documentos", "Mi liquidación", "Mis datos"]
-SECTIONS_LEADER = ["Centro de mando", "Tareas y metas", "Ventas y clientes", "Calendario", "Documentos",
-                   "Liquidación", "Equipo", "Auditoría", "Administración"]
+SECTIONS_EMPLOYEE = ["Mi día", "Ventas y clientes", "Tareas y metas", "Calendario", "Documentos", "Mi cuenta"]
+SECTIONS_LEADER = ["Centro de mando", "Ventas y clientes", "Tareas y metas", "Calendario", "Documentos", "Liquidación", "Equipo", "Administración"]
+# nombre corto en el menú y en el encabezado (la clave interna no cambia)
+SHORT = {"Centro de mando": "Inicio", "Mi día": "Inicio", "Tareas y metas": "Tareas", "Ventas y clientes": "Ventas", "Calendario": "Agenda",
+         "Liquidación": "Finanzas", "Administración": "Ajustes"}
 DOCUMENT_TYPES = ("Contrato", "Propuesta", "Cotización", "Autorización de datos", "Otro")
 INSTITUTIONAL_LABEL = "— Sin venta (documento de la empresa) —"
 UPLOAD_EXTENSIONS = ("docx", "xlsx")
@@ -54,11 +56,12 @@ NAV = {
     "Auditoría": ("fact_check", "🛡️", "Seguridad", "Quién hizo qué, con cadena de verificación"),
     "Administración": ("tune", "⚙️", "Sistema", "Parámetros, metas, diagnóstico y respaldo"),
     "Mis datos": ("badge", "🔐", "Mi perfil", "Tus datos confidenciales, cifrados"),
+    "Mi cuenta": ("account_circle", "👤", "Personal", "Tu pago del mes y tus datos confidenciales"),
 }
 
 
 def _nav_label(section):
-    return f":material/{NAV[section][0]}:  {section}"
+    return f":material/{NAV[section][0]}:  {SHORT.get(section, section)}"
 
 
 def render_app(ctx, refresh):
@@ -82,7 +85,7 @@ def render_app(ctx, refresh):
     if section not in ("Centro de mando", "Mi día"):
         with st.container(key="pagehead"):
             head = st.columns([3, 2], vertical_alignment="center")
-            head[0].markdown(theme.page_title_html(icon, kicker, section, subtitle), unsafe_allow_html=True)
+            head[0].markdown(theme.page_title_html(icon, kicker, SHORT.get(section, section), subtitle), unsafe_allow_html=True)
             ctx.actions = head[1].container(key="pageactions")
     if query.strip():
         render_search(ctx, query)
@@ -90,7 +93,7 @@ def render_app(ctx, refresh):
         "Centro de mando": command_center, "Mi día": my_day, "Tareas y metas": tasks_view,
         "Ventas y clientes": sales_view, "Calendario": calendar_view, "Documentos": documents_view,
         "Liquidación": payroll_view, "Mi liquidación": my_payroll_view, "Equipo": team_view,
-        "Auditoría": audit_view, "Administración": admin_view, "Mis datos": my_data_view,
+        "Auditoría": audit_view, "Administración": admin_view, "Mis datos": my_data_view, "Mi cuenta": my_account_view,
     }[section](ctx)
     theme.footer()
 
@@ -122,17 +125,17 @@ def tasks_view(ctx):
     else:
         bar[0].caption("Tus tareas y las que creaste")
     _task_stats(tasks)
-    tab_list, tab_board, tab_goals = st.tabs(["Lista de trabajo", "Tablero", "Metas"])
-    with tab_list:
+    view_tk_view = view_switch(["Lista de trabajo", "Tablero", "Metas"], "tk_view")
+    if view_tk_view == "Lista de trabajo":
         _task_list(ctx, tasks, users)
-    with tab_board:
+    if view_tk_view == "Tablero":
         for column, state in zip(st.columns(len(TASK_STATES), gap="small"), TASK_STATES):
             with column:
                 in_state = tasks[tasks["estado"].map(text) == state]
                 theme.kanban_header(state, len(in_state))
                 for _, task in in_state.iterrows():
                     _task_card(ctx, task, state, users, sales)
-    with tab_goals:
+    if view_tk_view == "Metas":
         theme.section("Metas del mes", "«Cierres» y «Ventas (COP)» se calculan solas")
         _monthly_goals(ctx)
         theme.section("Mis objetivos personales", "texto libre, solo tú y la dirección")
@@ -360,12 +363,12 @@ def calendar_view(ctx):
     st.session_state.setdefault("cal_cursor", today())
     st.session_state.setdefault("cal_goto", st.session_state["cal_cursor"])
     st.session_state.setdefault("cal_mode", "Mes")
-    tab_cal, tab_list, tab_follow = st.tabs(["Calendario", "Lista de reuniones", "Seguimiento"])
-    with tab_cal:
+    view_cal_view = view_switch(["Calendario", "Lista de reuniones", "Seguimiento"], "cal_view")
+    if view_cal_view == "Calendario":
         _calendar_panel(ctx)
-    with tab_list:
+    if view_cal_view == "Lista de reuniones":
         _meeting_list(ctx)
-    with tab_follow:
+    if view_cal_view == "Seguimiento":
         _meeting_follow_up(ctx)
     with st.expander("¿Cómo funciona el calendario?"):
         st.caption(CALENDAR_NOTICE)
@@ -695,6 +698,14 @@ def _google_editor(ctx, link):
 
 
 # --- Equipo: liquidación propia y datos confidenciales propios -----------------------------------
+
+def my_account_view(ctx):
+    """Mi cuenta: el pago del mes y los datos confidenciales en un solo lugar."""
+    if view_switch(["Mi pago", "Mis datos"], "acct_view") == "Mi pago":
+        my_payroll_view(ctx)
+    else:
+        my_data_view(ctx)
+
 
 def my_payroll_view(ctx):
     rows = (ctx.live.get("liquidacion") or {}).get("filas", [])
