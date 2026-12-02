@@ -72,6 +72,9 @@ def _board(ctx, sales):
         _card(ctx, sale, leader, STAGE_COLOR[text(sale["etapa_embudo"])], compact=True)
 
 
+SHORT_ACTIONS = {"diagnostico": "Diagnóstico", "propuesta": "Propuesta", "cerrar": "Cerrar venta", "instalar": "Setup", "care": "Activar Care"}
+
+
 def _card(ctx, sale, leader, color, compact=False):
     sale_id = text(sale["venta_id"])
     value = to_number(sale["valor_unico_cop"])
@@ -82,10 +85,22 @@ def _card(ctx, sale, leader, color, compact=False):
         st.progress(min(1.0, max(0.0, 1 - pending / value)), text="Cobrado" if pending <= 0 else f"Falta {cop(pending)}")
     if compact:
         return
-    for action in pipeline.available_actions(sale, leader):
-        meta = pipeline.ACTIONS[action]
-        if st.button(f"{meta['icon']} {meta['label']}", key=f"qa-{sale_id}-{action}", type="primary" if action == "cerrar" else "secondary", use_container_width=True):
-            dialogs.advance_dialog(ctx, sale_id, action)
+    available = pipeline.available_actions(sale, leader)
+    if not available:
+        return
+    main = next((a for a in available if a != "perdida"), available[0])
+    rest = [a for a in available if a != main]
+    slots = st.container(key=f"sact-{sale_id}").columns([4, 1], gap="small") if rest else [st.container(key=f"sact-{sale_id}")]
+    meta = pipeline.ACTIONS[main]
+    if slots[0].button(f"{meta['icon']} {SHORT_ACTIONS.get(main, meta['label'])}", key=f"qa-{sale_id}-{main}", help=meta["label"],
+                       type="primary" if main == "cerrar" else "secondary", use_container_width=True):
+        dialogs.advance_dialog(ctx, sale_id, main)
+    if rest:
+        with slots[1].popover("", icon=":material/more_horiz:", use_container_width=True, help="Más acciones"):
+            for action in rest:
+                meta = pipeline.ACTIONS[action]
+                if st.button(f"{meta['icon']} {meta['label']}", key=f"qa-{sale_id}-{action}", use_container_width=True):
+                    dialogs.advance_dialog(ctx, sale_id, action)
 
 
 # --- Tabla con filtros y edición en línea -----------------------------------------------------------------------

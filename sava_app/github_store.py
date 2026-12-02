@@ -214,10 +214,16 @@ class GitHubWorkbookStore:
     def update_sheet(self, sheet_name, mutator):
         return self.update_workbook(lambda workbook: {**workbook, sheet_name: mutator(workbook[sheet_name].copy())})
 
+    hint = None    # WorkbookData que la sesión ya tiene (con su SHA): ahorra la relectura en el caso normal
+    saved = None   # último workbook escrito por esta sesión (se reutiliza como caché, sin volver a descargarlo)
+
     def update_workbook(self, mutator):
+        """Lee-modifica-escribe con control optimista: el PUT lleva el SHA de la versión sobre la que se
+        validó y autorizó el cambio; si otra persona escribió antes, GitHub responde 409 y se relee."""
         last_error = None
         for attempt in range(1, MAX_ATTEMPTS + 1):
-            loaded = self.load()  # relectura + SHA vigente en cada intento
+            hint, self.hint = (self.hint if attempt == 1 and getattr(self.hint, "sha", None) else None), None
+            loaded = hint if hint is not None else self.load()
             baseline = {name: frame.copy() for name, frame in loaded.items()}
             sheets = {name: frame.copy() for name, frame in loaded.items()}
             if loaded.legacy:  # el primer guardado persiste la migración v1 -> v2 y la deja en la bitácora
@@ -234,6 +240,8 @@ class GitHubWorkbookStore:
                 new_sha = self._put(
                     self.path, serialize_workbook(sheets), "Actualizar datos del espacio SAVA", loaded.sha
                 )
+                if new_sha:
+                    self.saved = self.hint = WorkbookData(sheets, new_sha)
                 return SaveResult("saved", attempt, new_sha)
             except StoreError as exc:
                 if not (exc.conflict or exc.ambiguous):
