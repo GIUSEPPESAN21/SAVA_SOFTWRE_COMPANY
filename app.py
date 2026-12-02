@@ -112,9 +112,19 @@ def _refresh():
     st.session_state.pop(flow.VERIFY_KEY, None)
 
 
+store.hint = outcome.workbook  # escritura optimista sobre la versión ya cargada (un solo viaje a GitHub)
+
+
+def _after_write():
+    if store.saved is not None:
+        session.remember(st.session_state, email, store.saved)
+    else:
+        session.invalidate(st.session_state)
+
+
 context = Context(
     store=store, user=outcome.user, data=scope_workbook(outcome.workbook, outcome.user),
-    config=config, invalidate=lambda: session.invalidate(st.session_state),
+    config=config, invalidate=_after_write,
     warnings=workbook_warnings(outcome.workbook) if is_leader(outcome.user) else [],
     live=compute_live(outcome.workbook, outcome.user),
 )

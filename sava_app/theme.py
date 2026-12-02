@@ -375,6 +375,10 @@ header[data-testid="stHeader"] { background:transparent; backdrop-filter:none; }
 [data-testid="stSegmentedControl"] { margin-bottom:.4rem; }
 [class*="st-key-nav-"] { margin-top:.2rem; }
 .st-key-sidefoot .stButton > button { font-size:.8125rem; padding:.4rem .6rem; }
+/* ---- Acciones de las tarjetas del tablero comercial ---- */
+[class*="st-key-sact-"] [data-testid="stHorizontalBlock"] { gap:.35rem; }
+[class*="st-key-sact-"] button { font-size:.8125rem !important; padding:.4rem .5rem !important; min-height:2.25rem; }
+[class*="st-key-sact-"] button p { white-space:nowrap !important; overflow:hidden; text-overflow:ellipsis; }
 </style>
 """
 

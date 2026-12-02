@@ -2,7 +2,8 @@
 
 No se usa ``st.cache_data``/``st.cache_resource`` para datos del workbook porque son globales al
 proceso y mezclarían usuarios. El caché guarda la identidad con la que se cargó: si cambia el
-correo autenticado, se descarta. Tras cada escritura propia se invalida; los cambios de otras
+correo autenticado, se descarta. Tras cada escritura propia se guarda lo recién escrito (sin volver a
+descargarlo); los cambios de otras
 personas aparecen al expirar el TTL o al pulsar «Actualizar datos».
 """
 import time
@@ -25,6 +26,11 @@ def get_workbook(state, store, identity, force=False, clock=time.monotonic):
     validate_workbook(workbook)
     state[CACHE_KEY] = {"identity": identity, "workbook": workbook, "loaded_at": clock()}
     return workbook
+
+
+def remember(state, identity, workbook, clock=time.monotonic):
+    """Tras un guardado propio: el workbook recién escrito pasa a ser la caché (ahorra una descarga)."""
+    state[CACHE_KEY] = {"identity": identity, "workbook": workbook, "loaded_at": clock()}
 
 
 def invalidate(state):
