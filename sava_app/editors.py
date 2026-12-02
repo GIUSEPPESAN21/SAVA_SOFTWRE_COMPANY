@@ -42,9 +42,18 @@ def goals_editor(ctx, goals, state_key, with_person=True):
         {"key": "indicador", "label": "Indicador", "kind": "strong", "w": 2.6},
         {"key": "objetivo", "label": "Objetivo", "kind": "number", "w": 1.1, "edit": "number", "max": 1e10},
         {"key": "logrado", "label": "Logrado", "kind": "number", "w": 1.1, "edit": "number", "max": 1e10},
-        {"key": "avance", "label": "Avance", "kind": "progress", "tone": "info", "w": 1.6}]
+        {"key": "avance", "label": "Avance", "kind": "progress", "tone": "info", "w": 1.6}] + (
+        [{"key": "_del", "label": "", "w": 0.8, "edit": "delete"}] if leader else [])
     changes = tables.inline_table(rows, columns, state_key, can_edit=can_edit,
                                   empty=("Aún no hay metas este mes", "La dirección las define en Administración → Metas del equipo."), icon="flag")
+    removed = [rid for rid, cols in changes.items() if cols.get("__delete__")]
+    if removed:
+        labels = {r["id"]: f"{r['persona']} · {r['indicador']}" for r in rows}
+        if attempt(ctx, lambda: actions.delete_rows(
+                ctx.store, ctx.user, "9_Metas", "meta_id", removed, lambda sheets, fresh, rid: auth.check_leader(fresh), "eliminar meta", labels),
+                ok="Meta eliminada"):
+            st.rerun()
+    changes = {rid: cols for rid, cols in changes.items() if not cols.get("__delete__")}
     if changes:
         owners, stamp = {r["id"]: r["owner"] for r in rows}, today().isoformat()
         mapped = {rid: {**cols, "actualizado_en": stamp} for rid, cols in changes.items()}

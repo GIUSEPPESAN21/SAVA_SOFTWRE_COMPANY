@@ -5,7 +5,7 @@ import streamlit as st
 
 from sava_app import actions, auth, dialogs, editors, integrations, pipeline, rules, tables, theme
 from sava_app.proposals import build_proposal, proposal_lines
-from sava_app.schema import CLOSED_STAGES, SALE_STAGES, text, to_number
+from sava_app.schema import CLOSED_STAGES, PAYMENT_CONCEPTS, SALE_STAGES, text, to_number
 from sava_app.ui import attempt, cop, kpi_row, page_actions, view_switch, person_name, sale_label, today
 
 STAGE_COLOR = {"1. Prospecto nuevo": "#8B5CF6", "2. Contacto": "#6EA0FF", "3. Diagnóstico 30m": "#F59E0B", "4. Demo 48h y Propuesta": "#F97316",
@@ -155,10 +155,18 @@ def _table(ctx, sales):
         {"key": "decisor", "label": "Decisor", "w": 1.7, "edit": "text", "max_chars": 120},
         {"key": "telefono", "label": "Teléfono", "w": 1.4, "edit": "text", "max_chars": 40},
         {"key": "pago", "label": "Forma de pago", "w": 1.4, "edit": "text", "max_chars": 80},
-        {"key": "cierre", "label": "Cierre", "kind": "date", "w": 1.2}]
+        {"key": "cierre", "label": "Cierre", "kind": "date", "w": 1.2}] + ([{"key": "_del", "label": "", "w": 0.8, "edit": "delete"}] if leader else [])
     changes = tables.inline_table(rows, columns, "sv", can_edit=lambda row: True if leader else ({"decisor", "telefono", "pago"} if me in row["owners"] and not row["closed"] else False),
                                   empty=("No hay ventas con esos filtros", "Quita un filtro o crea un prospecto nuevo."), icon="search_off")
     st.caption("Decisor, teléfono y forma de pago se cambian en la tabla. La etapa avanza con los botones del Tablero comercial.")
+    removed = [rid for rid, cols in changes.items() if cols.get("__delete__")]
+    if removed:
+        names = {r["id"]: r["empresa"] for r in rows}
+        if attempt(ctx, lambda: actions.delete_rows(
+                ctx.store, ctx.user, "2_Clientes_Ventas", "venta_id", removed, lambda sheets, fresh, rid: auth.check_leader(fresh),
+                "eliminar venta", names, cascade=actions.SALE_CASCADE), ok="Venta eliminada con sus pagos, tareas y reuniones"):
+            st.rerun()
+    changes = {rid: cols for rid, cols in changes.items() if not cols.get("__delete__")}
     if changes:
         fields = {"decisor": "contacto_nombre", "telefono": "telefono", "pago": "forma_pago", "empresa": "empresa_nombre",
                   "valor": "valor_unico_cop", "vendedor_id": "vendedor_id"}
@@ -220,15 +228,36 @@ def _proposals(ctx, sales):
 # --- Pagos (solo dirección) -------------------------------------------------------------------------------------
 
 def _payments(ctx):
+    """Pagos recibidos: la dirección corrige fecha, concepto, monto y notas en la tabla, o elimina un pago (queda en la auditoría)."""
     payments, sales, users = ctx.data["8_Pagos"], ctx.data["2_Clientes_Ventas"], ctx.data["1_Usuarios"]
     if payments.empty:
         st.info("Aún no hay pagos registrados. Usa «Registrar pago» cuando el dinero entre a la cuenta del CEO.")
         return
     ordered = payments.assign(_d=payments["fecha_pago"].map(text)).sort_values("_d", ascending=False)
-    rows = [{"fecha": text(r["fecha_pago"]), "cliente": sale_label(sales, r["venta_id"]), "concepto": text(r["concepto"]), "monto": to_number(r["monto_cop"]),
-             "quien": person_name(users, r["registrado_por_id"]), "notas": text(r["notas"])} for _, r in ordered.iterrows()]
-    tables.rich_table([
-        {"key": "fecha", "label": "Fecha", "kind": "date"}, {"key": "cliente", "label": "Cliente", "kind": "strong"},
-        {"key": "concepto", "label": "Concepto", "kind": "pill", "tone": "info"}, {"key": "monto", "label": "Monto", "kind": "money"},
-        {"key": "quien", "label": "Registró", "kind": "person"}, {"key": "notas", "label": "Notas", "kind": "muted"}], rows)
-    st.caption(f"Total registrado: {cop(sum(to_number(v) or 0.0 for v in payments['monto_cop']))}")
+    rows = [{"id": text(r["pago_id"]), "fecha": text(r["fecha_pago"])[:10], "cliente": sale_label(sales, r["venta_id"]), "concepto": text(r["concepto"]),
+             "monto": to_number(r["monto_cop"]), "quien": person_name(users, r["registrado_por_id"]), "notas": text(r["notas"])} for _, r in ordered.iterrows()]
+    columns = [
+        {"key": "fecha", "label": "Fecha", "kind": "date", "w": 1.6, "edit": "date"}, {"key": "cliente", "label": "Cliente", "kind": "strong", "w": 2.6},
+        {"key": "concepto", "label": "Concepto", "w": 2.2, "edit": "select", "options": PAYMENT_CONCEPTS},
+        {"key": "monto", "label": "Monto", "kind": "money", "w": 1.6, "edit": "money"}, {"key": "quien", "label": "Registró", "kind": "person", "w": 2},
+        {"key": "notas", "label": "Notas", "w": 2, "edit": "text", "max_chars": 300}, {"key": "_del", "label": "", "w": 0.8, "edit": "delete"}]
+    changes = tables.inline_table(rows, columns, "pay", empty=("Aún no hay pagos", ""), icon="payments")
+    st.caption(f"Total registrado: {cop(sum(to_number(v) or 0.0 for v in payments['monto_cop']))} · Corrige un dato en la tabla y se guarda solo; "
+               "las comisiones y la liquidación se recalculan.")
+    removed = [rid for rid, cols in changes.items() if cols.get("__delete__")]
+    if removed:
+        labels = {r["id"]: f"{r['cliente']} {cop(r['monto'] or 0)}" for r in rows}
+        if attempt(ctx, lambda: actions.delete_rows(
+                ctx.store, ctx.user, "8_Pagos", "pago_id", removed, lambda sheets, fresh, rid: auth.check_register_payment(fresh), "eliminar pago", labels),
+                ok="Pago eliminado"):
+            st.rerun()
+    edits = {rid: cols for rid, cols in changes.items() if not cols.get("__delete__")}
+    if edits:
+        fields = {"fecha": "fecha_pago", "concepto": "concepto", "monto": "monto_cop", "notas": "notas"}
+        mapped = {rid: {fields[c]: v for c, v in cols.items()} for rid, cols in edits.items()}
+        if any("monto_cop" in cols and not (to_number(cols["monto_cop"]) or 0) > 0 for cols in mapped.values()):
+            st.error("El monto de un pago debe ser mayor que cero.")
+        elif attempt(ctx, lambda: actions.apply_inline_changes(
+                ctx.store, ctx.user, "8_Pagos", "pago_id", mapped, lambda sheets, fresh, rid, cols: auth.check_register_payment(fresh),
+                "edición en línea de pagos"), ok="Guardado"):
+            st.rerun()

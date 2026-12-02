@@ -459,7 +459,10 @@ def inline_table(rows, columns, state_key, row_key="id", can_edit=None, page_siz
         new = st.session_state.pop(key, None)  # el campo vuelve a leer el dato guardado en la siguiente pasada
         if kind in ("money", "pct"):
             new = _num(new)
-        if _cmp(kind, new) != _cmp(kind, original) and not (kind in ("money", "pct", "number") and new is None and original not in (None, "")):
+        changed = _cmp(kind, new) != _cmp(kind, original)
+        if kind == "date":
+            new = new.isoformat()[:10] if hasattr(new, "isoformat") else text(new)[:10]
+        if changed and not (kind in ("money", "pct", "number") and new is None and original not in (None, "")):
             changes.setdefault(row_id, {})[column["key"]] = new
     for row_id in deleted:
         changes[row_id] = {"__delete__": True}

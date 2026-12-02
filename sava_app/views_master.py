@@ -98,29 +98,33 @@ def _people_table(ctx, users):
     """Tabla del equipo con edición en línea de los datos laborales (solo dirección)."""
     pending = int(users["correo"].map(lambda v: text(v).endswith("@sava.invalid")).sum())
     if pending:
-        theme.alert_card("warning", f"{pending} persona(s) sin correo de Google: no pueden iniciar sesión",
-                         "Escríbelo en «Gestionar una persona → Editar datos laborales».")
+        theme.alert_card("warning", f"{pending} {'persona sin correo' if pending == 1 else 'personas sin correo'} de Google: no pueden iniciar sesión",
+                         "Escribe su correo en la columna «Correo de acceso» de la tabla.")
     def access(r):
         return "Sin acceso" if not truthy(r["activo"]) else ("Correo pendiente" if text(r["correo"]).endswith("@sava.invalid") else "Activo")
     rows = [{"id": text(r["user_id"]), "nombre": text(r["nombre_completo"]), "rol": text(r["rol"]), "area": text(r["area"]),
              "contrato": text(r["contrato_cps"]), "fee": to_number(r["honorarios_mes_cop"]), "horas": to_number(r["horas_mes_base"]),
-             "inicio": text(r["fecha_inicio"]), "acceso": access(r)} for _, r in users.iterrows()]
-    columns = [
-        {"key": "nombre", "label": "Persona", "kind": "person", "w": 2.4},
-        {"key": "rol", "label": "Rol", "kind": "pill", "tones": {"Lider": "violet", "Empleado": "info"}, "w": 1.1},
-        {"key": "area", "label": "Área", "w": 1.8, "edit": "text", "max_chars": 80},
-        {"key": "contrato", "label": "Contrato CPS", "w": 1.3, "edit": "text", "max_chars": 40},
-        {"key": "fee", "label": "Honorarios/mes", "kind": "money", "w": 1.6, "edit": "money"},
-        {"key": "horas", "label": "Horas base", "kind": "number", "suffix": " h", "w": 1.1, "edit": "number", "step": 1, "max": 300},
-        {"key": "inicio", "label": "Inicio", "kind": "date", "w": 1.3},
-        {"key": "acceso", "label": "Acceso", "kind": "pill", "tones": {"Activo": "success", "Correo pendiente": "warning", "Sin acceso": "neutral"}, "w": 1.5}]
-    changes = tables.inline_table(rows, columns, "tm")
-    st.caption("Cambia área, contrato, honorarios u horas base directamente en la tabla; se guarda solo.")
+             "inicio": text(r["fecha_inicio"])[:10], "acceso": access(r), "correo": "" if text(r["correo"]).endswith("@sava.invalid") else text(r["correo"])} for _, r in users.iterrows()]
+    person = {"key": "nombre", "label": "Persona", "kind": "person", "w": 2.6}
+    access_cols = [person, {"key": "rol", "label": "Rol", "kind": "pill", "tones": {"Lider": "violet", "Empleado": "info"}, "w": 1.2},
+                   {"key": "correo", "label": "Correo de acceso", "w": 3.4, "edit": "text", "max_chars": 120, "placeholder": "correo@gmail.com"},
+                   {"key": "acceso", "label": "Acceso", "kind": "pill", "tones": {"Activo": "success", "Correo pendiente": "warning", "Sin acceso": "neutral"}, "w": 1.6}]
+    contract_cols = [person, {"key": "area", "label": "Área", "w": 2.6, "edit": "text", "max_chars": 80},
+                     {"key": "contrato", "label": "Contrato CPS", "w": 2, "edit": "text", "max_chars": 40},
+                     {"key": "fee", "label": "Honorarios/mes", "kind": "money", "w": 1.8, "edit": "money"},
+                     {"key": "horas", "label": "Horas base", "kind": "number", "suffix": " h", "w": 1.2, "edit": "number", "step": 1, "max": 300},
+                     {"key": "inicio", "label": "Inicio", "kind": "date", "w": 2.1, "edit": "date"}]
+    theme.section("Acceso", "correo con el que cada persona inicia sesión")
+    changes = tables.inline_table(rows, access_cols, "tm_acc")
+    theme.section("Contrato y pago", "datos del contrato de prestación de servicios")
+    for rid, cols in tables.inline_table(rows, contract_cols, "tm_con").items():
+        changes.setdefault(rid, {}).update(cols)
+    st.caption("Cambia el correo de acceso, el área, el contrato, los honorarios, las horas base o la fecha de inicio directamente en la tabla; se guarda solo.")
     if changes:
-        fields = {"area": "area", "contrato": "contrato_cps", "fee": "honorarios_mes_cop", "horas": "horas_mes_base"}
-        mapped = {rid: {fields[c]: value for c, value in cols.items()} for rid, cols in changes.items()}
+        fields = {"area": "area", "contrato": "contrato_cps", "fee": "honorarios_mes_cop", "horas": "horas_mes_base", "correo": "correo", "inicio": "fecha_inicio"}
+        mapped = {rid: {fields[c]: (text(value).strip().lower() if c == "correo" else value) for c, value in cols.items()} for rid, cols in changes.items()}
         if attempt(ctx, lambda: actions.apply_inline_changes(
-                ctx.store, ctx.user, "1_Usuarios", "user_id", mapped, lambda sheets, fresh, rid, cols: auth.check_leader(fresh),
+                ctx.store, ctx.user, "1_Usuarios", "user_id", mapped, lambda sheets, fresh, rid, cols: auth.check_edit_person(sheets, fresh, rid, cols),
                 "edición en línea de personas"), ok="Guardado"):
             st.rerun()
 
