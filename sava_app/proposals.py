@@ -42,13 +42,30 @@ def proposal_lines(sale, parameters):
     return lines, (care_price if care else None)
 
 
+def payment_line(parameters):
+    """Cómo se paga (parámetro privado «empresa.pago»: llave Bre-B, Nequi/Daviplata…); sin él, el texto genérico."""
+    how = text(parameters.get("empresa.pago", ""))
+    return (f"El pago se realiza por {how}, con soporte escrito. No se recibe efectivo." if how
+            else "El pago se realiza a la cuenta indicada por SAVA, con soporte escrito. No se recibe efectivo.")
+
+
+def extra_lines(parameters):
+    """Contacto y situación frente al IVA del emisor (parámetros privados «empresa.contacto» y «empresa.iva»)."""
+    out = []
+    if text(parameters.get("empresa.contacto", "")):
+        out.append(f"Contacto: {text(parameters['empresa.contacto'])}")
+    if text(parameters.get("empresa.iva", "")):
+        out.append(f"Valores sin IVA: {text(parameters['empresa.iva'])}.")
+    return out
+
+
 def proposal_text(sale, parameters, seller_name, date_text):
     """La misma propuesta como texto plano (para crear un Google Doc sin volver a digitar nada)."""
     lines, care_price = proposal_lines(sale, parameters)
     out = [f"Propuesta comercial · {BRAND_NAME}", "", f"Cliente: {text(sale['empresa_nombre'])}"]
     if text(sale["contacto_nombre"]):
         out.append(f"Atención: {text(sale['contacto_nombre'])}")
-    out += [f"Fecha: {date_text} · Elaborada por: {seller_name}", ""]
+    out += [f"Fecha: {date_text} · Elaborada por: {seller_name}"] + extra_lines(parameters) + [""]
     total = 0.0
     for concept, description, value in lines:
         out.append(f"• {concept}: {cop(value) if value else 'A cotizar'}")
@@ -62,7 +79,7 @@ def proposal_text(sale, parameters, seller_name, date_text):
         out.append(f"Forma de pago: {text(sale['forma_pago'])}")
     out += ["", "Condiciones:",
             "- SAVA no emite factura electrónica ante la DIAN: trabaja junto al facturador que usted ya tiene (Alegra, Siigo u otro).",
-            "- El pago se realiza a la cuenta indicada por SAVA, con soporte escrito. No se recibe efectivo.",
+            "- " + payment_line(parameters),
             "- Los descuentos distintos a los de la lista oficial requieren autorización de la dirección.",
             "- Los datos personales se tratan conforme a la Ley 1581 de 2012."]
     return "\n".join(out)
@@ -83,6 +100,8 @@ def build_proposal(sale, parameters, seller_name, date_text):
     if text(sale["contacto_nombre"]):
         doc.add_paragraph(f"Atención: {text(sale['contacto_nombre'])}")
     doc.add_paragraph(f"Fecha: {date_text} · Elaborada por: {seller_name}")
+    for line in extra_lines(parameters):
+        doc.add_paragraph(line)
     table = doc.add_table(rows=1, cols=3)
     table.style = "Light Grid Accent 1"
     for cell, label in zip(table.rows[0].cells, ("Concepto", "Qué incluye", "Valor")):
@@ -105,7 +124,7 @@ def build_proposal(sale, parameters, seller_name, date_text):
     doc.add_heading("Condiciones", level=2)
     for item in (
         "SAVA no emite factura electrónica ante la DIAN: trabaja junto al facturador que usted ya tiene (Alegra, Siigo u otro).",
-        "El pago se realiza a la cuenta indicada por SAVA, con soporte escrito. No se recibe efectivo.",
+        payment_line(parameters),
         "Los descuentos distintos a los de la lista oficial requieren autorización de la dirección.",
         "Los datos personales se tratan conforme a la Ley 1581 de 2012 y a la política de tratamiento de datos de SAVA.",
     ):
