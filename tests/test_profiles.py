@@ -46,5 +46,20 @@ class DocumentManagementTests(unittest.TestCase):
         auth.check_attach_document(sheets, LEADER, "VTA-1")
 
 
+class EmployeeIssuerDataTests(unittest.TestCase):
+    def test_employee_reads_only_the_issuer_parameters_needed_for_proposals(self):
+        import pandas as pd
+        from sava_app.auth import scope_workbook
+        from tests.support import sample_workbook
+        sheets = sample_workbook()
+        rows = [(k, "x") for k in ("empresa.contacto", "empresa.correo", "empresa.direccion", "empresa.pago", "empresa.iva",
+                                   "empresa.documento", "empresa.emisor")]
+        extra = pd.DataFrame([{"clave": k, "valor": v, "descripcion": ""} for k, v in rows])
+        sheets["0_Parametros"] = pd.concat([sheets["0_Parametros"], extra], ignore_index=True)
+        keys = {text(k) for k in scope_workbook(sheets, EMP1)["0_Parametros"]["clave"]}
+        self.assertTrue({"empresa.contacto", "empresa.correo", "empresa.direccion", "empresa.pago", "empresa.iva"} <= keys)
+        self.assertFalse({"empresa.documento", "empresa.emisor"} & keys)  # documento/NIT: solo dirección
+
+
 if __name__ == "__main__":
     unittest.main()

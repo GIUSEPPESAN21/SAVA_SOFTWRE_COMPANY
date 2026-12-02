@@ -50,10 +50,13 @@ def payment_line(parameters):
 
 
 def extra_lines(parameters):
-    """Contacto y situación frente al IVA del emisor (parámetros privados «empresa.contacto» y «empresa.iva»)."""
+    """Contacto, dirección e IVA del emisor (parámetros privados «empresa.contacto», «empresa.correo», «empresa.direccion», «empresa.iva»)."""
     out = []
-    if text(parameters.get("empresa.contacto", "")):
-        out.append(f"Contacto: {text(parameters['empresa.contacto'])}")
+    contact = " · ".join(text(parameters.get(k, "")) for k in ("empresa.contacto", "empresa.correo") if text(parameters.get(k, "")))
+    if contact:
+        out.append(f"Contacto: {contact}")
+    if text(parameters.get("empresa.direccion", "")):
+        out.append(f"Dirección: {text(parameters['empresa.direccion'])}")
     if text(parameters.get("empresa.iva", "")):
         out.append(f"Valores sin IVA: {text(parameters['empresa.iva'])}.")
     return out
