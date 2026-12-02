@@ -363,15 +363,16 @@ header[data-testid="stHeader"] { background:transparent; backdrop-filter:none; }
 .st-key-pageactions [data-testid="stHorizontalBlock"] { justify-content:flex-end; }
 .st-key-pageactions .stButton > button { white-space:nowrap; }
 /* ---- Menú lateral agrupado ---- */
-[class*="st-key-nav-"] [role="radiogroup"] > :first-child, .st-key-nav-leader [role="radiogroup"] > :nth-child(6),
-.st-key-nav-leader [role="radiogroup"] > :nth-child(7), .st-key-nav-employee [role="radiogroup"] > :nth-child(6) { margin-top:26px !important; position:relative; overflow:visible; }
-[class*="st-key-nav-"] [role="radiogroup"] > :first-child::before, .st-key-nav-leader [role="radiogroup"] > :nth-child(6)::before,
-.st-key-nav-leader [role="radiogroup"] > :nth-child(7)::before, .st-key-nav-employee [role="radiogroup"] > :nth-child(6)::before {
+[class*="st-key-nav-"] [role="radiogroup"] > :first-child, [class*="st-key-nav-"] [role="radiogroup"] > :nth-child(6) { margin-top:26px !important; position:relative; overflow:visible; }
+[class*="st-key-nav-"] [role="radiogroup"] > :first-child::before, [class*="st-key-nav-"] [role="radiogroup"] > :nth-child(6)::before {
   position:absolute; top:-20px; left:12px; font-size:.6875rem; font-weight:800; letter-spacing:.14em; text-transform:uppercase; color:#8FA3D1; pointer-events:none; }
 [class*="st-key-nav-"] [role="radiogroup"] > :first-child::before { content:"Trabajo"; }
-.st-key-nav-leader [role="radiogroup"] > :nth-child(6)::before { content:"Finanzas"; }
-.st-key-nav-leader [role="radiogroup"] > :nth-child(7)::before { content:"Dirección"; }
-.st-key-nav-employee [role="radiogroup"] > :nth-child(6)::before { content:"Mi cuenta"; }
+.st-key-nav-leader [role="radiogroup"] > :nth-child(6)::before { content:"Dirección"; }
+.st-key-nav-employee [role="radiogroup"] > :nth-child(6)::before { content:"Personal"; }
+/* ---- Inicio compacto y selector de vista con aspecto de pestañas ---- */
+.sv-hero { padding:18px 26px; } .sv-hero .eyebrow { display:none; } .sv-hero .sv-chips { margin-top:8px; }
+[data-testid="stSegmentedControl"] button { padding:6px 14px !important; font-size:.875rem !important; }
+[data-testid="stSegmentedControl"] { margin-bottom:.4rem; }
 [class*="st-key-nav-"] { margin-top:.2rem; }
 .st-key-sidefoot .stButton > button { font-size:.8125rem; padding:.4rem .6rem; }
 </style>

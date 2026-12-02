@@ -33,6 +33,13 @@ def page_actions(ctx, specs):
     return [slot.button(label, key=key, type=kind, use_container_width=True) for slot, (label, key, kind) in zip(slots, specs)]
 
 
+def view_switch(options, key):
+    """Selector de vista: solo se ejecuta y se envía la vista elegida (st.tabs calcula todas en cada clic)."""
+    options = list(options)
+    choice = st.segmented_control("Vista", options, default=options[0], key=key, label_visibility="collapsed")
+    return choice if choice in options else options[0]
+
+
 def today():
     return datetime.now(COT).date()
 

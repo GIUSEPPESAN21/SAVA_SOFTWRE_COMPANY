@@ -209,13 +209,26 @@ def rendered_text(app):
     return "\n".join(parts)
 
 
-class ViewSmokeTests(unittest.TestCase):
-    SECTIONS_EMPLOYEE = ("Mi día", "Tareas y metas", "Ventas y clientes", "Calendario", "Documentos", "Mi liquidación", "Mis datos")
-    SECTIONS_LEADER = ("Centro de mando", "Tareas y metas", "Ventas y clientes", "Calendario", "Documentos",
-                       "Liquidación", "Equipo", "Auditoría", "Administración")
+# Secciones que ahora viven dentro de otra (menú más corto): sección -> (sección nueva, vista elegida)
+MOVED = {"Auditoría": ("Administración", {"adm_view": "Auditoría"}), "Mis datos": ("Mi cuenta", {"acct_view": "Mis datos"}),
+         "Mi liquidación": ("Mi cuenta", {"acct_view": "Mi pago"})}
 
-    def open_section(self, role, section):
-        app = AppTest.from_function(render_section, args=(role, section), default_timeout=30).run()
+
+def resolve_section(section, views):
+    target, extra = MOVED.get(section, (section, {}))
+    return target, {**extra, **(views or {})}
+
+
+class ViewSmokeTests(unittest.TestCase):
+    SECTIONS_EMPLOYEE = ("Mi día", "Ventas y clientes", "Tareas y metas", "Calendario", "Documentos", "Mi cuenta")
+    SECTIONS_LEADER = ("Centro de mando", "Ventas y clientes", "Tareas y metas", "Calendario", "Documentos", "Liquidación", "Equipo", "Administración")
+
+    def open_section(self, role, section, views=None):
+        section, views = resolve_section(section, views)
+        app = AppTest.from_function(render_section, args=(role, section), default_timeout=30)
+        for key, value in views.items():
+            app.session_state[key] = value
+        app.run()
         app.sidebar.radio[0].set_value(section).run()
         return app
 
@@ -241,7 +254,7 @@ class ViewSmokeTests(unittest.TestCase):
     def test_leader_sees_private_meeting_but_never_password_hash(self):
         calendar = rendered_text(self.open_section("lider", "Calendario"))
         self.assertIn("Privada de Dos", calendar)
-        admin = rendered_text(self.open_section("lider", "Administración"))
+        admin = rendered_text(self.open_section("lider", "Administración", {"adm_view": "Diagnóstico y respaldo"}))
         self.assertNotIn("$2b$12$hashdeprueba", admin)
         self.assertIn("password_hash", admin)  # aviso de diagnóstico: la columna tiene un valor heredado
 
@@ -264,8 +277,12 @@ def button_by_label(app, label):
 class FormSubmitTests(unittest.TestCase):
     """Pulsa formularios reales y verifica el estado persistido (GitHub falso) y la bitácora."""
 
-    def open_section(self, role, section):
-        app = AppTest.from_function(render_section, args=(role, section), default_timeout=30).run()
+    def open_section(self, role, section, views=None):
+        section, views = resolve_section(section, views)
+        app = AppTest.from_function(render_section, args=(role, section), default_timeout=30)
+        for key, value in views.items():
+            app.session_state[key] = value
+        app.run()
         app.sidebar.radio[0].set_value(section).run()
         self.assertFalse(app.exception, [e.value for e in app.exception])
         return app
@@ -275,7 +292,7 @@ class FormSubmitTests(unittest.TestCase):
         return [str(value) for value in log["accion"]]
 
     def test_employee_saves_only_own_goals_and_audit_is_written(self):
-        app = self.open_section("empleado", "Tareas y metas")
+        app = self.open_section("empleado", "Tareas y metas", {"tk_view": "Metas"})
         [area] = [item for item in app.text_area if item.label.startswith("Objetivos")]
         area.set_value("Cerrar 2 ventas\nTerminar demo")
         button_by_label(app, "Guardar objetivos").click().run()
@@ -362,7 +379,7 @@ class FormSubmitTests(unittest.TestCase):
         self.assertIn(":material/event: Agendar reunión", [item.label for item in calendar.button])
 
     def test_employee_moves_own_card_and_cannot_see_authorize_extra_hours(self):
-        app = self.open_section("empleado", "Tareas y metas")
+        app = self.open_section("empleado", "Tareas y metas", {"tk_view": "Tablero"})
         self.assertNotIn("Hora extra autorizada", [item.label for item in app.checkbox])
         [stage] = [item for item in app.selectbox if item.label == "Etapa"]
         stage.set_value("Completada")
@@ -416,8 +433,12 @@ def render_december(user_key, section):
 
 
 class DecemberScenarioTests(unittest.TestCase):
-    def open_section(self, user_key, section):
-        app = AppTest.from_function(render_december, args=(user_key, section), default_timeout=40).run()
+    def open_section(self, user_key, section, views=None):
+        section, views = resolve_section(section, views)
+        app = AppTest.from_function(render_december, args=(user_key, section), default_timeout=40)
+        for key, value in views.items():
+            app.session_state[key] = value
+        app.run()
         app.sidebar.radio[0].set_value(section).run()
         self.assertFalse(app.exception, [e.value for e in app.exception])
         return app
@@ -431,7 +452,7 @@ class DecemberScenarioTests(unittest.TestCase):
         self.assertTrue(any(str(m.value) == "$ 685.000" for m in payroll.metric) or "$ 685.000" in rendered_text(payroll))
 
     def test_leader_audit_verifies_chain_and_team_view_lists_everyone(self):
-        audit = self.open_section("ceo", "Auditoría")
+        audit = self.open_section("ceo", "Auditoría", {"aud_view": "Integridad"})
         button_by_label(audit, "Verificar cadena de hashes").click().run()
         self.assertFalse(audit.exception, [e.value for e in audit.exception])
         self.assertTrue(any("Cadena íntegra" in s.value for s in audit.success))

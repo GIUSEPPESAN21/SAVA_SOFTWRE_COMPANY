@@ -113,7 +113,8 @@ class TaskScreenTests(unittest.TestCase):
         return app
 
     def test_stat_strip_and_list_are_shown_to_the_leader(self):
-        text_ = rendered_text(self.open("lider"))
+        app = self.open("lider")
+        text_ = rendered_text(app) + self.list_html(app)
         for expected in ("Abiertas", "Vencidas", "Vencen hoy", "Completadas", "Tarea de Uno", "Tarea de Dos"):
             self.assertIn(expected, text_)
 
@@ -132,8 +133,8 @@ class TaskScreenTests(unittest.TestCase):
         self.assertNotIn("Tarea de Dos", only_one)
         self.assertIn("No hay tareas con ese filtro", rendered_text(self.open("lider", {"tk_search": "zzz-no-existe"})))
 
-    def test_group_by_state_renders_a_section_per_state(self):
-        text_ = rendered_text(self.open("lider", {"tk_group": "Por estado"}))
+    def test_board_view_groups_tasks_by_state(self):
+        text_ = rendered_text(self.open("lider", {"tk_view": "Tablero"}))
         self.assertIn("Tarea de Uno", text_)
         self.assertIn("Tarea de Dos", text_)
 

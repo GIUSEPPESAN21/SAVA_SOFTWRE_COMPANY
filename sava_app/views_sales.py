@@ -6,7 +6,7 @@ import streamlit as st
 from sava_app import actions, auth, dialogs, editors, integrations, pipeline, rules, tables, theme
 from sava_app.proposals import build_proposal, proposal_lines
 from sava_app.schema import CLOSED_STAGES, SALE_STAGES, text, to_number
-from sava_app.ui import attempt, cop, kpi_row, page_actions, person_name, sale_label, today
+from sava_app.ui import attempt, cop, kpi_row, page_actions, view_switch, person_name, sale_label, today
 
 STAGE_COLOR = {"1. Prospecto nuevo": "#8B5CF6", "2. Contacto": "#6EA0FF", "3. Diagnóstico 30m": "#F59E0B", "4. Demo 48h y Propuesta": "#F97316",
                "5. Cierre": "#22C55E", "6. Instalación": "#14B8A6", "7. SAVA Care": "#2F6BFF", "Perdido": "#64748B"}
@@ -26,15 +26,15 @@ def sales_view(ctx):
     with st.expander("Reglas de comisión y facturación", icon=":material/info:"):
         st.caption("SAVA complementa el facturador del cliente (Alegra/Siigo): no emite factura ante la DIAN. Para que una comisión cuente, "
                    "el cliente debe estar registrado a nombre del vendedor ANTES del cierre.")
-    tabs = st.tabs(["Tablero comercial", "Tabla", "Propuestas"] + (["Pagos recibidos"] if leader else []))
-    with tabs[0]:
+    view_sv_view = view_switch(["Tablero comercial", "Tabla", "Propuestas"] + (["Pagos recibidos"] if leader else []), "sv_view")
+    if view_sv_view == "Tablero comercial":
         _board(ctx, sales)
-    with tabs[1]:
+    if view_sv_view == "Tabla":
         _table(ctx, sales)
-    with tabs[2]:
+    if view_sv_view == "Propuestas":
         _proposals(ctx, sales)
     if leader:
-        with tabs[3]:
+        if view_sv_view == "Pagos recibidos":
             _payments(ctx)
 
 
