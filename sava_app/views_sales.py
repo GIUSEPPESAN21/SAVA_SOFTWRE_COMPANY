@@ -95,7 +95,7 @@ def catalog_view(ctx):
     if catalog.missing_prices(parameters):
         st.warning("Faltan precios de la lista vigente en Parámetros. La dirección los carga en Ajustes → «Actualizar lista de precios».")
     theme.section("Planes", "Elige un plan para registrar la venta con los precios ya puestos")
-    plans = [p for p in catalog.PLANS if p.key in ("stock_suscripcion", "stock_licencia", "basic")]
+    plans = [p for p in catalog.PLANS if p.key in ("stock_suscripcion", "stock_licencia", "basic", "nfc")]
     for column, plan in zip(st.columns(len(plans)), plans):
         with column:
             try:
@@ -104,6 +104,10 @@ def catalog_view(ctx):
                 q = None
             value = cop(q["pago_inicial_cop"]) + " al empezar" if q else "Falta precio"
             monthly = f" + {cop(q['mensualidad_cop'])}/mes × {q['meses_care'] - 1}" if q and q["mensualidad_cop"] else ""
+            if plan.key == "nfc":
+                unit, pair = catalog.price(parameters, "precio.nfc_cop"), catalog.price(parameters, "precio.nfc_promo_par_cop")
+                value = f"{cop(unit)} c/u · 2 por {cop(pair)} siguiendo a @savasoftware" if unit and pair else "Falta precio"
+                monthly = ""
             st.markdown(theme.plan_card_html(plan.name, plan.tagline, plan.for_whom, plan.includes, value + monthly, plan.tone),
                         unsafe_allow_html=True)
             if leader and st.button("Vender este plan", key=f"cat_sell_{plan.key}", type="primary", use_container_width=True,

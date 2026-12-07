@@ -9,6 +9,7 @@ Implementa la cláusula séptima de los contratos SAVA-CPS-2026 y el «Modelo Fi
 * Cerrador: ``vendedor_id`` (y ``covendedor_id``: partes iguales). Si cierra el CEO (rol Lider) solo
   se causa el bono. Sin vendedor registrado no se causa comisión (regla: registrar antes del cierre).
 * Bono de equipo: en partes iguales entre contratistas activos (rol Empleado).
+* SAVA NFC no comisiona: ``nfc.bono_equipo_pct`` (50 %) de cada venta va al bono del equipo y el resto queda para SAVA.
 * Reparto: 60 % CEO / 40 % bolsa (honorarios + comisiones + bono + horas extra + reserva).
 * Horas extra autorizadas (es_hora_extra) a la tarifa parametrizada.
 
@@ -18,7 +19,7 @@ from collections import defaultdict
 
 from sava_app.rules import parameter_number, read_parameters, split_exact
 from sava_app.schema import (
-    CLOSED_STAGES, COMMISSIONABLE_CONCEPTS, ROLE_EMPLOYEE, normalize_role, text, to_number, truthy,
+    CLOSED_STAGES, COMMISSIONABLE_CONCEPTS, NON_PROGRAM_PRODUCTS, ROLE_EMPLOYEE, normalize_role, text, to_number, truthy,
 )
 
 REQUIRED_PAYROLL_KEYS = (
@@ -90,12 +91,18 @@ def liquidate(workbook, period):
     sales = {text(s["venta_id"]): s for _, s in ventas.iterrows()}
 
     commission, bono_pool = defaultdict(float), 0.0
-    one_time = care = commissionable = 0.0
+    one_time = care = commissionable = nfc = 0.0
+    nfc_pct = (parameter_number(p, "nfc.bono_equipo_pct") or 0.0) / 100  # sin el parámetro, el NFC no genera bono
     warnings, detail = [], []
     for _, payment in pagos.iterrows():
         if month_of(payment["fecha_pago"]) != period:
             continue
         amount, concept, venta_id = to_number(payment["monto_cop"]) or 0.0, text(payment["concepto"]), text(payment["venta_id"])
+        if concept == "SAVA NFC":  # no comisiona: una parte va al bono del equipo y el resto queda para SAVA
+            one_time += amount
+            nfc += amount
+            bono_pool += amount * nfc_pct if team_ids else 0.0
+            continue
         if concept not in COMMISSIONABLE_CONCEPTS:
             care += amount
             continue
@@ -149,7 +156,7 @@ def liquidate(workbook, period):
     summary = {
         "periodo": period, "ventas_cerradas": sum(1 for sale in sales.values() if month_of(sale["fecha_cierre"]) == period),
         "ventas_pago_unico_cop": round(one_time), "ingreso_care_cop": round(care),
-        "recaudo_total_cop": round(one_time + care), "ceo_60_cop": round(ceo_share), "bolsa_40_cop": round(pool),
+        "recaudo_total_cop": round(one_time + care), "ventas_nfc_cop": round(nfc), "ceo_60_cop": round(ceo_share), "bolsa_40_cop": round(pool),
         "reserva_cop": round(reserve), "queda_ceo_cop": round(ceo_share + reserve), "base_comisionable_cop": round(commissionable),
         **{key: totals[key] for key in ("honorarios_cop", "comision_cop", "bono_equipo_cop", "horas_extra_cop")},
     }
@@ -158,7 +165,8 @@ def liquidate(workbook, period):
 
 def month_tier_status(workbook, period):
     """Cuántas ventas se cerraron en el mes y en qué escalón está el equipo (para motivar)."""
-    count = sum(1 for _, s in workbook["2_Clientes_Ventas"].iterrows() if month_of(s["fecha_cierre"]) == period)
+    count = sum(1 for _, s in workbook["2_Clientes_Ventas"].iterrows()
+                if month_of(s["fecha_cierre"]) == period and text(s["producto"]) not in NON_PROGRAM_PRODUCTS)
     return {"cierres": count, "escalon": 1 if count < 3 else 2, "faltan_para_escalon_2": max(0, 3 - count)}
 
 

@@ -38,10 +38,10 @@ def build_demo_workbook(period=None):
                       "correo": f"{uid.lower()}@demo.invalid", "horas_mes_base": 10, "honorarios_mes_cop": 130000,
                       "activo": True, "fecha_inicio": f"{period}-01"})
     wb["1_Usuarios"] = _frame("1_Usuarios", users)
-    sales = [("V-D1", "Ferretería Demo", "USR-D01", 1, "SAVA Stock (Suscripción)", True, 1350000, 85000),
-             ("V-D2", "Droguería Demo", "USR-D03", 2, "SAVA Stock (Suscripción)", False, 950000, 85000),
-             ("V-D3", "Distribuidora Demo", "USR-D02", 3, "SAVA Stock (Licencia)", True, 4400000, 0),
-             ("V-D4", "Minimercado Demo", "USR-D04", 4, "SAVA Stock (Suscripción)", False, 950000, 85000)]
+    sales = [("V-D1", "Ferretería Demo", "USR-D01", 1, "SAVA Stock (Suscripción)", True, 1350000, 90000),
+             ("V-D2", "Droguería Demo", "USR-D03", 2, "SAVA Stock (Suscripción)", False, 950000, 90000),
+             ("V-D3", "Distribuidora Demo", "USR-D02", 3, "SAVA Stock (Licencia)", True, 4000000, 0),
+             ("V-D4", "Minimercado Demo", "USR-D04", 4, "SAVA Basic", False, 350000, 90000)]
     wb["2_Clientes_Ventas"] = _frame("2_Clientes_Ventas", [{
         "venta_id": v, "empresa_nombre": c, "contacto_nombre": "Decisor Demo", "telefono": "3000000000", "ciudad": "Buga",
         "segmento": "Pyme (<=10 empleados)", "cumple_filtro_3de4": True, "etapa_embudo": "5. Cierre", "producto": p,
@@ -49,18 +49,22 @@ def build_demo_workbook(period=None):
         "orden_cierre_mes": o, "autorizacion_datos_1581": True, "fecha_creacion": f"{period}-01",
         "fecha_cierre": f"{period}-{8 + o:02d}", "vendedor_id": seller} for v, c, seller, o, p, s, u, m in sales] + [
         {"venta_id": "V-D5", "empresa_nombre": "Papelería Demo", "contacto_nombre": "Decisor Demo", "etapa_embudo": "4. Demo 48h y Propuesta",
-         "producto": "SAVA Stock (Suscripción)", "valor_unico_cop": 950000, "valor_mensual_cop": 85000, "incluye_care": True,
+         "producto": "SAVA Stock (Suscripción)", "valor_unico_cop": 950000, "valor_mensual_cop": 90000, "incluye_care": True,
          "autorizacion_datos_1581": True, "fecha_creacion": f"{period}-12", "vendedor_id": "USR-D01"},
         {"venta_id": "V-D6", "empresa_nombre": "Tienda Demo", "contacto_nombre": "Decisor Demo", "etapa_embudo": "3. Diagnóstico 30m",
-         "producto": "SAVA Flow", "valor_unico_cop": 800000, "valor_mensual_cop": 85000, "incluye_care": True,
-         "autorizacion_datos_1581": True, "fecha_creacion": f"{period}-14", "vendedor_id": "USR-D03"}])
+         "producto": "SAVA Basic", "valor_unico_cop": 350000, "valor_mensual_cop": 90000, "incluye_care": True,
+         "autorizacion_datos_1581": True, "fecha_creacion": f"{period}-14", "vendedor_id": "USR-D03"},
+        {"venta_id": "V-D7", "empresa_nombre": "Etiquetas NFC · feria", "segmento": "Sin cliente registrado", "etapa_embudo": "5. Cierre",
+         "producto": "SAVA NFC", "valor_unico_cop": 60000, "monto_recaudado_cop": 60000, "orden_cierre_mes": 4,
+         "fecha_creacion": f"{period}-16", "fecha_cierre": f"{period}-16", "vendedor_id": "USR-D05"}])
     concept = {"V-D1": [("Entrada suscripción", 950000), ("SAVA Setup", 400000)], "V-D2": [("Entrada suscripción", 950000)],
-               "V-D3": [("Licencia", 4000000), ("SAVA Setup", 400000)], "V-D4": [("Entrada suscripción", 950000)]}
+               "V-D3": [("Licencia", 4000000)], "V-D4": [("Entrada Basic", 350000), ("SAVA Care", 90000)],
+               "V-D7": [("SAVA NFC", 60000)]}
     payments = []
     for venta, items in concept.items():
         for index, (name, amount) in enumerate(items, start=1):
             payments.append({"pago_id": f"P-{venta}-{index}", "venta_id": venta, "fecha_pago": f"{period}-15", "monto_cop": amount,
-                             "concepto": name, "registrado_por_id": "USR-D00"})
+                             "concepto": name, "registrado_por_id": "USR-D00", "notas": "[Transferencia]" if index == 1 else "[Nequi]"})
     wb["8_Pagos"] = _frame("8_Pagos", payments)
     wb["3_Tareas"] = _frame("3_Tareas", [
         {"tarea_id": "T-D1", "titulo": "Demo con productos reales del prospecto", "estado": "En progreso", "prioridad": "Alta",

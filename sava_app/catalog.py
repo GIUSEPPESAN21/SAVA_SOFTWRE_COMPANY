@@ -78,7 +78,9 @@ PLANS = (
          ("Instalación en computadores y celulares", "Carga inicial del inventario o catálogo", "Capacitación de hasta 10 personas"),
          entry_key="precio.setup_cop", setup_optional=False, tone="orange"),
     Plan("nfc", "SAVA NFC (solo etiquetas)", NFC, "Más seguidores y reseñas en Google", "Complemento de cualquier plan",
-         ("Etiqueta programada con redes, reseñas de Google o WhatsApp",), setup_optional=False, tone="pink"),
+         ("Etiqueta para el mostrador, la mesa o la vitrina", "Los clientes la tocan con el celular y llegan a las redes, a una reseña en Google o al WhatsApp",
+          "Programada con el enlace que el negocio elija", "Promoción: 2 por el precio del par si siguen a @savasoftware (no se combina con otros descuentos)"),
+         setup_optional=False, tone="pink"),
     Plan("care", "SAVA Care (mensualidad)", CARE, "Soporte y mejoras", "Clientes que ya tienen SAVA",
          ("Alojamiento y copias de seguridad", "Soporte por WhatsApp", "Mejoras al programa"), setup_optional=False, tone="success"),
 )
