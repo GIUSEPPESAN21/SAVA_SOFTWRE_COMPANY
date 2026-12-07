@@ -104,6 +104,38 @@ class DialogBodyTests(unittest.TestCase):
         app.button(key=key).click().run()
         return self.ok(app)
 
+    # --- caja de ventas: venta con o sin cliente ------------------------------------------------------------
+    def test_sale_dialog_without_client_records_sale_and_money_in_one_step(self):
+        app = self.run_dialog("ceo", "sale_dialog")
+        app.toggle(key="sd_client").set_value(False).run()
+        app.radio(key="sd_plan").set_value("basic").run()
+        self.ok(app)
+        metrics = {m.label: m.value for m in app.metric}
+        self.assertEqual(metrics["Pago al empezar"], "$ 440.000")  # Plan de Empresa v4.0: $350.000 + primer mes de Care
+        app.text_input(key="sd_desc").input("Venta de mostrador").run()
+        app.selectbox(key="sd_method").set_value("Nequi").run()
+        before = len(self.workbook(app)["2_Clientes_Ventas"])
+        self.click(app, "sd_save")
+        wb = self.workbook(app)
+        self.assertEqual(len(wb["2_Clientes_Ventas"]), before + 1)
+        sale = wb["2_Clientes_Ventas"].iloc[-1]
+        self.assertEqual((sale["empresa_nombre"], sale["producto"], sale["etapa_embudo"]), ("Venta de mostrador", "SAVA Basic", "5. Cierre"))
+        mine = wb["8_Pagos"][wb["8_Pagos"]["venta_id"] == sale["venta_id"]]
+        self.assertEqual(sorted(int(float(v)) for v in mine["monto_cop"]), [90_000, 350_000])
+        self.assertTrue(all(str(n).startswith("[Nequi]") for n in mine["notas"]))
+
+    def test_sale_dialog_with_client_blocks_without_consent(self):
+        app = self.run_dialog("ceo", "sale_dialog", args=("stock_suscripcion",))
+        app.text_input(key="sd_company").input("Tienda La Esquina").run()
+        before = len(self.workbook(app)["2_Clientes_Ventas"])
+        self.click(app, "sd_save")
+        self.assertTrue(any("1581" in e.value for e in app.error))
+        self.assertEqual(len(self.workbook(app)["2_Clientes_Ventas"]), before)
+        app.checkbox(key="sd_consent").check().run()
+        self.click(app, "sd_save")
+        sale = self.workbook(app)["2_Clientes_Ventas"].iloc[-1]
+        self.assertEqual((sale["empresa_nombre"], sale["producto"]), ("Tienda La Esquina", "SAVA Stock (Suscripción)"))
+
     # --- asistente de prospecto -----------------------------------------------------------------------------
     def test_wizard_runs_three_steps_and_persists_with_automatic_prices(self):
         app = self.run_dialog("ceo", "prospect_wizard")
@@ -120,7 +152,7 @@ class DialogBodyTests(unittest.TestCase):
         self.assertTrue(any("1.350.000" in m.value or "950.000" in m.value for m in app.metric) or app.metric)  # cotización en vivo visible
         metrics = {m.label: m.value for m in app.metric}
         self.assertEqual(metrics["Pago único"], "$ 950.000")
-        self.assertEqual(metrics["Mensualidad Care"], "$ 85.000")  # Care obligatorio con la suscripción
+        self.assertEqual(metrics["Mensualidad Care"], "$ 90.000")  # Care obligatorio con la suscripción
         self.assertTrue(app.checkbox(key="wz_care_True").disabled)
         app.checkbox(key="wz_setup").check().run()
         self.assertEqual({m.label: m.value for m in app.metric}["Pago único"], "$ 1.350.000")  # + Setup
@@ -133,7 +165,7 @@ class DialogBodyTests(unittest.TestCase):
         self.click(app, "wz_create")
         sales = self.workbook(app)["2_Clientes_Ventas"]
         row = sales[sales["empresa_nombre"] == "Ferretería del Valle"].iloc[0]
-        self.assertEqual((float(row["valor_unico_cop"]), float(row["valor_mensual_cop"]), bool(row["incluye_care"])), (1_350_000.0, 85000.0, True))
+        self.assertEqual((float(row["valor_unico_cop"]), float(row["valor_mensual_cop"]), bool(row["incluye_care"])), (1_350_000.0, 90000.0, True))
         self.assertEqual(str(row["vendedor_id"]), "USR-CEO")
         self.assertEqual(str(row["etapa_embudo"]), "3. Diagnóstico 30m")  # pasa el filtro 3 de 4 y se agenda el diagnóstico
         self.assertEqual(app.session_state["_wiz_prospect"], {"step": 1, "data": {}})  # el asistente vuelve a empezar, sin datos viejos
@@ -188,7 +220,7 @@ class DialogBodyTests(unittest.TestCase):
         app.select_slider(key="pay_n_VTA-SEED").set_value(3).run()
         self.ok(app)
         suggested = app.number_input(key="pay_a_VTA-SEED_3").value
-        self.assertAlmostEqual(suggested, 4_400_000 / 3, delta=1)  # licencia + Setup en 3 cuotas
+        self.assertAlmostEqual(suggested, 4_000_000 / 3, delta=1)  # licencia en 3 cuotas (Plan v4.0: ya incluye SAVA Setup)
         self.click(app, "pay_save")
         wb = self.workbook(app)
         paid = wb["8_Pagos"].query("venta_id == 'VTA-SEED'")

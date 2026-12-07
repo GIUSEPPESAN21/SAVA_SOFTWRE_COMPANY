@@ -427,16 +427,16 @@ class ProposalAndInsightsTests(unittest.TestCase):
         document = Document(io.BytesIO(content))
         body = "\n".join(p.text for p in document.paragraphs) + "\n" + "\n".join(c.text for t in document.tables for r in t.rows for c in r.cells)
         self.assertIn("$1.350.000", body)       # suscripción + Setup, tal como el plan
-        self.assertIn("$85.000 al mes", body)
+        self.assertIn("$90.000 al mes", body)  # SAVA Care, Plan de Empresa v4.0
         self.assertIn("no emite factura electrónica ante la DIAN", body)
         self.assertIn("Negocio X", body)
 
     def test_sale_values_follow_official_price_list(self):
         p = {k: v for k, (v, _) in rules.PARAMETER_DEFAULTS.items()}
-        self.assertEqual(rules.sale_values(p, "SAVA Stock (Suscripción)", True, False), (1_350_000, 85_000, True))
-        self.assertEqual(rules.sale_values(p, "SAVA Stock (Licencia)", True, False), (4_400_000, 0.0, False))
-        self.assertEqual(rules.sale_values(p, "SAVA Stock (Licencia)", True, True), (4_400_000, 85_000, False))
-        self.assertEqual(rules.sale_values(p, "SAVA Flow", False, False), (800_000, 85_000, True))
+        self.assertEqual(rules.sale_values(p, "SAVA Stock (Suscripción)", True, False), (1_350_000, 90_000, True))
+        self.assertEqual(rules.sale_values(p, "SAVA Stock (Licencia)", True, False), (4_000_000, 0.0, False))  # v4.0: Setup incluido
+        self.assertEqual(rules.sale_values(p, "SAVA Stock (Licencia)", True, True), (4_000_000, 90_000, False))
+        self.assertEqual(rules.sale_values(p, "SAVA Flow", False, False), (800_000, 90_000, True))
 
     def test_streak_mrr_funnel_and_badges(self):
         wb = base_workbook()

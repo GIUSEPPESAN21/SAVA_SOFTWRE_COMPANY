@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 import pandas as pd
 import streamlit as st
 
-from sava_app import editors, agenda, auth, dialogs, insights, rules, tables, theme
+from sava_app import editors, agenda, auth, dialogs, insights, ledger, rules, tables, theme
 from sava_app.schema import COT, text, to_number
 from sava_app.ui import view_switch, cop, kpi_row, long_date, period_label, person_name, today
 
@@ -18,8 +18,10 @@ def greeting(user):
 def quick_actions(ctx):
     """Atajos de un clic: abren el diálogo correspondiente con valores inteligentes ya puestos."""
     leader = auth.is_leader(ctx.user)
-    columns = st.columns(4 if leader else 3, gap="small")
-    if columns[0].button(":material/person_add: Nuevo prospecto", type="primary", key="qa_prospect", use_container_width=True):
+    columns = list(st.columns(5 if leader else 3, gap="small"))
+    if leader and columns.pop(0).button(":material/point_of_sale: Nueva venta", type="primary", key="qa_sale", use_container_width=True):
+        dialogs.sale_dialog(ctx)
+    if columns[0].button(":material/person_add: Nuevo prospecto", type="secondary" if leader else "primary", key="qa_prospect", use_container_width=True):
         dialogs.prospect_wizard(ctx)
     if columns[1].button(":material/add_task: Nueva tarea", key="qa_task", use_container_width=True):
         dialogs.task_dialog(ctx)
@@ -61,6 +63,9 @@ def command_center(ctx):
                "Así va SAVA hoy: ventas frente a la meta, escalón de comisión, embudo, agenda y equipo.",
                (long_date(today()), period_label(period)))
     quick_actions(ctx)
+    money = ledger.money_summary(data, today())
+    theme.stat_strip([("Dinero recibido hoy", cop(money["hoy"]), ""), ("Recibido esta semana", cop(money["semana"]), ""),
+                      ("Recibido este mes", cop(money["mes"]), ""), ("Por cobrar", cop(money["por_cobrar"]), "")])
 
     summary = (live.get("liquidacion") or {}).get("resumen", {})
     goal = to_number(parameters.get("meta.ventas_mes_cop")) or 0
@@ -107,7 +112,7 @@ def command_center(ctx):
         with right:
             theme.section("Evolución de ventas", "pago único por mes")
             if sum(1 for _, value in history if value) >= 2:
-                st.bar_chart(pd.DataFrame({"Ventas (COP)": [v for _, v in history]}, index=[p for p, _ in history]), color="#1D4ED8")
+                st.bar_chart(pd.DataFrame({"Ventas (COP)": [v for _, v in history]}, index=[p for p, _ in history]), color="#1E3660")
             else:
                 st.caption("La gráfica aparece cuando haya al menos dos meses con ventas.")
         theme.section("Metas del equipo", "edita objetivos y avances aquí mismo")

@@ -4,7 +4,7 @@ from datetime import date
 import pandas as pd
 import streamlit as st
 
-from sava_app import actions, auth, dialogs, editors, insights, monthly, payroll, personal, rules, tables, theme
+from sava_app import actions, auth, catalog, dialogs, editors, insights, monthly, payroll, personal, rules, tables, theme
 from sava_app.crypto import PERSONAL_FIELDS, CryptoError
 from sava_app.data import DataError, append_unique, replace_values, verify_log_chain, write_audit, write_change
 from sava_app.schema import (
@@ -367,6 +367,23 @@ def _parameter_editor(ctx, visible):
             st.rerun()
 
 
+def _price_list_update(ctx, params):
+    """Compara los precios guardados con la lista oficial vigente y los actualiza con un clic (queda en la auditoría)."""
+    changes = catalog.price_changes(params)
+    if not changes:
+        st.success(f"Precios al día: {catalog.PRICE_VERSION}.", icon=":material/verified:")
+        return
+    with st.container(border=True):
+        st.warning(f"{len(changes)} precios no coinciden con la lista oficial ({catalog.PRICE_VERSION}).")
+        tables.rich_table([{"key": "descripcion", "label": "Precio", "kind": "strong"}, {"key": "actual", "label": "Hoy"},
+                           {"key": "nuevo", "label": "Lista oficial"}], [c | {"actual": c["actual"] or "falta"} for c in changes])
+        if st.button("Actualizar lista de precios", type="primary", key="adm_prices", icon=":material/sell:"):
+            if attempt(ctx, lambda: write_change(ctx.store, ctx.user, "0_Parametros", catalog.apply_price_list, "actualizar lista de precios",
+                                                 "precios", f"{catalog.PRICE_VERSION}: " + ", ".join(c["clave"] for c in changes),
+                                                 check=lambda s, f: auth.check_leader(f)), ok="Lista de precios actualizada"):
+                st.rerun()
+
+
 def admin_view(ctx):
     data, user = ctx.data, ctx.user
     view_adm_view = view_switch(["Parámetros y precios", "Metas del equipo", "Diagnóstico y respaldo", "Auditoría"], "adm_view")
@@ -385,6 +402,7 @@ def admin_view(ctx):
                 if attempt(ctx, lambda: write_change(ctx.store, user, "0_Parametros", update, "cargar parámetros", rules.PARAMETERS_VERSION,
                                                      f"{len(missing)} parámetros", check=lambda s, f: auth.check_leader(f)), ok="Parámetros cargados"):
                     st.rerun()
+        _price_list_update(ctx, params)
         visible = params[~params["clave"].map(text).str.startswith(auth.GOAL_PREFIX)]
         if not visible.empty:
             _parameter_editor(ctx, visible)
@@ -406,7 +424,7 @@ def admin_view(ctx):
                 st.session_state["_backup_bytes"] = serialize_workbook(data)
         if "_backup_bytes" in st.session_state:
             st.download_button("Descargar respaldo", st.session_state["_backup_bytes"], file_name=f"respaldo-sava-{today().isoformat()}.xlsx")
-        for level, message in insights.month_alerts(data, parameters, today()):
+        for _level, message in insights.month_alerts(data, parameters, today()):
             st.caption(message)
         st.caption(f"Cierre automático mensual: {'activado' if truthy(parameters.get('cierre.automatico')) else 'desactivado'} "
                    "(parámetro cierre.automatico; lo ejecuta GitHub Actions en el repo privado).")

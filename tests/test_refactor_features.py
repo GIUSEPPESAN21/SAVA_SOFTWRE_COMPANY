@@ -175,7 +175,7 @@ class GoogleAndProposalTests(unittest.TestCase):
         pipeline.submit_prospect(store, ISABELA, data, today=DEC20)
         sale = fake.workbook()["2_Clientes_Ventas"].iloc[0]
         body = proposal_text(sale, PARAMS, "Isabela", "20/12/2026")
-        for expected in ("Ferretería Central", "Atención: Ana", "SAVA Care", "85.000", "DIAN", "Ley 1581", "20/12/2026"):
+        for expected in ("Ferretería Central", "Atención: Ana", "SAVA Care", "90.000", "DIAN", "Ley 1581", "20/12/2026"):
             self.assertIn(expected, body)
 
     def test_append_row_writes_values_raw_and_truncates_cells(self):

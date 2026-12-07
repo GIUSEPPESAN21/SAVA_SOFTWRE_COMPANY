@@ -48,7 +48,7 @@ NAV = {
     "Centro de mando": ("space_dashboard", "🧭", "Dirección", "Todo el negocio de un vistazo"),
     "Mi día": ("today", "☀️", "Mi espacio", "Lo que importa hoy"),
     "Tareas y metas": ("task_alt", "✅", "Trabajo", "Lista, tablero y metas del mes"),
-    "Ventas y clientes": ("storefront", "🤝", "Comercial", "Embudo, prospectos, pagos y propuestas"),
+    "Ventas y clientes": ("storefront", "🤝", "Comercial", "Caja, productos, embudo, pagos y propuestas"),
     "Calendario": ("calendar_month", "📅", "Agenda", "Reuniones del equipo y de clientes"),
     "Documentos": ("folder_open", "📁", "Archivos", "Word y Excel con editor dentro de la app"),
     "Liquidación": ("payments", "💰", "Finanzas", "Honorarios, comisiones, reparto y cierre mensual"),
@@ -71,6 +71,9 @@ def render_app(ctx, refresh):
     sections = SECTIONS_LEADER if auth.is_leader(user) else SECTIONS_EMPLOYEE
     with st.sidebar:
         theme.sidebar_brand(user["nombre"], "Perfil maestro · Líder" if auth.is_leader(user) else f"Equipo · {user.get('area') or 'Colaborador'}")
+        if auth.is_leader(user) and st.button(":material/point_of_sale: Nueva venta", key="nav_sale", use_container_width=True,
+                                              help="Registra una venta y el dinero recibido, con o sin datos del cliente"):
+            dialogs.sale_dialog(ctx)
         query = st.text_input("Buscar", placeholder="Buscar en todo…", label_visibility="collapsed")
         with st.container(key="nav-leader" if auth.is_leader(user) else "nav-employee"):
             section = st.radio("Navegación", sections, label_visibility="collapsed", format_func=_nav_label)

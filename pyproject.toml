@@ -1,0 +1,11 @@
+[tool.ruff]
+line-length = 160
+target-version = "py311"
+
+[tool.ruff.lint]
+# Errores reales (pyflakes y pycodestyle E4/E7/E9) y bugbear; el estilo largo de línea del repositorio se respeta.
+select = ["E4", "E7", "E9", "F", "B", "W"]
+ignore = ["B905", "E741"]  # zip sin strict y nombres de una letra en pruebas: estilo existente del repositorio
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

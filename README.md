@@ -16,6 +16,15 @@ Pruébala ya con datos ficticios: `python -m streamlit run demo_app.py` (no se c
 
 `main` de los repos de producción no se toca sin tu aprobación (PR). Los datos de clientes y personal **solo** viven en el repo privado, nunca en el público.
 
+## Lo más usado (dirección)
+
+- **Nueva venta** (barra lateral): cliente opcional → plan del catálogo → dinero recibido, en un paso. Sirve también para
+  registrar una venta o un pago **sin cliente**.
+- **Ventas → Caja y dinero**: lo recibido hoy, en la semana, en el mes y en el año; lo que falta por cobrar; por concepto,
+  medio de pago y producto.
+- **Ventas → Productos y precios**: planes, combinaciones y lista oficial (Plan de Empresa 2026 v4.0), sacados de `0_Parametros`.
+- **Ajustes → Parámetros y precios → Actualizar lista de precios**: pone la lista oficial en un clic. Ver [`CHANGELOG.md`](CHANGELOG.md).
+
 ## Qué hace, por perfil
 
 | | Líder (perfil maestro) | Colaborador/a |

@@ -1,4 +1,4 @@
-"""Obtiene el refresh token de Google (Docs, Sheets y Calendar) para pegarlo en Secrets.
+r"""Obtiene el refresh token de Google (Docs, Sheets y Calendar) para pegarlo en Secrets.
 
     python -m pip install google-auth-oauthlib
     python scripts/google_oauth_token.py "C:\ruta\client_secret_XXXX.json"

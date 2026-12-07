@@ -115,12 +115,17 @@ SALE_STAGES = (
 CLOSED_STAGES = ("5. Cierre", "6. Instalación", "7. SAVA Care")
 PAYMENT_CONCEPTS = (
     "Licencia", "Entrada suscripción", "Entrada Flow", "Desarrollo a la medida", "SAVA Setup", "SAVA Care",
+    "Entrada Basic", "SAVA NFC",
 )
-COMMISSIONABLE_CONCEPTS = PAYMENT_CONCEPTS[:-1]  # SAVA Care (mensualidad) no comisiona
+# Base de comisión: entradas, licencia, desarrollo y Setup. SAVA Care (mensualidad) y SAVA NFC (50 % SAVA / 50 % bono) no comisionan.
+COMMISSIONABLE_CONCEPTS = ("Licencia", "Entrada suscripción", "Entrada Flow", "Desarrollo a la medida", "SAVA Setup", "Entrada Basic")
+# Pagos que abonan al valor único de la venta (todo menos las mensualidades de SAVA Care).
+ONE_TIME_CONCEPTS = tuple(c for c in PAYMENT_CONCEPTS if c != "SAVA Care")
 META_INDICATORS = ("Contactos", "Diagnósticos", "Propuestas", "Cierres", "Publicaciones", "Entregables", "Ventas (COP)")
 LIQUIDATION_STATES = ("Calculada", "Pagada")
-SALE_PRODUCTS = ("SAVA Stock (Licencia)", "SAVA Stock (Suscripción)", "SAVA Flow", "SAVA Setup", "SAVA Care")
+SALE_PRODUCTS = ("SAVA Stock (Licencia)", "SAVA Stock (Suscripción)", "SAVA Flow", "SAVA Setup", "SAVA Care", "SAVA Basic", "SAVA NFC")
 SEGMENTS = ("Pyme (<=10 empleados)", "Empresa (>10 empleados)")
+ANONYMOUS_SEGMENT = "Sin cliente registrado"  # venta o pago registrado sin datos personales del cliente
 QUALIFICATION_QUESTIONS = (
     "Maneja inventario físico que hoy cuenta a mano o en Excel",
     "Vende por más de un canal (tienda, WhatsApp, Instagram)",

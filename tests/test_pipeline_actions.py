@@ -27,7 +27,7 @@ def prospect(venta_id="VTA-NEW", product="SAVA Stock (Suscripción)", setup=Fals
 class QuoteTests(unittest.TestCase):
     def test_subscription_with_setup_matches_the_official_combination(self):
         q = rules.quote(PARAMS, "SAVA Stock (Suscripción)", True, False, installments=2)
-        self.assertEqual((q["pago_unico_cop"], q["mensualidad_cop"], q["care_obligatorio"], q["horas_setup"]), (1_350_000, 85_000, True, 12.0))
+        self.assertEqual((q["pago_unico_cop"], q["mensualidad_cop"], q["care_obligatorio"], q["horas_setup"]), (1_350_000, 90_000, True, 12.0))
         self.assertEqual([c["monto"] for c in q["cuotas"]], [675_000, 675_000])
 
     def test_subscription_entry_in_two_installments_of_475k_and_license_in_three_exact(self):
@@ -66,7 +66,7 @@ class FlowTests(unittest.TestCase):
         sale_id, messages = pipeline.submit_prospect(self.store, ISABELA, prospect(setup=True), today=DAY, diagnose=True)
         self.assertEqual(self.fake.puts, puts + 1)  # una sola operación
         row = self.sale(sale_id)
-        self.assertEqual((float(row["valor_unico_cop"]), float(row["valor_mensual_cop"]), bool(row["incluye_care"])), (1_350_000.0, 85000.0, True))
+        self.assertEqual((float(row["valor_unico_cop"]), float(row["valor_mensual_cop"]), bool(row["incluye_care"])), (1_350_000.0, 90000.0, True))
         self.assertEqual((text(row["vendedor_id"]), text(row["etapa_embudo"]), bool(row["cumple_filtro_3de4"])), ("USR-C06", "3. Diagnóstico 30m", True))
         self.assertEqual(text(row["forma_pago"]), "2 cuotas de $675.000")
         events = self.fake.workbook()["6_Calendario_Eventos"]
