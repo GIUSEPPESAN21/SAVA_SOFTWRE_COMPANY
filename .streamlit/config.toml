@@ -1,8 +1,8 @@
-# Tema claro de SAVA SOFTWARE (inspirado en el sistema de diseño del Laboratorio UNIMINUTO):
-# fondo claro, tarjetas blancas, azul rey de acción y barra lateral azul marino.
+# Tema claro de SAVA SOFTWARE con los colores de la marca (Brochure 2026 y logo):
+# azul marino SAVA #1E3660 para la acción, fondo claro, tarjetas blancas y barra lateral grafito #18202A.
 [theme]
 base = "light"
-primaryColor = "#1D4ED8"
+primaryColor = "#1E3660"
 backgroundColor = "#F3F6FC"
 secondaryBackgroundColor = "#FFFFFF"
 textColor = "#0E1A33"
@@ -10,10 +10,10 @@ borderColor = "#D5DDEC"
 font = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap"
 
 [theme.sidebar]
-backgroundColor = "#0A1B45"
-secondaryBackgroundColor = "#13296A"
+backgroundColor = "#18202A"
+secondaryBackgroundColor = "#222C38"
 textColor = "#EAF0FC"
-borderColor = "#27408A"
+borderColor = "#2E3A4A"
 
 [client]
 showErrorDetails = "none"

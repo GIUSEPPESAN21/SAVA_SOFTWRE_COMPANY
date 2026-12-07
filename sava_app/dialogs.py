@@ -6,7 +6,7 @@ from datetime import datetime, time, timedelta
 
 import streamlit as st
 
-from sava_app import actions, auth, editors, integrations, payroll, pipeline, rules, theme
+from sava_app import actions, auth, catalog, editors, integrations, payroll, pipeline, rules, sales_desk, theme
 from sava_app.proposals import build_proposal
 from sava_app.schema import (
     EVENT_MODALITIES, EVENT_TYPES, PRIORITIES, PAYMENT_CONCEPTS, ROLES, SALE_PRODUCTS, SEGMENTS, QUALIFICATION_QUESTIONS,
@@ -15,6 +15,7 @@ from sava_app.schema import (
 from sava_app.ui import active_users, attempt, cop, pending_id, person_name, sale_label, today
 
 WIZARD = "_wiz_prospect"
+OFFERED_PRODUCTS = tuple(p for p in SALE_PRODUCTS if p != "SAVA Flow")  # SAVA Flow está en pausa (Plan de Empresa v4.0)
 
 
 def _parameters(ctx):
@@ -69,9 +70,14 @@ def prospect_wizard(ctx):
     elif step == 2:
         st.markdown("**2 · Producto y precio (automático)**")
         default_product = data.get("producto") or ("SAVA Stock (Suscripción)" if "<=10" in data.get("segmento", "") else "SAVA Stock (Licencia)")
-        product = st.selectbox("Producto", SALE_PRODUCTS, index=SALE_PRODUCTS.index(default_product), key="wz_product")
+        product = st.selectbox("Producto", OFFERED_PRODUCTS, index=OFFERED_PRODUCTS.index(default_product) if default_product in OFFERED_PRODUCTS else 0,
+                               key="wz_product")
         left, right = st.columns(2)
-        setup = left.checkbox("Incluye SAVA Setup (instalación y capacitación)", value=bool(data.get("incluye_setup", "Licencia" in product)), key="wz_setup")
+        if "Licencia" in product:
+            setup = True
+            left.caption("La licencia ya incluye SAVA Setup, 12 meses de SAVA Care y 2 etiquetas SAVA NFC.")
+        else:
+            setup = left.checkbox("Incluye SAVA Setup (instalación y capacitación)", value=bool(data.get("incluye_setup", False)), key="wz_setup")
         forced = product in rules.CARE_REQUIRED_PRODUCTS
         care = right.checkbox("Incluye SAVA Care" + (" (obligatorio)" if forced else ""), value=True if forced else bool(data.get("incluye_care")),
                               disabled=forced, key=f"wz_care_{forced}")
@@ -193,11 +199,124 @@ def payment_dialog(ctx, sale_id=""):
     concept = left.selectbox("Concepto", PAYMENT_CONCEPTS, index=PAYMENT_CONCEPTS.index(suggestion["concepto"]), key=f"pay_c_{sale_id}")
     amount = right.number_input("Monto recibido (COP)", min_value=0.0, step=10000.0, value=float(suggestion["monto"]), key=f"pay_a_{sale_id}_{installments}")
     paid_on = left.date_input("Fecha de pago", value=today(), key="pay_date")
-    notes = right.text_input("Notas (soporte, cuota…)", key="pay_notes")
+    method = right.selectbox("Medio de pago", catalog.PAYMENT_METHODS, index=0, key="pay_method")
+    notes = st.text_input("Notas (soporte, cuota…)", key="pay_notes")
     if st.button("Registrar pago", type="primary", key="pay_save"):
-        fields = {"id": pending_id("payment", "PAG"), "venta_id": sale_id, "concepto": concept, "monto": amount, "fecha": paid_on, "notas": notes}
+        fields = {"id": pending_id("payment", "PAG"), "venta_id": sale_id, "concepto": concept, "monto": amount, "fecha": paid_on,
+                  "notas": sales_desk.method_note(method, notes)}
         if attempt(ctx, lambda: actions.register_payment(ctx.store, ctx.user, fields), clear="payment", ok="Pago registrado"):
             _close(ctx)
+
+
+SALE_STATE = "_sale_desk"
+OTHER_LABEL = "Otro valor (fuera del catálogo)"
+
+
+def _plan_label(parameters, key):
+    if key == sales_desk.OTHER_PLAN:
+        return OTHER_LABEL
+    plan = catalog.PLAN_BY_KEY[key]
+    try:
+        q = catalog.quote_plan(parameters, key)
+    except ValueError:
+        return f"{plan.name} · falta precio"
+    if key == "nfc":
+        return f"{plan.name} · {cop(catalog.price(parameters, 'precio.nfc_cop') or 0)} c/u"
+    if key == "care":
+        return f"{plan.name} · {cop(q['mensualidad_cop'])}/mes"
+    return f"{plan.name} · {cop(q['pago_inicial_cop'])} al empezar"
+
+
+@st.dialog("Nueva venta", width="large")
+def sale_dialog(ctx, plan_key=None):
+    """Registrar una venta en un solo paso: (opcional) datos del cliente → plan → dinero recibido."""
+    parameters = _parameters(ctx)
+    missing = catalog.missing_prices(parameters)
+    if missing:
+        st.warning("Faltan precios de la lista vigente. Ve a Ajustes → Parámetros y precios → «Actualizar lista de precios».")
+    st.markdown("**1 · Cliente**")
+    with_client = st.toggle("Registrar los datos del cliente", value=True, key="sd_client",
+                            help="Apágalo para registrar solo la venta y el pago (por ejemplo, una venta de mostrador).")
+    client, description = None, ""
+    if with_client:
+        left, right = st.columns(2)
+        client = {"empresa_nombre": left.text_input("Negocio o cliente", key="sd_company"),
+                  "contacto_nombre": right.text_input("Persona de contacto", key="sd_contact"),
+                  "telefono": left.text_input("Teléfono / WhatsApp", key="sd_phone"),
+                  "correo_cliente": right.text_input("Correo", key="sd_email"),
+                  "ciudad": left.selectbox("Ciudad", ("Buga", "Tuluá", "Cali", "Otra"), key="sd_city"),
+                  "segmento": right.selectbox("Tamaño", SEGMENTS, key="sd_segment")}
+        client["consentimiento"] = st.checkbox("El cliente autorizó el tratamiento de sus datos (Ley 1581 de 2012)", key="sd_consent")
+    else:
+        description = st.text_input("Descripción (opcional)", placeholder="Ej. Venta de mostrador, etiquetas NFC para feria…", key="sd_desc")
+        st.caption("No se guardan datos personales. Si luego quieres el cliente, complétalo en la tabla de ventas con su autorización.")
+
+    st.markdown("**2 · Plan o producto**")
+    keys = [p.key for p in catalog.PLANS] + [sales_desk.OTHER_PLAN]
+    plan = st.radio("Plan", keys, index=keys.index(plan_key) if plan_key in keys else 0, format_func=lambda k: _plan_label(parameters, k),
+                    key="sd_plan", label_visibility="collapsed")
+    fields = {"plan": plan}
+    meta = catalog.PLAN_BY_KEY.get(plan)
+    left, right = st.columns(2)
+    if plan == sales_desk.OTHER_PLAN:
+        fields["concepto_otro"] = left.selectbox("Concepto", PAYMENT_CONCEPTS, index=PAYMENT_CONCEPTS.index("Desarrollo a la medida"), key="sd_oconcept")
+        fields["valor_otro"] = int(right.number_input("Valor de la venta (COP)", min_value=0, step=10000, key="sd_ovalue"))
+        fields["descripcion"] = description or st.text_input("¿Qué se vendió?", key="sd_odesc")
+    else:
+        if meta.setup_optional:
+            fields["con_setup"] = left.checkbox(f"Agregar SAVA Setup ({cop(catalog.price(parameters, 'precio.setup_cop') or 0)})", key=f"sd_setup_{plan}")
+        if plan != "care":
+            nfc_default = 2 if plan == "nfc" else 0
+            fields["nfc_cantidad"] = int(right.number_input("Etiquetas SAVA NFC", min_value=0, max_value=50, value=nfc_default, step=1, key=f"sd_nfc_{plan}"))
+            if fields["nfc_cantidad"] >= 2:
+                fields["nfc_promo"] = right.checkbox("Promoción: sigue a @savasoftware (2 por "
+                                                     f"{cop(catalog.price(parameters, 'precio.nfc_promo_par_cop') or 0)})", key=f"sd_promo_{plan}")
+        else:
+            fields["care_meses"] = int(right.number_input("Mensualidades que paga ahora", min_value=1, max_value=12, value=1, key="sd_care_months"))
+        if meta.max_installments > 1:
+            fields["cuotas"] = left.select_slider("Cuotas de la entrada", options=list(range(1, meta.max_installments + 1)), key=f"sd_inst_{plan}")
+    fields["descripcion"] = fields.get("descripcion") or description
+    try:
+        quote = sales_desk.build_quote(parameters, fields)
+    except Exception as exc:  # falta un precio o un valor: se muestra y no se registra
+        st.error(str(exc))
+        quote = None
+    if quote:
+        lines = " · ".join(f"{line['detalle']} {cop(line['monto'])}" for line in quote["lineas"])
+        st.caption(lines + (f" · {quote['notas'][0]}" if quote["notas"] else ""))
+        m1, m2, m3 = st.columns(3)
+        m1.metric("Pago al empezar", cop(quote["pago_inicial_cop"]))
+        m2.metric("Mensualidad Care", cop(quote["mensualidad_cop"]) if quote["mensualidad_cop"] else "—")
+        m3.metric("Mensualidades restantes", quote["mensualidades_restantes"] or "—")
+
+    st.markdown("**3 · Dinero recibido**")
+    installments = int(fields.get("cuotas") or 1)
+    first = quote["pago_inicial_cop"] if quote else 0
+    if quote and installments > 1:  # primera cuota de la entrada + primer mes de Care
+        entry = quote["pago_inicial_cop"] - (quote["mensualidad_cop"] if meta and meta.care_required else 0)
+        first = rules.installment_plan(entry, installments)[0]["monto"] + (quote["mensualidad_cop"] if meta and meta.care_required else 0)
+    left, right = st.columns(2)
+    received = int(left.number_input("Monto recibido hoy (COP)", min_value=0, step=10000, value=int(first),
+                                     key=f"sd_amount_{plan}_{first}", help="Pon 0 si aún no ha pagado: la venta queda por cobrar."))
+    method = right.selectbox("Medio de pago", catalog.PAYMENT_METHODS, index=0, key="sd_method")
+    paid_on = left.date_input("Fecha", value=today(), key="sd_date")
+    people = _people(ctx)
+    seller = right.selectbox("Vendió", list(people), format_func=people.get,
+                             index=list(people).index(ctx.user["id"]) if ctx.user["id"] in people else 0, key="sd_seller",
+                             help="Si vende la dirección no hay comisión de vendedor.")
+    notes = st.text_input("Notas (opcional)", key="sd_notes", placeholder="Soporte de la transferencia, cuota, acuerdo…")
+    st.caption("El pago va siempre a la cuenta de la dirección, con soporte escrito: nadie recibe efectivo.")
+    if quote and received < quote["pago_inicial_cop"]:
+        st.caption(f"Quedará por cobrar {cop(quote['pago_inicial_cop'] - received)} del pago al empezar.")
+    st.caption("SAVA no emite factura electrónica DIAN: si el cliente la necesita, va por su facturador.")
+    if st.button("Registrar venta", type="primary", key="sd_save", disabled=quote is None, icon=":material/point_of_sale:"):
+        payload = fields | {"venta_id": pending_id("sale_desk", "VTA"), "pago_id": pending_id("sale_desk_pay", "PAG"),
+                            "cliente": client, "vendedor_id": seller, "monto_recibido": received, "medio": method,
+                            "fecha": paid_on, "notas": notes}
+        result = attempt(ctx, lambda: sales_desk.register_sale(ctx.store, ctx.user, payload), clear="sale_desk", ok="Venta registrada")
+        if result:
+            st.session_state.pop("_pending_sale_desk_pay", None)
+            _close(ctx, SALE_STATE)
 
 
 @st.dialog("Agregar persona", width="large")

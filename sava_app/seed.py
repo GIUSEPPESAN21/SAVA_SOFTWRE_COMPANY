@@ -87,7 +87,7 @@ def read_contracts(folder):
                 if len(cells) >= 2 and cells[0] and cells[0] != cells[1]:
                     fields[cells[0]] = cells[1]
 
-        def pick(prefix):
+        def pick(prefix, fields=fields):
             return next((v for k, v in fields.items() if k.startswith(prefix)), "").strip()
         start = pick("Fecha de inicio")
         iso = ""

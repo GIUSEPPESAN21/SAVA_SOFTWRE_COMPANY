@@ -9,11 +9,11 @@ from math import ceil
 
 from sava_app import auth, rules
 from sava_app.data import DataError, append_unique, replace_values, write_change, write_multi
-from sava_app.schema import COMMISSIONABLE_CONCEPTS, text, to_number, today_cot
+from sava_app.schema import ONE_TIME_CONCEPTS, text, to_number, today_cot
 
 PRODUCT_CONCEPT = {
     "SAVA Stock (Licencia)": "Licencia", "SAVA Stock (Suscripción)": "Entrada suscripción", "SAVA Flow": "Entrada Flow",
-    "SAVA Setup": "SAVA Setup", "SAVA Care": "SAVA Care",
+    "SAVA Setup": "SAVA Setup", "SAVA Care": "SAVA Care", "SAVA Basic": "Entrada Basic", "SAVA NFC": "SAVA NFC",
 }
 # Duración sugerida por tipo de reunión (minutos): evita digitar la hora de fin.
 EVENT_MINUTES = {
@@ -61,10 +61,10 @@ def create_event(store, user, fields):
 
 
 def pending_amount(sale, payments):
-    """Lo que falta por cobrar del pago único de la venta (valor pactado menos pagos comisionables recibidos)."""
+    """Lo que falta por cobrar del pago único de la venta (valor pactado menos los pagos recibidos que no son mensualidad de Care)."""
     paid = 0.0
     for _, payment in payments.iterrows():
-        if text(payment["venta_id"]) == text(sale["venta_id"]) and text(payment["concepto"]) in COMMISSIONABLE_CONCEPTS:
+        if text(payment["venta_id"]) == text(sale["venta_id"]) and text(payment["concepto"]) in ONE_TIME_CONCEPTS:
             paid += to_number(payment["monto_cop"]) or 0.0
     return max(0.0, (to_number(sale["valor_unico_cop"]) or 0.0) - paid)
 

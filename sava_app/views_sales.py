@@ -3,10 +3,10 @@ import re
 
 import streamlit as st
 
-from sava_app import actions, auth, dialogs, editors, integrations, pipeline, rules, tables, theme
+from sava_app import actions, auth, catalog, dialogs, editors, integrations, ledger, pipeline, rules, tables, theme
 from sava_app.proposals import build_proposal, proposal_lines
 from sava_app.schema import CLOSED_STAGES, PAYMENT_CONCEPTS, SALE_STAGES, text, to_number
-from sava_app.ui import attempt, cop, kpi_row, page_actions, view_switch, person_name, sale_label, today
+from sava_app.ui import attempt, cop, kpi_row, page_actions, period_label, view_switch, person_name, sale_label, today
 
 STAGE_COLOR = {"1. Prospecto nuevo": "#8B5CF6", "2. Contacto": "#6EA0FF", "3. Diagnóstico 30m": "#F59E0B", "4. Demo 48h y Propuesta": "#F97316",
                "5. Cierre": "#22C55E", "6. Instalación": "#14B8A6", "7. SAVA Care": "#2F6BFF", "Perdido": "#64748B"}
@@ -20,25 +20,107 @@ def sales_view(ctx):
     if not leader and len(sales):  # perfil personal: en Ventas solo aparecen SUS ventas
         me = ctx.user["id"]
         sales = sales[[me in (text(r["vendedor_id"]), text(r["covendedor_id"])) for _, r in sales.iterrows()]]
-    clicks = page_actions(ctx, [(":material/person_add: Nuevo prospecto", "sv_new", "primary")]
-                          + ([(":material/payments: Registrar pago", "sv_pay", "secondary")] if leader else []))
-    if clicks[0]:
+    # la dirección ve dos accesos (vender y cobrar); el equipo, «Nuevo prospecto». El prospecto de la dirección vive en el tablero.
+    specs = ([(":material/point_of_sale: Nueva venta", "sv_sale", "primary"), (":material/payments: Registrar pago", "sv_pay", "secondary")]
+             if leader else [(":material/person_add: Nuevo prospecto", "sv_new", "primary")])
+    clicks = dict(zip([key for _, key, _ in specs], page_actions(ctx, specs)))
+    if clicks.get("sv_sale"):
+        dialogs.sale_dialog(ctx)
+    if clicks.get("sv_new"):
         dialogs.prospect_wizard(ctx)
-    if leader and clicks[1]:
+    if clicks.get("sv_pay"):
         dialogs.payment_dialog(ctx)
-    with st.expander("Reglas de comisión y facturación", icon=":material/info:"):
-        st.caption("SAVA complementa el facturador del cliente (Alegra/Siigo): no emite factura ante la DIAN. Para que una comisión cuente, "
-                   "el cliente debe estar registrado a nombre del vendedor ANTES del cierre.")
-    view_sv_view = view_switch(["Tablero comercial", "Tabla", "Propuestas"] + (["Pagos recibidos"] if leader else []), "sv_view")
-    if view_sv_view == "Tablero comercial":
+    views = (["Caja y dinero"] if leader else []) + ["Tablero comercial", "Tabla", "Productos y precios", "Propuestas"] + \
+        (["Pagos recibidos"] if leader else [])
+    view = view_switch(views, "sv_view")
+    if view == "Caja y dinero":
+        money_view(ctx)
+    if view == "Tablero comercial":
+        if leader and st.button(":material/person_add: Nuevo prospecto", key="sv_new_board"):
+            dialogs.prospect_wizard(ctx)
         _board(ctx, sales)
-    if view_sv_view == "Tabla":
+    if view == "Tabla":
         _table(ctx, sales)
-    if view_sv_view == "Propuestas":
+    if view == "Productos y precios":
+        catalog_view(ctx)
+    if view == "Propuestas":
         _proposals(ctx, sales)
-    if leader:
-        if view_sv_view == "Pagos recibidos":
-            _payments(ctx)
+    if leader and view == "Pagos recibidos":
+        _payments(ctx)
+    st.caption("SAVA complementa el facturador del cliente (Alegra, Siigo u otro): no emite factura electrónica ante la DIAN. "
+               "Para que una comisión cuente, la venta debe estar a nombre del vendedor antes del cierre.")
+
+
+# --- Caja: dinero recibido y por cobrar ------------------------------------------------------------------------
+
+def money_view(ctx):
+    """Cuánto ha entrado (hoy, semana, mes, año), qué falta por cobrar y de dónde vino el dinero del mes."""
+    summary = ledger.money_summary(ctx.data, today())
+    kpi_row([("Recibido hoy", cop(summary["hoy"]), None), ("Esta semana", cop(summary["semana"]), None),
+             ("Este mes", cop(summary["mes"]), f"{summary['pagos_mes']} pagos · {summary['ventas_mes']} ventas cerradas"),
+             ("Por cobrar", cop(summary["por_cobrar"]), None)])
+    st.caption(f"En {today().year}: {cop(summary['anio'])} · Desde el inicio: {cop(summary['historico'])}")
+    series = summary["serie_mensual"]
+    if any(item["monto"] for item in series):
+        theme.section("Dinero recibido por mes", "Últimos 12 meses, en pesos")
+        import pandas as pd
+        chart = pd.DataFrame({"Mes": [period_label(i["periodo"]) for i in series], "Recibido (COP)": [i["monto"] for i in series]})
+        st.bar_chart(chart, x="Mes", y="Recibido (COP)", color=theme.BRAND["navy"], height=260, sort=False)
+    left, mid, right = st.columns(3)
+    for column, title, data in ((left, "Por concepto", summary["por_concepto_mes"]), (mid, "Por medio de pago", summary["por_medio_mes"]),
+                                (right, "Por producto", summary["por_producto_mes"])):
+        with column:
+            theme.section(title, "Este mes")
+            total = sum(data.values())
+            if not total:
+                st.caption("Sin pagos este mes.")
+                continue
+            tables.rich_table([{"key": "k", "label": title.replace("Por ", "").capitalize(), "kind": "strong"},
+                               {"key": "v", "label": "Monto", "kind": "money"}, {"key": "p", "label": "%", "kind": "progress"}],
+                              [{"k": k, "v": v, "p": round(100 * v / total)} for k, v in data.items()])
+    theme.section("Últimos pagos")
+    rows = sorted(ledger.payments_table(ctx.data), key=lambda r: (r["fecha"], r["pago_id"]), reverse=True)[:15]
+    tables.rich_table([{"key": "fecha", "label": "Fecha", "kind": "date"}, {"key": "cliente", "label": "Cliente o venta", "kind": "strong"},
+                       {"key": "concepto", "label": "Concepto"}, {"key": "medio", "label": "Medio"}, {"key": "monto", "label": "Monto", "kind": "money"}],
+                      [r | {"fecha": r["fecha"].isoformat()} for r in rows],
+                      empty=("Aún no hay pagos", "Usa «Nueva venta» para registrar una venta y el dinero recibido."), icon="payments")
+
+
+# --- Catálogo: productos, planes y precios vigentes --------------------------------------------------------------
+
+def catalog_view(ctx):
+    """Planes listos para vender con un clic y lista de precios vigente (sale de Parámetros, no de memoria)."""
+    parameters = rules.read_parameters(ctx.data["0_Parametros"])
+    leader = auth.is_leader(ctx.user)
+    if catalog.missing_prices(parameters):
+        st.warning("Faltan precios de la lista vigente en Parámetros. La dirección los carga en Ajustes → «Actualizar lista de precios».")
+    theme.section("Planes", "Elige un plan para registrar la venta con los precios ya puestos")
+    plans = [p for p in catalog.PLANS if p.key in ("stock_suscripcion", "stock_licencia", "basic")]
+    for column, plan in zip(st.columns(len(plans)), plans):
+        with column:
+            try:
+                q = catalog.quote_plan(parameters, plan.key)
+            except ValueError:
+                q = None
+            value = cop(q["pago_inicial_cop"]) + " al empezar" if q else "Falta precio"
+            monthly = f" + {cop(q['mensualidad_cop'])}/mes × {q['meses_care'] - 1}" if q and q["mensualidad_cop"] else ""
+            st.markdown(theme.plan_card_html(plan.name, plan.tagline, plan.for_whom, plan.includes, value + monthly, plan.tone),
+                        unsafe_allow_html=True)
+            if leader and st.button("Vender este plan", key=f"cat_sell_{plan.key}", type="primary", use_container_width=True,
+                                    icon=":material/point_of_sale:"):
+                dialogs.sale_dialog(ctx, plan.key)
+    theme.section("Combinaciones frecuentes", "Pago al empezar y mensualidad de SAVA Care")
+    tables.rich_table([{"key": "combinacion", "label": "Combinación", "kind": "strong"},
+                       {"key": "pago_inicial", "label": "Pago al empezar", "kind": "money"},
+                       {"key": "mensualidad", "label": "Mensualidad", "kind": "money"},
+                       {"key": "resto", "label": "Mensualidades después"}],
+                      [r | {"resto": f"{r['mensualidades_restantes']} más" if r["mensualidades_restantes"] else "Incluida (12 meses)"}
+                       for r in catalog.combos(parameters)])
+    theme.section("Lista de precios", "Vigente desde el 1 de diciembre de 2026 · los descuentos solo los aprueba la dirección")
+    tables.rich_table([{"key": "producto", "label": "Producto", "kind": "strong"}, {"key": "precio", "label": "Precio", "kind": "money"},
+                       {"key": "mensual", "label": "Mensual", "kind": "money"}, {"key": "pago", "label": "Forma de pago"},
+                       {"key": "incluye", "label": "Incluye"}], catalog.price_list_rows(parameters))
+    st.caption("SAVA Flow está en pausa: no se ofrece ni se cotiza sin autorización de la dirección.")
 
 
 # --- Tablero comercial: tarjetas con botones de transición ---------------------------------------------------
@@ -235,11 +317,13 @@ def _payments(ctx):
         return
     ordered = payments.assign(_d=payments["fecha_pago"].map(text)).sort_values("_d", ascending=False)
     rows = [{"id": text(r["pago_id"]), "fecha": text(r["fecha_pago"])[:10], "cliente": sale_label(sales, r["venta_id"]), "concepto": text(r["concepto"]),
-             "monto": to_number(r["monto_cop"]), "quien": person_name(users, r["registrado_por_id"]), "notas": text(r["notas"])} for _, r in ordered.iterrows()]
+             "monto": to_number(r["monto_cop"]), "medio": ledger.payment_method(r["notas"]), "quien": person_name(users, r["registrado_por_id"]),
+             "notas": text(r["notas"])} for _, r in ordered.iterrows()]
     columns = [
         {"key": "fecha", "label": "Fecha", "kind": "date", "w": 1.6, "edit": "date"}, {"key": "cliente", "label": "Cliente", "kind": "strong", "w": 2.6},
         {"key": "concepto", "label": "Concepto", "w": 2.2, "edit": "select", "options": PAYMENT_CONCEPTS},
-        {"key": "monto", "label": "Monto", "kind": "money", "w": 1.6, "edit": "money"}, {"key": "quien", "label": "Registró", "kind": "person", "w": 2},
+        {"key": "monto", "label": "Monto", "kind": "money", "w": 1.6, "edit": "money"}, {"key": "medio", "label": "Medio", "w": 1.3},
+        {"key": "quien", "label": "Registró", "kind": "person", "w": 2},
         {"key": "notas", "label": "Notas", "w": 2, "edit": "text", "max_chars": 300}, {"key": "_del", "label": "", "w": 0.8, "edit": "delete"}]
     changes = tables.inline_table(rows, columns, "pay", empty=("Aún no hay pagos", ""), icon="payments")
     st.caption(f"Total registrado: {cop(sum(to_number(v) or 0.0 for v in payments['monto_cop']))} · Corrige un dato en la tabla y se guarda solo; "

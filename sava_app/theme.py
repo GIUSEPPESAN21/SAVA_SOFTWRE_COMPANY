@@ -1,4 +1,6 @@
-"""Sistema de diseño de SAVA SOFTWARE: tema claro con azul rey, tarjetas blancas y barra lateral azul marino.
+"""Sistema de diseño de SAVA SOFTWARE: tema claro con el azul marino de la marca, tarjetas blancas y barra lateral grafito.
+
+Colores de marca: azul marino SAVA ``#1E3660`` (títulos del brochure 2026) y grafito ``#18202A`` (logo y colibrí).
 
 Inspirado en el sistema del Laboratorio UNIMINUTO (tokens, tarjetas con borde redondeado, pastillas de estado, títulos
 de sección, accesos rápidos), pero con la marca de SAVA. Todo color sale de un token. Solo HTML/CSS: sin JavaScript.
@@ -11,9 +13,11 @@ import streamlit as st
 
 from sava_app.branding import LOGO_WHITE_PATH, MARK_WHITE_PATH, TAGLINE, data_uri
 
+BRAND = {"navy": "#1E3660", "ink": "#18202A", "navy_light": "#3A5D99", "soft": "#E7ECF5"}
+
 # tono -> (texto, fondo, borde, sólido)
 TONES = {
-    "info": ("#1B3FA8", "#E8EEFD", "#C5D4F7", "#1D4ED8"),
+    "info": ("#1E3660", "#E7ECF5", "#C9D3E6", "#1E3660"),
     "success": ("#14532D", "#E3F6EA", "#B7E2C6", "#16A34A"),
     "warning": ("#7A4B00", "#FFF4D6", "#F5DE9C", "#F59E0B"),
     "danger": ("#991B1B", "#FDECEC", "#F5C2C2", "#DC2626"),
@@ -29,7 +33,7 @@ PRIORITY_COLORS = {k: TONES[v][3] for k, v in PRIORITY_TONES.items()}
 STATE_COLORS = {k: TONES[v][3] for k, v in STATE_TONES.items()}
 ALERT_TONES = {"error": "danger", "warning": "warning", "info": "info", "success": "success"}
 ALERT_COLORS = {k: TONES[v][3] for k, v in ALERT_TONES.items()}
-AVATAR_COLORS = ("#1D4ED8", "#7C3AED", "#0D9488", "#EA580C", "#DB2777", "#0891B2", "#65A30D", "#B45309")
+AVATAR_COLORS = ("#1E3660", "#7C3AED", "#0D9488", "#EA580C", "#DB2777", "#0891B2", "#65A30D", "#B45309")
 
 ICONS = {"📭": "inbox", "✅": "task_alt", "🗓️": "event", "🎯": "flag", "💰": "payments", "🛡️": "shield", "🔎": "search",
          "🕘": "history", "🎉": "celebration"}
@@ -48,14 +52,14 @@ CSS = """
 :root {
   --bg:#F3F6FC; --surface:#FFFFFF; --surface2:#F7F9FD; --hover:#EEF3FC; --line:#E1E7F2; --line2:#CBD5E6;
   --ink:#0E1A33; --muted:#5B6B87; --faint:#62718D;
-  --blue:#1D4ED8; --blue-d:#1236A6; --blue-m:#3B6CF0; --navy:#0A1B45; --soft:#E8EEFD; --ring:rgba(29,78,216,.22);
+  --blue:#1E3660; --blue-d:#142846; --blue-m:#3A5D99; --navy:#18202A; --soft:#E7ECF5; --ring:rgba(30,54,96,.22);
   --gold:#F5B301; --green:#16A34A; --amber:#F59E0B; --red:#DC2626; --violet:#7C3AED; --teal:#0D9488;
   --r:12px; --r-lg:16px; --r-xl:20px;
   --sh-xs:0 1px 2px rgba(14,26,51,.06); --sh-sm:0 1px 2px rgba(14,26,51,.05), 0 4px 14px rgba(14,26,51,.06);
-  --sh:0 4px 10px rgba(14,26,51,.05), 0 16px 34px -12px rgba(14,26,51,.16); --sh-blue:0 10px 24px -8px rgba(29,78,216,.55);
+  --sh:0 4px 10px rgba(14,26,51,.05), 0 16px 34px -12px rgba(14,26,51,.16); --sh-blue:0 10px 24px -8px rgba(30,54,96,.55);
 }
 html, body, .stApp, button, input, textarea, select { font-family:'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif !important; }
-.stApp { background: radial-gradient(900px 420px at 90% -8%, rgba(29,78,216,.08), transparent 62%), var(--bg); color: var(--ink); }
+.stApp { background: radial-gradient(900px 420px at 90% -8%, rgba(30,54,96,.08), transparent 62%), var(--bg); color: var(--ink); }
 header[data-testid="stHeader"] { background: rgba(243,246,252,.82); backdrop-filter: blur(8px); }
 #MainMenu, footer { visibility: hidden; }
 .block-container { max-width: 1440px; padding-top: 3.6rem; padding-bottom: 4rem; }
@@ -77,8 +81,8 @@ a { color: var(--blue); }
 
 /* Banner */
 .sv-hero { position:relative; overflow:hidden; border-radius:var(--r-xl); padding:32px 36px; margin-bottom:1.2rem; color:#fff;
-  background:radial-gradient(900px 340px at 95% -30%, rgba(255,255,255,.22), transparent 60%), linear-gradient(120deg,#0A1B45 0%,#1236A6 55%,#2A5FE8 100%);
-  box-shadow:0 22px 44px -18px rgba(10,27,69,.65); }
+  background:radial-gradient(900px 340px at 95% -30%, rgba(255,255,255,.22), transparent 60%), linear-gradient(120deg,#18202A 0%,#142846 55%,#3A5D99 100%);
+  box-shadow:0 22px 44px -18px rgba(24,32,42,.65); }
 .sv-hero .mark { position:absolute; right:-26px; bottom:-54px; width:270px; opacity:.13; }
 .sv-hero .eyebrow { display:inline-block; font-size:.6875rem; font-weight:800; letter-spacing:.15em; text-transform:uppercase; color:#DCE7FF;
   border:1px solid rgba(255,255,255,.34); background:rgba(255,255,255,.10); border-radius:999px; padding:6px 14px; margin-bottom:14px; }
@@ -100,13 +104,22 @@ a { color: var(--blue); }
 [data-testid="stMetricValue"] { font-size:1.5rem; font-weight:800; letter-spacing:-.03em; color:var(--ink); }
 [data-testid="stMetricValue"] > div { white-space:normal; overflow:visible; text-overflow:clip; }
 
+/* Tarjetas de planes del catálogo */
+.sv-plan { background:var(--surface); border:1px solid var(--line); border-radius:var(--r-lg); padding:18px 20px; box-shadow:var(--sh-sm); min-height:300px; margin-bottom:.6rem; }
+.sv-plan .k { font-size:.6875rem; font-weight:800; letter-spacing:.12em; text-transform:uppercase; }
+.sv-plan .t { font-size:1.15rem; font-weight:800; color:var(--ink); margin-top:4px; letter-spacing:-.02em; }
+.sv-plan .m { color:var(--muted); font-size:.875rem; }
+.sv-plan .p { font-size:1.05rem; font-weight:800; color:var(--blue); margin:10px 0 6px 0; }
+.sv-plan ul { margin:0; padding-left:1.1rem; color:#2A3B5E; font-size:.85rem; }
+.sv-plan li { margin:.15rem 0; }
+
 /* Botones */
 .stButton > button, .stDownloadButton > button, .stFormSubmitButton > button, a[data-testid="stLinkButton"] {
   border-radius:12px; font-weight:600; border:1px solid var(--line2); background:var(--surface); color:var(--ink); padding:.5rem 1.1rem; box-shadow:var(--sh-xs); transition:all .16s ease; }
 .stButton > button:hover, .stDownloadButton > button:hover, .stFormSubmitButton > button:hover { border-color:var(--blue); color:var(--blue); background:var(--soft); transform:translateY(-1px); }
 .stButton > button[kind="primary"], .stFormSubmitButton > button, .stDownloadButton > button[kind="primary"] {
-  background:linear-gradient(120deg,#1236A6 0%,#1D4ED8 55%,#3B6CF0 100%); color:#fff; border:none; box-shadow:var(--sh-blue); }
-.stButton > button[kind="primary"]:hover, .stFormSubmitButton > button:hover { filter:brightness(1.08); color:#fff; box-shadow:0 14px 28px -10px rgba(29,78,216,.7); }
+  background:linear-gradient(120deg,#142846 0%,#1E3660 55%,#3A5D99 100%); color:#fff; border:none; box-shadow:var(--sh-blue); }
+.stButton > button[kind="primary"]:hover, .stFormSubmitButton > button:hover { filter:brightness(1.08); color:#fff; box-shadow:0 14px 28px -10px rgba(30,54,96,.7); }
 .stButton > button:active { transform:translateY(0) scale(.98); }
 .stButton > button p, .stDownloadButton > button p { white-space:normal; line-height:1.2; }
 .stButton > button { min-height:2.5rem; }
@@ -131,13 +144,13 @@ button[data-baseweb="tab"][aria-selected="true"] { color:var(--blue); }
 [data-testid="stDataFrame"], [data-testid="stDataEditor"] { border-radius:var(--r); overflow:hidden; border:1px solid var(--line); box-shadow:var(--sh-sm); }
 [data-testid="stProgress"] [data-testid="stMarkdownContainer"] p { font-size:.8125rem; font-weight:600; color:var(--muted); margin:0 0 6px 0; }
 [data-testid="stProgressBarTrack"] { height:10px !important; border-radius:999px !important; background:#E3E9F5 !important; overflow:hidden; }
-[data-testid="stProgressBarTrack"] > div { border-radius:999px !important; background:linear-gradient(90deg,#1D4ED8,#3B6CF0) !important; }
+[data-testid="stProgressBarTrack"] > div { border-radius:999px !important; background:linear-gradient(90deg,#1E3660,#3A5D99) !important; }
 [data-testid="stProgress"] { margin-bottom:.5rem; }
-div[role="dialog"] { border-radius:20px !important; border:1px solid var(--line); box-shadow:0 30px 70px -20px rgba(10,27,69,.55); }
+div[role="dialog"] { border-radius:20px !important; border:1px solid var(--line); box-shadow:0 30px 70px -20px rgba(24,32,42,.55); }
 hr { border-color:var(--line); }
 
 /* Barra lateral (azul marino) */
-[data-testid="stSidebar"] { background:linear-gradient(190deg,#071438 0%,#0F2A73 100%); border-right:none; }
+[data-testid="stSidebar"] { background:linear-gradient(190deg,#121821 0%,#1E3660 100%); border-right:none; }
 [data-testid="stSidebar"] * { color:#E3EBFB; }
 [data-testid="stSidebar"] [data-testid="stCaptionContainer"] { color:#A9BBE0; }
 [data-testid="stSidebar"] .stButton > button { background:rgba(255,255,255,.07); border:1px solid rgba(255,255,255,.14); color:#F1F5FF; box-shadow:none; width:100%; }
@@ -149,7 +162,7 @@ hr { border-color:var(--line); }
 .sv-side-logo { padding:6px 4px 14px 4px; }
 .sv-side-logo img { width:170px; }
 .sv-user { display:flex; align-items:center; gap:12px; padding:12px; border-radius:12px; background:rgba(255,255,255,.08); border:1px solid rgba(255,255,255,.12); margin:4px 0 14px 0; }
-.sv-avatar { width:40px; height:40px; border-radius:12px; display:grid; place-items:center; font-weight:800; color:#fff; flex:none; background:linear-gradient(135deg,#3B6CF0,#7C3AED); }
+.sv-avatar { width:40px; height:40px; border-radius:12px; display:grid; place-items:center; font-weight:800; color:#fff; flex:none; background:linear-gradient(135deg,#3A5D99,#7C3AED); }
 .sv-user .n { color:#fff !important; font-weight:700; font-size:.875rem; line-height:1.2; }
 .sv-user .r { color:#B7C7EA !important; font-size:.75rem; font-weight:600; letter-spacing:.04em; }
 [data-testid="stSidebar"] [role="radiogroup"] { gap:2px; }
@@ -183,7 +196,7 @@ hr { border-color:var(--line); }
 .sv-alert .sub { color:var(--muted); font-size:.75rem; }
 .sv-step { display:flex; gap:8px; margin:0 0 14px 0; }
 .sv-step span { flex:1; height:6px; border-radius:999px; background:#DCE4F3; }
-.sv-step span.on { background:linear-gradient(90deg,#1D4ED8,#3B6CF0); }
+.sv-step span.on { background:linear-gradient(90deg,#1E3660,#3A5D99); }
 
 .sv-badge, .sv-pill { display:inline-flex; align-items:center; gap:6px; font-size:.75rem; font-weight:700; padding:3px 11px; border-radius:999px; white-space:nowrap; border:1px solid transparent; }
 .sv-section { display:flex; align-items:center; gap:14px; margin:1.5rem 0 .7rem 0; }
@@ -227,7 +240,7 @@ table.sv-table .money { font-weight:700; font-variant-numeric:tabular-nums; whit
 .sv-person .av { width:28px; height:28px; border-radius:50%; display:grid; place-items:center; color:#fff; font-size:.6875rem; font-weight:800; flex:none; }
 .sv-bar { display:flex; align-items:center; gap:8px; min-width:0; }
 .sv-bar .track { flex:1; height:7px; border-radius:999px; background:#E3E9F5; overflow:hidden; }
-.sv-bar .fill { height:100%; border-radius:999px; background:linear-gradient(90deg,#1D4ED8,#3B6CF0); }
+.sv-bar .fill { height:100%; border-radius:999px; background:linear-gradient(90deg,#1E3660,#3A5D99); }
 .sv-bar .pct { font-size:.75rem; font-weight:700; color:var(--muted); min-width:32px; flex:none; text-align:right; font-variant-numeric:tabular-nums; }
 .sv-table-foot { color:var(--muted); font-size:.75rem; margin:-.4rem 0 .8rem 4px; }
 @media (max-width:900px) { .sv-stats { grid-template-columns:repeat(2,minmax(0,1fr)); } }
@@ -273,14 +286,14 @@ table.sv-table .money { font-weight:700; font-variant-numeric:tabular-nums; whit
 
 /* Pantalla de acceso */
 .sv-login-hero { position:relative; overflow:hidden; border-radius:20px; padding:46px 42px; color:#fff; min-height:520px;
-  background:radial-gradient(800px 480px at 100% 0%, rgba(255,255,255,.2), transparent 60%), linear-gradient(150deg,#071438 0%,#1236A6 62%,#2A5FE8 120%);
-  box-shadow:0 30px 64px -24px rgba(10,27,69,.7); }
+  background:radial-gradient(800px 480px at 100% 0%, rgba(255,255,255,.2), transparent 60%), linear-gradient(150deg,#121821 0%,#142846 62%,#3A5D99 120%);
+  box-shadow:0 30px 64px -24px rgba(24,32,42,.7); }
 .sv-login-hero img.logo { width:230px; margin-bottom:38px; }
 .sv-login-hero h2 { color:#fff !important; font-size:2rem !important; font-weight:900 !important; letter-spacing:-.03em; line-height:1.06; margin:0 0 16px 0 !important; }
 .sv-login-hero p { color:#D6E2FF; font-size:1rem; max-width:430px; }
 .sv-login-hero ul { list-style:none; padding:0; margin:26px 0 0 0; }
 .sv-login-hero li { margin:12px 0; color:#EAF0FF; font-weight:500; display:flex; gap:10px; align-items:center; }
-.sv-login-hero li::before { content:"✓"; display:grid; place-items:center; width:22px; height:22px; border-radius:50%; background:var(--gold); color:#0A1B45; font-size:.75rem; font-weight:800; flex:none; }
+.sv-login-hero li::before { content:"✓"; display:grid; place-items:center; width:22px; height:22px; border-radius:50%; background:var(--gold); color:#18202A; font-size:.75rem; font-weight:800; flex:none; }
 .sv-login-hero img.mark { position:absolute; right:-60px; bottom:-70px; width:340px; opacity:.12; }
 .sv-kicker { font-size:.75rem; font-weight:800; letter-spacing:.16em; text-transform:uppercase; color:var(--blue); margin:.4rem 0 .2rem 0; }
 
@@ -344,7 +357,7 @@ header[data-testid="stHeader"] { background:transparent; backdrop-filter:none; }
 /* ---- Documentos en tarjetas y editor con hoja ---- */
 .doc-card { display:flex; gap:12px; align-items:flex-start; }
 .doc-card .ic { width:42px; height:42px; border-radius:12px; display:grid; place-items:center; flex:none; }
-.doc-card .ic.w { background:#E8EEFD; color:#1D4ED8; } .doc-card .ic.x { background:#E3F6EA; color:#15803D; }
+.doc-card .ic.w { background:#E7ECF5; color:#1E3660; } .doc-card .ic.x { background:#E3F6EA; color:#15803D; }
 .doc-card .t { font-weight:700; font-size:.9375rem; line-height:1.3; color:var(--ink); display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
 .doc-card .m { color:var(--muted); font-size:.75rem; margin-top:3px; }
 .doc-page { background:#fff; border:1px solid var(--line); border-radius:12px; box-shadow:var(--sh); padding:40px 48px; max-height:70vh; overflow:auto;
@@ -516,7 +529,16 @@ def hero(eyebrow, title, subtitle, chips=()):
         f'<h2 title="{escape(subtitle)}">{escape(title)}</h2><div class="sv-chips">{chip_html}</div></div>', unsafe_allow_html=True)
 
 
-def badge(text_, color="#1D4ED8"):
+def plan_card_html(name, tagline, for_whom, includes, price_text, tone="info"):
+    """Tarjeta de un plan del catálogo (HTML escapado)."""
+    color = TONES.get(tone, TONES["info"])[3]
+    items = "".join(f"<li>{escape(item)}</li>" for item in includes)
+    return (f'<div class="sv-plan" style="border-top:5px solid {color}"><div class="k" style="color:{color}">{escape(for_whom)}</div>'
+            f'<div class="t">{escape(name)}</div><div class="m">{escape(tagline)}</div><div class="p">{escape(price_text)}</div>'
+            f'<ul>{items}</ul></div>')
+
+
+def badge(text_, color="#1E3660"):
     return f'<span class="sv-badge" style="background:{color}1f;color:{color};border-color:{color}44">{escape(text_)}</span>'
 
 
@@ -562,14 +584,14 @@ def task_card_head(title, priority, meta=""):
         f'<div class="kb-title">{escape(title)}</div><div class="kb-meta">{escape(meta)}</div>', unsafe_allow_html=True)
 
 
-def info_card(title, meta="", value="", accent="#1D4ED8"):
+def info_card(title, meta="", value="", accent="#1E3660"):
     st.markdown(
         f'<div class="sv-card" style="border-top:4px solid {accent}"><div class="t">{escape(title)}</div>'
         f'<div class="m">{escape(meta)}</div>' + (f'<div class="v">{escape(value)}</div>' if value else "") + "</div>", unsafe_allow_html=True)
 
 
 def alert_html(level, text_, sub=""):
-    color = ALERT_COLORS.get(level, "#1D4ED8")
+    color = ALERT_COLORS.get(level, "#1E3660")
     extra = f'<div class="sub">{escape(sub)}</div>' if sub else ""
     return (f'<div class="sv-alert"><span class="dot" style="background:{color};box-shadow:0 0 0 4px {color}22"></span>'
             f'<div><div class="tx">{escape(text_)}</div>{extra}</div></div>')

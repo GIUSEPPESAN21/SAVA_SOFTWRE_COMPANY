@@ -6,14 +6,20 @@ from sava_app.rules import parameter_number
 from sava_app.schema import text, to_number, truthy
 
 PRODUCT_TEXT = {
-    "SAVA Stock (Licencia)": "Programa de inventario y ventas a la medida, con la marca de su negocio. Licencia propietaria: uso "
-                             "permanente para el negocio; no incluye el código fuente.",
+    "SAVA Stock (Licencia)": "Programa de inventario y ventas a la medida, con la marca de su negocio. Licencia todo incluido: uso "
+                             "permanente para el negocio (no incluye el código fuente), SAVA Setup, 12 meses de SAVA Care, usuarios "
+                             "por rol, refuerzo de capacitación a los 30 días, informe de procesos y 2 etiquetas SAVA NFC.",
+    "SAVA Basic": "Inventario y ventas listo para usar: versión estándar cerrada, sin desarrollo a la medida. Registro de productos y "
+                  "ventas, cuadre de caja diario y estadísticas del mes. Con SAVA Care (obligatorio).",
+    "SAVA NFC": "Etiqueta NFC programada para el mostrador, la mesa o la vitrina: sus clientes la tocan con el celular y llegan a sus "
+                "redes, a dejar una reseña en Google o a su WhatsApp.",
     "SAVA Stock (Suscripción)": "Programa de inventario y ventas a la medida, con la marca de su negocio. Derecho de uso mientras se "
                                 "pague SAVA Care (obligatorio).",
     "SAVA Flow": "Automatización con IA: pedidos y recordatorios por WhatsApp, reportes al celular y conexión entre formularios, "
                  "hojas de cálculo e inventario. Los flujos más grandes se cotizan según su alcance.",
     "SAVA Setup": "Instalación en el negocio, carga del inventario, capacitación presencial de hasta 10 personas y manual de uso.",
-    "SAVA Care": "Mensualidad: alojamiento, copias de seguridad, corrección de fallas, soporte por WhatsApp y mejoras. Mes a mes, sin permanencia.",
+    "SAVA Care": "Mensualidad durante 6 meses (la primera con el pago inicial); después no se paga más. Incluye alojamiento, copias "
+                 "de seguridad, corrección de fallas, soporte por WhatsApp y mejoras.",
 }
 
 
@@ -31,14 +37,17 @@ def proposal_lines(sale, parameters):
             "SAVA Stock (Licencia)": parameter_number(parameters, "precio.stock_licencia_cop"),
             "SAVA Stock (Suscripción)": parameter_number(parameters, "precio.stock_suscripcion_cop"),
             "SAVA Flow": parameter_number(parameters, "precio.flow_desde_cop"),
+            "SAVA Basic": parameter_number(parameters, "precio.basic_cop"),
+            "SAVA NFC": parameter_number(parameters, "precio.nfc_cop"),
         }.get(product)
     lines = []
     if product and product != "SAVA Care":
         lines.append((product, PRODUCT_TEXT.get(product, ""), one_time))
-    if truthy(sale["incluye_setup"]):
+    license_ = product == "SAVA Stock (Licencia)"  # la licencia ya incluye SAVA Setup y 12 meses de SAVA Care
+    if truthy(sale["incluye_setup"]) and not license_:
         lines.append(("SAVA Setup", PRODUCT_TEXT["SAVA Setup"], parameter_number(parameters, "precio.setup_cop")))
     care_price = monthly if monthly else parameter_number(parameters, "precio.care_mensual_cop")
-    care = truthy(sale["incluye_care"]) or product in ("SAVA Stock (Suscripción)", "SAVA Flow", "SAVA Care")
+    care = (truthy(sale["incluye_care"]) or product in ("SAVA Stock (Suscripción)", "SAVA Flow", "SAVA Care", "SAVA Basic")) and not license_
     return lines, (care_price if care else None)
 
 

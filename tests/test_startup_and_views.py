@@ -5,6 +5,7 @@ import pandas as pd
 from streamlit.errors import StreamlitSecretNotFoundError
 from streamlit.testing.v1 import AppTest
 
+from sava_app import rules
 from sava_app.branding import BRAND_NAME, ICON_PATH, load_logo
 from sava_app.config import PROTECTED_BRANCHES, load_config
 from support import BRANCH, TOKEN
@@ -371,8 +372,9 @@ class FormSubmitTests(unittest.TestCase):
         self.assertEqual(float(row["valor_unico_cop"]), 950000.0)  # precio oficial, calculado solo
 
     def test_sales_view_offers_dialog_entry_points_and_quick_actions(self):
-        app = self.open_section("lider", "Ventas y clientes")
+        app = self.open_section("lider", "Ventas y clientes", {"sv_view": "Tablero comercial"})
         labels = [item.label for item in app.button]
+        self.assertIn(":material/point_of_sale: Nueva venta", labels)
         self.assertIn(":material/person_add: Nuevo prospecto", labels)
         self.assertIn(":material/payments: Registrar pago", labels)
         calendar = self.open_section("lider", "Calendario")
@@ -393,13 +395,23 @@ class FormSubmitTests(unittest.TestCase):
 
     def test_leader_loads_base_parameters_once_and_idempotently(self):
         app = self.open_section("lider", "Administración")
-        button_by_label(app, "Cargar parámetros base (v2026.2)").click().run()
+        button_by_label(app, f"Cargar parámetros base (v{rules.PARAMETERS_VERSION})").click().run()
         self.assertFalse(app.exception, [e.value for e in app.exception])
         params = app.session_state["fake"].workbook()["0_Parametros"]
         keys = [str(k) for k in params["clave"]]
         self.assertEqual(keys.count("tope.uvt_cantidad"), 1)
         self.assertEqual(keys.count("precio.care_mensual_cop"), 1)  # el existente no se duplica ni se pisa
         self.assertEqual(str(params[params["clave"] == "precio.care_mensual_cop"].iloc[0]["valor"]), "85000")
+
+    def test_leader_updates_price_list_to_the_current_plan_in_one_click(self):
+        app = self.open_section("lider", "Administración")
+        button_by_label(app, "Actualizar lista de precios").click().run()
+        self.assertFalse(app.exception, [e.value for e in app.exception])
+        params = app.session_state["fake"].workbook()["0_Parametros"]
+        values = {str(k): str(v) for k, v in zip(params["clave"], params["valor"])}
+        self.assertEqual((values["precio.care_mensual_cop"], values["precio.basic_cop"], values["precio.nfc_promo_par_cop"]),
+                         ("90000", "350000", "60000"))
+        self.assertEqual(list(params["clave"]).count("precio.care_mensual_cop"), 1)
 
 
 def render_december(user_key, section):
@@ -450,6 +462,18 @@ class DecemberScenarioTests(unittest.TestCase):
         self.assertIn("Escalón superior", center)        # 4 cierres: ya vende al 13 % / 7 %
         payroll = self.open_section("ceo", "Liquidación")
         self.assertTrue(any(str(m.value) == "$ 685.000" for m in payroll.metric) or "$ 685.000" in rendered_text(payroll))
+
+    def test_leader_sales_cash_view_and_catalog_render_with_brand_and_prices(self):
+        cash = self.open_section("ceo", "Ventas y clientes", {"sv_view": "Caja y dinero"})
+        labels = [m.label for m in cash.metric]
+        self.assertIn("Recibido hoy", labels)
+        self.assertIn("Por cobrar", labels)
+        self.assertIn("Nueva venta", " ".join(b.label for b in cash.button))
+        shop = rendered_text(self.open_section("ceo", "Ventas y clientes", {"sv_view": "Productos y precios"}))
+        for expected in ("SAVA Basic", "SAVA Stock · suscripción", "Combinaciones frecuentes", "SAVA NFC", "no emite factura electrónica"):
+            self.assertIn(expected, shop)
+        employee = self.open_section("isabela", "Ventas y clientes", {"sv_view": "Productos y precios"})
+        self.assertNotIn("Vender este plan", " ".join(b.label for b in employee.button))  # registrar dinero es solo de la dirección
 
     def test_leader_audit_verifies_chain_and_team_view_lists_everyone(self):
         audit = self.open_section("ceo", "Auditoría", {"aud_view": "Integridad"})

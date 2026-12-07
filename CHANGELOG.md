@@ -1,0 +1,40 @@
+# Cambios
+
+## 2026-12-07 · Caja de ventas, catálogo v4.0 y marca SAVA
+
+**Nuevo**
+- **Nueva venta en un solo paso** (botón en la barra lateral, en Inicio, en Ventas y en cada plan del catálogo): datos del
+  cliente (opcional) → plan → dinero recibido. Una sola escritura crea la venta, la cierra con su orden del mes, crea la tarea
+  de SAVA Setup si aplica y registra los pagos repartidos por concepto (primer mes de Care, entrada, Setup, NFC).
+- **Venta sin cliente**: apaga «Registrar los datos del cliente» y queda solo la venta y el pago, sin datos personales (no
+  exige la autorización de la Ley 1581 porque no guarda ninguno). Se puede completar el cliente después, con su autorización.
+- **Otro valor (fuera del catálogo)**: para desarrollos a la medida u otros ingresos, con su concepto.
+- **Caja y dinero** (Ventas): recibido hoy, esta semana, este mes, en el año y desde el inicio; por cobrar; gráfico de los
+  últimos 12 meses; desglose del mes por concepto, por medio de pago y por producto; últimos pagos.
+- **Productos y precios** (Ventas): tarjetas de los planes con «Vender este plan», combinaciones frecuentes y lista de precios.
+- **Medio de pago** en cada pago (Transferencia, Nequi, Daviplata, Tarjeta, Otro). No hay «Efectivo»: el Plan Comercial dice
+  que nadie recibe efectivo.
+- **Actualizar lista de precios** en un clic (Ajustes → Parámetros y precios): compara lo guardado con la lista oficial,
+  muestra las diferencias y las aplica con registro en la auditoría.
+- Inicio muestra el dinero recibido hoy, en la semana, en el mes y lo que falta por cobrar.
+
+**Precios (Plan de Empresa 2026 v4.0, lista desde el 1-dic-2026)**
+- Entran SAVA Basic ($350.000 + Care) y SAVA NFC ($40.000 c/u; 2 por $60.000 siguiendo a @savasoftware).
+- SAVA Care pasa a $90.000 al mes por 6 meses (el primero con la venta). La licencia de $4.000.000 ya incluye SAVA Setup,
+  12 meses de Care y 2 etiquetas NFC: ya no se le suma Setup.
+- SAVA Flow queda fuera del catálogo y del asistente (en pausa).
+- Parámetros versión `2026.3`. «Cargar parámetros base» sigue sin pisar lo existente; para pasar el libro real a la lista
+  nueva se usa «Actualizar lista de precios».
+
+**Marca**
+- Tema con el azul marino de SAVA (`#1E3660`, títulos del Brochure 2026) y el grafito del logo (`#18202A`) en la barra lateral.
+
+**Código**
+- Lógica nueva y probada sin Streamlit: `catalog.py` (catálogo y cotización), `sales_desk.py` (registrar venta), `ledger.py`
+  (resumen de dinero). Dinero en `int` COP y fechas de Colombia.
+- `pyproject.toml` con la configuración de ruff y pytest. 297 pruebas pasan; `ruff check .` limpio.
+
+**Pendiente (no se tocó)**
+- La liquidación sigue con el modelo anterior de `0_Parametros` (10 %/13 % y escalón desde la 3.ª venta, reparto 60/40,
+  honorarios de $130.000). El Plan de Empresa v4.0 usa 17 %/20 %, bono 10 %/13 % desde la 6.ª venta de programas, reserva de
+  nómina hasta $510.000 una sola vez y reparto 25/75 con honorarios de $170.000. Cambiarlo es otro trabajo.

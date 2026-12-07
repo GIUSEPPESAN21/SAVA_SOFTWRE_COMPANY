@@ -137,9 +137,10 @@ def apply_stage(sheets, actor, sale_id, target, today=None, options=None):
                            "Instalación en el negocio, carga del inventario y capacitación de hasta 10 personas.",
                            options.get("installer_id") or seller, actor["id"], sale_id, today,
                            options.get("setup_date") or today + timedelta(days=7), hours=rules.setup_hours(parameters), priority="Alta", extra=True))
-        add_task(_task(f"TSK-{sale_id}-CARE7", f"Llamada a los 7 días y pedir testimonio · {company}",
-                       "Seguimiento posventa: confirmar que el programa funciona, pedir testimonio y referidos.", seller, actor["id"], sale_id,
-                       today, today + timedelta(days=7)))
+        if options.get("follow_up", True):
+            add_task(_task(f"TSK-{sale_id}-CARE7", f"Llamada a los 7 días y pedir testimonio · {company}",
+                           "Seguimiento posventa: confirmar que el programa funciona, pedir testimonio y referidos.", seller, actor["id"],
+                           sale_id, today, today + timedelta(days=7)))
     elif target == "6. Instalación":
         setup_id = f"TSK-{sale_id}-SETUP"
         if (tasks["tarea_id"].map(text) == setup_id).any():
