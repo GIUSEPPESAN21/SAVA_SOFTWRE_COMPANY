@@ -125,6 +125,8 @@ META_INDICATORS = ("Contactos", "Diagnósticos", "Propuestas", "Cierres", "Publi
 LIQUIDATION_STATES = ("Calculada", "Pagada")
 SALE_PRODUCTS = ("SAVA Stock (Licencia)", "SAVA Stock (Suscripción)", "SAVA Flow", "SAVA Setup", "SAVA Care", "SAVA Basic", "SAVA NFC")
 SEGMENTS = ("Pyme (<=10 empleados)", "Empresa (>10 empleados)")
+# Plan de Empresa v4.0: para el escalón de comisión cuenta cada PROGRAMA vendido; Setup, NFC y Care solos no suman.
+NON_PROGRAM_PRODUCTS = ("SAVA Setup", "SAVA NFC", "SAVA Care")
 ANONYMOUS_SEGMENT = "Sin cliente registrado"  # venta o pago registrado sin datos personales del cliente
 QUALIFICATION_QUESTIONS = (
     "Maneja inventario físico que hoy cuenta a mano o en Excel",

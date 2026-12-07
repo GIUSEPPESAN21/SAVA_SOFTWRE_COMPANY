@@ -8,7 +8,7 @@ from datetime import datetime, time, timedelta
 
 from sava_app import auth, rules
 from sava_app.data import DataError, append_unique, replace_values, write_multi
-from sava_app.schema import CLOSED_STAGES, SALE_STAGES, text, to_number, today_cot, truthy
+from sava_app.schema import CLOSED_STAGES, NON_PROGRAM_PRODUCTS, SALE_STAGES, text, to_number, today_cot, truthy
 
 STAGE_ORDER = tuple(stage for stage in SALE_STAGES if stage != "Perdido")
 ACTIONS = {
@@ -128,10 +128,15 @@ def apply_stage(sheets, actor, sale_id, target, today=None, options=None):
                        sale_id, today, today + timedelta(days=2), priority="Alta"))
     elif target == "5. Cierre":
         month = today.strftime("%Y-%m")
-        closed = sales[(sales["fecha_cierre"].map(text).str.startswith(month)) & (sales["venta_id"].map(text) != sale_id)]
+        closed = sales[(sales["fecha_cierre"].map(text).str.startswith(month)) & (sales["venta_id"].map(text) != sale_id)
+                       & ~sales["producto"].map(text).isin(NON_PROGRAM_PRODUCTS)]
         if not text(sale["fecha_cierre"]):
-            changes.update({"fecha_cierre": today.isoformat(), "orden_cierre_mes": len(closed) + 1})
-            effects.append(f"Cierre registrado: venta n.º {len(closed) + 1} del mes (define el escalón de comisión)")
+            if text(sale["producto"]) in NON_PROGRAM_PRODUCTS:  # Setup, NFC o Care solos: no suben el escalón del mes
+                changes.update({"fecha_cierre": today.isoformat(), "orden_cierre_mes": max(1, len(closed))})
+                effects.append("Cierre registrado (no suma al escalón: no es un programa)")
+            else:
+                changes.update({"fecha_cierre": today.isoformat(), "orden_cierre_mes": len(closed) + 1})
+                effects.append(f"Cierre registrado: venta n.º {len(closed) + 1} del mes (define el escalón de comisión)")
         if truthy(sale["incluye_setup"]):
             add_task(_task(f"TSK-{sale_id}-SETUP", f"Instalación SAVA Setup · {company}",
                            "Instalación en el negocio, carga del inventario y capacitación de hasta 10 personas.",

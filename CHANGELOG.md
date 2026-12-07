@@ -1,5 +1,15 @@
 # Cambios
 
+## 2026-12-07 (2) · SAVA NFC completo y nómina de $130.000
+
+- **SAVA NFC** aparece como plan propio en «Productos y precios» (con «Vender este plan»): $40.000 c/u o 2 por $60.000
+  siguiendo a @savasoftware.
+- En la liquidación, el NFC ya no se cuenta como mensualidad de Care: entra como venta y el **50 %** va al bono del equipo
+  (parámetro `nfc.bono_equipo_pct`); el resto queda para SAVA. No paga comisión de vendedor.
+- Una venta de solo NFC, Setup o Care **no sube el escalón** del mes: solo cuentan los programas (Basic, suscripción, licencia).
+- **Nómina**: los honorarios por contratista se mantienen en **$130.000** al mes (decisión de Joseph, 7-dic-2026).
+- La demostración usa la lista vigente (Care $90.000, licencia $4.000.000 con Setup incluido, una venta de Basic y una de NFC).
+
 ## 2026-12-07 · Caja de ventas, catálogo v4.0 y marca SAVA
 
 **Nuevo**
@@ -37,4 +47,4 @@
 **Pendiente (no se tocó)**
 - La liquidación sigue con el modelo anterior de `0_Parametros` (10 %/13 % y escalón desde la 3.ª venta, reparto 60/40,
   honorarios de $130.000). El Plan de Empresa v4.0 usa 17 %/20 %, bono 10 %/13 % desde la 6.ª venta de programas, reserva de
-  nómina hasta $510.000 una sola vez y reparto 25/75 con honorarios de $170.000. Cambiarlo es otro trabajo.
+  nómina hasta $510.000 una sola vez y reparto 25/75. Los honorarios se quedan en $130.000 por decisión de Joseph.

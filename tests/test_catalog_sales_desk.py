@@ -191,3 +191,42 @@ def test_anonymous_sale_skips_consent_only_without_personal_data():
     base = {"producto": "SAVA NFC", "segmento": ANONYMOUS_SEGMENT, "autorizacion_datos_1581": False, "valor_unico_cop": 40_000}
     assert not any("1581" in m for _, m in rules.sale_issues(base, PARAMS))
     assert any("1581" in m for _, m in rules.sale_issues(base | {"telefono": "300"}, PARAMS))
+
+
+# --- SAVA NFC en la liquidación y en el escalón -----------------------------------------------------------------
+
+def test_nfc_sale_feeds_half_to_team_bonus_and_does_not_raise_the_month_tier():
+    fake, store = _store()
+    sales_desk.register_sale(store, CEO, _fields(venta_id="VTA-N1", pago_id="PAG-N1", plan="nfc", nfc_cantidad=2, nfc_promo=True,
+                                                 monto_recibido=60_000, descripcion="Etiquetas para feria"))
+    wb = fake.workbook()
+    sale = wb["2_Clientes_Ventas"].iloc[0]
+    assert (text(sale["producto"]), int(float(sale["valor_unico_cop"])), int(float(sale["orden_cierre_mes"]))) == ("SAVA NFC", 60_000, 1)
+    assert payroll.month_tier_status(wb, "2026-12")["cierres"] == 0  # el NFC no es un programa
+    liq = payroll.liquidate(wb, "2026-12")
+    assert liq["resumen"]["ventas_nfc_cop"] == 60_000
+    assert liq["resumen"]["ingreso_care_cop"] == 0             # ya no se confunde con mensualidades
+    assert liq["resumen"]["comision_cop"] == 0                  # el NFC no comisiona
+    assert liq["resumen"]["bono_equipo_cop"] == 30_000          # 50 % de $60.000, repartido entre el equipo
+    # la siguiente venta de un programa sigue siendo la n.º 1 del mes
+    sales_desk.register_sale(store, CEO, _fields(venta_id="VTA-P1", pago_id="PAG-P1"))
+    program = fake.workbook()["2_Clientes_Ventas"].set_index("venta_id").loc["VTA-P1"]
+    assert int(float(program["orden_cierre_mes"])) == 1
+
+
+def test_team_fee_default_stays_at_130k_by_decision():
+    assert rules.PARAMETER_DEFAULTS["contratista.honorarios_mes_cop"][0] == "130000"
+
+
+def test_theme_never_hides_the_button_that_reopens_the_sidebar():
+    """Con el menú lateral cerrado, el botón para abrirlo vive dentro de stToolbar: ocultarlo deja la app sin navegación."""
+    import re
+
+    from sava_app.theme import CSS
+    css = re.sub(r"/\*.*?\*/", "", CSS, flags=re.S)  # sin comentarios
+    for rule in re.findall(r"([^{}]+)\{([^}]*)\}", css):
+        selectors, body = rule
+        if "display:none" in body.replace(" ", ""):
+            assert '[data-testid="stToolbar"]' not in [s.strip() for s in selectors.split(",")], selectors
+            assert "stExpandSidebarButton" not in selectors
+    assert "stExpandSidebarButton" in CSS
