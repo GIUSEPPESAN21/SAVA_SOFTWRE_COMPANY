@@ -386,10 +386,10 @@ def _price_list_update(ctx, params):
 
 def admin_view(ctx):
     data, user = ctx.data, ctx.user
+    params = data["0_Parametros"]
+    parameters = rules.read_parameters(params)  # lo usan «Parámetros y precios» y «Diagnóstico y respaldo»
     view_adm_view = view_switch(["Parámetros y precios", "Metas del equipo", "Diagnóstico y respaldo", "Auditoría"], "adm_view")
     if view_adm_view == "Parámetros y precios":
-        params = data["0_Parametros"]
-        parameters = rules.read_parameters(params)
         missing = rules.missing_parameters(params)
         if missing:
             st.warning(f"Faltan {len(missing)} parámetros comerciales.")
