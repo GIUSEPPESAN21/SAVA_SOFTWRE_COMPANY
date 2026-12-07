@@ -216,3 +216,17 @@ def test_nfc_sale_feeds_half_to_team_bonus_and_does_not_raise_the_month_tier():
 
 def test_team_fee_default_stays_at_130k_by_decision():
     assert rules.PARAMETER_DEFAULTS["contratista.honorarios_mes_cop"][0] == "130000"
+
+
+def test_theme_never_hides_the_button_that_reopens_the_sidebar():
+    """Con el menú lateral cerrado, el botón para abrirlo vive dentro de stToolbar: ocultarlo deja la app sin navegación."""
+    import re
+
+    from sava_app.theme import CSS
+    css = re.sub(r"/\*.*?\*/", "", CSS, flags=re.S)  # sin comentarios
+    for rule in re.findall(r"([^{}]+)\{([^}]*)\}", css):
+        selectors, body = rule
+        if "display:none" in body.replace(" ", ""):
+            assert '[data-testid="stToolbar"]' not in [s.strip() for s in selectors.split(",")], selectors
+            assert "stExpandSidebarButton" not in selectors
+    assert "stExpandSidebarButton" in CSS

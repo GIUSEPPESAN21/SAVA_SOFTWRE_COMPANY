@@ -331,8 +331,17 @@ button:focus-visible, a:focus-visible, [role="radio"]:focus-visible { outline:2p
 html, body, .stApp { font-feature-settings:'cv11','ss01','ss03'; -webkit-font-smoothing:antialiased; text-rendering:optimizeLegibility; }
 h1, h2, h3, .sv-head h1, .sv-hero h2, .sv-section h3, .sv-cal-title, [data-testid="stMetricValue"], .sv-stat .n, .doc-card .t {
   font-family:'Plus Jakarta Sans', 'Inter', system-ui, sans-serif !important; letter-spacing:-.02em; }
-/* ---- Barra de Streamlit Cloud (Share, estrella, editar, GitHub) oculta ---- */
-[data-testid="stToolbar"], [data-testid="stToolbarActions"], [data-testid="stAppDeployButton"], .stAppDeployButton, [data-testid="stDecoration"] { display:none !important; }
+/* ---- Barra de Streamlit Cloud (Share, estrella, editar, GitHub) oculta ----
+   OJO: NO se oculta [data-testid="stToolbar"] completo: ahí vive el botón para volver a abrir el menú lateral
+   (stExpandSidebarButton). Si se oculta, al cerrar el menú no hay forma de volver a navegar. */
+[data-testid="stToolbarActions"], [data-testid="stAppDeployButton"], .stAppDeployButton, [data-testid="stDecoration"],
+[data-testid="stMainMenu"], [data-testid="stStatusWidget"] { display:none !important; }
+[data-testid="stToolbar"] { background:transparent !important; }
+[data-testid="stExpandSidebarButton"], [data-testid="stSidebarCollapseButton"] { display:flex !important; visibility:visible !important; opacity:1 !important; }
+[data-testid="stExpandSidebarButton"] button, button[data-testid="stExpandSidebarButton"] {
+  background:var(--blue) !important; color:#fff !important; border-radius:12px !important; box-shadow:var(--sh-blue); }
+[data-testid="stExpandSidebarButton"] svg, [data-testid="stExpandSidebarButton"] span { color:#fff !important; fill:#fff !important; }
+[data-testid="stSidebarCollapseButton"] button { color:#fff !important; }
 header[data-testid="stHeader"] { background:transparent; backdrop-filter:none; }
 /* ---- Tabla editable en el mismo lugar ---- */
 [class*="st-key-itbl-"] { padding:0 !important; overflow:hidden; }
