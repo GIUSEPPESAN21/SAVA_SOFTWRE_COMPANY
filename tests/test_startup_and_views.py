@@ -403,6 +403,29 @@ class FormSubmitTests(unittest.TestCase):
         self.assertEqual(keys.count("precio.care_mensual_cop"), 1)  # el existente no se duplica ni se pisa
         self.assertEqual(str(params[params["clave"] == "precio.care_mensual_cop"].iloc[0]["valor"]), "85000")
 
+    def test_every_tab_of_every_section_renders_without_errors(self):
+        """Recorre todas las pestañas de cada sección (dirección y equipo): ninguna puede romper la app."""
+        tabs = {
+            "Centro de mando": {"cc_view": ("Hoy", "Ventas y metas", "Equipo y actividad"), "team_view": ("Avance del equipo", "Horas del mes")},
+            "Ventas y clientes": {"sv_view": ("Caja y dinero", "Tablero comercial", "Tabla", "Productos y precios", "Propuestas", "Pagos recibidos")},
+            "Tareas y metas": {"tk_view": ("Lista de trabajo", "Tablero", "Metas")},
+            "Calendario": {"cal_view": ("Calendario", "Lista de reuniones", "Seguimiento")},
+            "Equipo": {"tm_view": ("Personas", "Gestionar una persona")},
+            "Administración": {"adm_view": ("Parámetros y precios", "Metas del equipo", "Diagnóstico y respaldo", "Auditoría"),
+                               "aud_view": ("Bitácora", "Actividad por persona", "Integridad")},
+            "Documentos": {}, "Liquidación": {},
+        }
+        for section, switches in tabs.items():
+            combos = [{}] + [{key: value} for key, values in switches.items() for value in values]
+            for state in combos:
+                app = self.open_section("lider", section, state)
+                self.assertFalse(app.exception, (section, state, [e.value for e in app.exception]))
+        for section, state in (("Mi día", {}), ("Ventas y clientes", {"sv_view": "Tablero comercial"}),
+                               ("Ventas y clientes", {"sv_view": "Productos y precios"}), ("Mi cuenta", {"acct_view": "Mi pago"}),
+                               ("Mi cuenta", {"acct_view": "Mis datos"}), ("Tareas y metas", {"tk_view": "Metas"})):
+            app = self.open_section("isabela", section, state)
+            self.assertFalse(app.exception, (section, state, [e.value for e in app.exception]))
+
     def test_leader_updates_price_list_to_the_current_plan_in_one_click(self):
         app = self.open_section("lider", "Administración")
         button_by_label(app, "Actualizar lista de precios").click().run()
