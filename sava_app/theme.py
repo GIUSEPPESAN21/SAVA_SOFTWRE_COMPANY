@@ -2,8 +2,8 @@
 
 Colores de marca: azul marino SAVA ``#1E3660`` (títulos del brochure 2026) y grafito ``#18202A`` (logo y colibrí).
 
-Inspirado en el sistema del Laboratorio UNIMINUTO (tokens, tarjetas con borde redondeado, pastillas de estado, títulos
-de sección, accesos rápidos), pero con la marca de SAVA. Todo color sale de un token. Solo HTML/CSS: sin JavaScript.
+Tokens, tarjetas con borde redondeado, pastillas de estado, títulos de sección y accesos rápidos con la marca
+de SAVA. Todo color sale de un token. Solo HTML/CSS: sin JavaScript.
 Las funciones ``*_html`` son puras (devuelven texto escapado) y se prueban sin Streamlit.
 """
 import re
