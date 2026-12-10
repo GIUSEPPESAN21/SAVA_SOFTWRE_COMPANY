@@ -433,7 +433,7 @@ class FormSubmitTests(unittest.TestCase):
         params = app.session_state["fake"].workbook()["0_Parametros"]
         values = {str(k): str(v) for k, v in zip(params["clave"], params["valor"])}
         self.assertEqual((values["precio.care_mensual_cop"], values["precio.basic_cop"], values["precio.nfc_promo_par_cop"]),
-                         ("90000", "350000", "60000"))
+                         ("90000", "350000", "70000"))
         self.assertEqual(list(params["clave"]).count("precio.care_mensual_cop"), 1)
 
 

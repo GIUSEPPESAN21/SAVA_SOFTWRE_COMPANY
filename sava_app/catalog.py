@@ -1,7 +1,7 @@
 """Catálogo de productos y planes de SAVA (lógica pura, sin Streamlit).
 
-Fuente: «SAVA SOFTWARE - Plan de Empresa 2026» v4.0 (2-dic-2026), §5.1 «Lista oficial (desde el 1 de diciembre de 2026)»
-y §5.2 «Combinaciones frecuentes». Los precios NO se codifican en la lógica: se leen de ``0_Parametros`` (claves ``precio.*``).
+Fuente: «SAVA SOFTWARE - Plan de Empresa 2026» v5.0 (9-dic-2026), §3.1 «Lista oficial (desde el 9 de diciembre de 2026)»
+y §3.2 «Combinaciones frecuentes». Los precios NO se codifican en la lógica: se leen de ``0_Parametros`` (claves ``precio.*``).
 ``PRICE_LIST_V4`` solo documenta los valores de esa versión para cargarlos o compararlos desde Administración.
 
 Reglas del plan que se aplican aquí:
@@ -10,7 +10,7 @@ Reglas del plan que se aplican aquí:
 * La licencia todo incluido ya trae SAVA Setup, 12 meses de SAVA Care y 2 etiquetas SAVA NFC: no se cobran aparte.
 * SAVA NFC: precio por etiqueta; promoción de 2 por el precio del par si el cliente sigue a @savasoftware (no se combina con
   otros descuentos, así que la promoción solo aplica a pares completos).
-* SAVA Flow está en pausa: no aparece en el catálogo de venta.
+* SAVA Flow no hace parte del portafolio (Plan de Empresa v5.0).
 * SAVA no emite factura electrónica DIAN: estos valores son la venta de SAVA, no un documento tributario.
 
 Todo el dinero es ``int`` en pesos colombianos (COP).
@@ -19,9 +19,9 @@ from dataclasses import dataclass, field
 
 from sava_app.schema import text, to_number
 
-PRICE_VERSION = "Plan de Empresa 2026 v4.0 (lista desde el 1-dic-2026)"
+PRICE_VERSION = "Plan de Empresa 2026 v5.0 (lista desde el 9-dic-2026)"
 
-# clave -> (valor, descripción). Valores tomados literalmente del Plan de Empresa v4.0, §5.1.
+# clave -> (valor, descripción). Valores tomados literalmente del Plan de Empresa v5.0, §3.1 (el nombre de la constante se conserva).
 PRICE_LIST_V4 = {
     "precio.basic_cop": ("350000", "SAVA Basic: entrada (COP). Plantilla estándar cerrada; SAVA Care obligatorio."),
     "precio.stock_suscripcion_cop": ("950000", "SAVA Stock suscripción: entrada (COP), 1 pago o 2 cuotas; SAVA Care obligatorio."),
@@ -31,7 +31,7 @@ PRICE_LIST_V4 = {
     "precio.care_meses": ("6", "Meses de SAVA Care que se cobran en Basic y suscripción (el 1.º con la venta)."),
     "precio.licencia_care_meses": ("12", "Meses de SAVA Care incluidos en la licencia."),
     "precio.nfc_cop": ("40000", "SAVA NFC: etiqueta programada, precio por unidad (COP)."),
-    "precio.nfc_promo_par_cop": ("60000", "SAVA NFC: 2 etiquetas por este valor si el cliente sigue a @savasoftware (COP)."),
+    "precio.nfc_promo_par_cop": ("70000", "SAVA NFC: 2 etiquetas por este valor si el cliente sigue a @savasoftware (COP)."),
 }
 
 BASIC, SUBSCRIPTION, LICENSE = "SAVA Basic", "SAVA Stock (Suscripción)", "SAVA Stock (Licencia)"
@@ -216,7 +216,7 @@ def combos(parameters):
 
 
 def price_changes(parameter_frame):
-    """Diferencias entre los parámetros actuales y la lista v4.0: [{clave, actual, nuevo, descripcion}]."""
+    """Diferencias entre los parámetros actuales y la lista vigente (v5.0): [{clave, actual, nuevo, descripcion}]."""
     current = {text(r["clave"]): text(r["valor"]) for _, r in parameter_frame.iterrows() if text(r["clave"])}
     out = []
     for key, (value, description) in PRICE_LIST_V4.items():
@@ -226,7 +226,7 @@ def price_changes(parameter_frame):
 
 
 def apply_price_list(parameter_frame):
-    """Devuelve ``0_Parametros`` con la lista v4.0 aplicada (actualiza o agrega solo las claves de precio)."""
+    """Devuelve ``0_Parametros`` con la lista vigente (v5.0) aplicada (actualiza o agrega solo las claves de precio)."""
     from sava_app.data import append_unique, replace_values
     frame = parameter_frame
     present = {text(k) for k in frame["clave"]}

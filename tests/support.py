@@ -45,8 +45,8 @@ def sample_workbook():
     workbook["2_Clientes_Ventas"] = frame("2_Clientes_Ventas", [
         {"venta_id": "VTA-1", "empresa_nombre": "Negocio Uno", "contacto_nombre": "Decisor Uno",
          "telefono": "3000000001", "correo_cliente": "cliente1@example.test", "ciudad": "Buga",
-         "segmento": "Pyme (<=10)", "etapa_embudo": "4. Demo 48h y Propuesta", "producto": "SAVA Flow",
-         "valor_unico_cop": 800000, "valor_mensual_cop": 85000, "monto_recaudado_cop": 400000,
+         "segmento": "Pyme (<=10)", "etapa_embudo": "4. Demo 48h y Propuesta", "producto": "SAVA Stock (Suscripción)",
+         "valor_unico_cop": 950000, "valor_mensual_cop": 90000, "monto_recaudado_cop": 475000,
          "autorizacion_datos_1581": True, "fecha_creacion": "2026-11-01"},
         {"venta_id": "VTA-2", "empresa_nombre": "Negocio Dos", "contacto_nombre": "Decisor Dos",
          "telefono": "3000000002", "correo_cliente": "cliente2@example.test", "ciudad": "Tuluá",

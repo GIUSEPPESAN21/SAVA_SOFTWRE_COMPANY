@@ -1,5 +1,23 @@
 # Cambios
 
+## 2026-12-09 · Portafolio del Plan de Empresa v5.0
+
+- **SAVA Flow sale del portafolio**: ya no existe como producto (antes estaba «en pausa»). Se quitó de la lista de productos,
+  de los conceptos de pago («Entrada Flow»), de las cotizaciones, de las propuestas en Word y del parámetro `precio.flow_desde_cop`.
+  Portafolio vigente: SAVA Stock (suscripción o licencia, con SAVA Basic como plan de entrada), SAVA Setup, SAVA Care y SAVA NFC.
+- **SAVA NFC**: el par sube de $60.000 a **$70.000** siguiendo a @savasoftware; la etiqueta sola sigue en $40.000.
+  Parámetros versión `2026.4`. Para pasar el libro real a la lista nueva: Ajustes → Parámetros y precios →
+  «Actualizar lista de precios».
+- **Equipo**: desde el 9-dic-2026 los contratistas vigentes son Alejandro Arturo Celis (002) y Salomé Zapata Vásquez (005).
+  La carga inicial (`seed.py`) usa sus metas de diciembre del Plan de Empresa v5.0 y la carpeta nueva de la empresa
+  (`01 Empresa`, `02 Para clientes`, `03 Contratos`); ignora la copia «original del contratista» de un contrato.
+  En la base privada, Sebastián David Pérez Castro se da de baja desde Equipo (no se toca desde el código).
+- La demostración usa la lista vigente (Care $90.000 por 6 meses y el par de NFC a $70.000).
+- Compatibilidad: un pago antiguo con el concepto «Entrada Flow» se sigue aceptando al leer el libro (no bloquea la app ni
+  cambia una liquidación ya hecha), pero ya no se ofrece en ningún formulario.
+- Sin cambios en la liquidación: honorarios, comisiones y reparto siguen leyéndose de `0_Parametros`.
+- 302 pruebas pasan; `ruff check .` limpio.
+
 ## 2026-12-07 (2) · SAVA NFC completo y nómina de $130.000
 
 - **SAVA NFC** aparece como plan propio en «Productos y precios» (con «Vender este plan»): $40.000 c/u o 2 por $60.000

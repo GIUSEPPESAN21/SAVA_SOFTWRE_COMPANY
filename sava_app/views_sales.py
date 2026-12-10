@@ -120,11 +120,11 @@ def catalog_view(ctx):
                        {"key": "resto", "label": "Mensualidades después"}],
                       [r | {"resto": f"{r['mensualidades_restantes']} más" if r["mensualidades_restantes"] else "Incluida (12 meses)"}
                        for r in catalog.combos(parameters)])
-    theme.section("Lista de precios", "Vigente desde el 1 de diciembre de 2026 · los descuentos solo los aprueba la dirección")
+    theme.section("Lista de precios", "Vigente desde el 9 de diciembre de 2026 · los descuentos solo los aprueba la dirección")
     tables.rich_table([{"key": "producto", "label": "Producto", "kind": "strong"}, {"key": "precio", "label": "Precio", "kind": "money"},
                        {"key": "mensual", "label": "Mensual", "kind": "money"}, {"key": "pago", "label": "Forma de pago"},
                        {"key": "incluye", "label": "Incluye"}], catalog.price_list_rows(parameters))
-    st.caption("SAVA Flow está en pausa: no se ofrece ni se cotiza sin autorización de la dirección.")
+    st.caption("Portafolio vigente: SAVA Stock (con SAVA Basic como plan de entrada), SAVA Setup, SAVA Care y SAVA NFC.")
 
 
 # --- Tablero comercial: tarjetas con botones de transición ---------------------------------------------------

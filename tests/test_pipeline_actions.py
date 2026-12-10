@@ -37,15 +37,15 @@ class QuoteTests(unittest.TestCase):
         self.assertEqual(sum(c["monto"] for c in lic["cuotas"]), 4_000_000)
         self.assertEqual(sorted(c["monto"] for c in lic["cuotas"]), [1_333_333, 1_333_333, 1_333_334])
         self.assertFalse(lic["incluye_care"])  # con licencia Care es opcional
-        self.assertEqual(rules.quote(PARAMS, "SAVA Flow", False, False, installments=5)["cuotas"].__len__(), 1)  # Flow: sin cuotas
+        self.assertEqual(rules.quote(PARAMS, "SAVA Basic", False, False, installments=5)["cuotas"].__len__(), 1)  # Basic: sin cuotas
 
     def test_business_validations(self):
-        base = {"producto": "SAVA Flow", "incluye_care": False, "autorizacion_datos_1581": True, "valor_unico_cop": 800000}
+        base = {"producto": "SAVA Basic", "incluye_care": False, "autorizacion_datos_1581": True, "valor_unico_cop": 350000}
         self.assertTrue(any(l == "error" and "Care" in m for l, m in rules.sale_issues(base, PARAMS)))
         ok = base | {"incluye_care": True}
         self.assertEqual([i for i in rules.sale_issues(ok, PARAMS) if i[0] == "error"], [])
         self.assertTrue(any("Ley 1581" in m for _, m in rules.sale_issues(ok | {"autorizacion_datos_1581": False}, PARAMS)))
-        discount = ok | {"valor_unico_cop": 700000}
+        discount = ok | {"valor_unico_cop": 300000}
         self.assertEqual([l for l, m in rules.sale_issues(discount, PARAMS, is_leader=False) if "descuentos" in m], ["error"])
         self.assertEqual([l for l, m in rules.sale_issues(discount, PARAMS, is_leader=True) if "descuentos" in m], ["warning"])
         self.assertTrue(any("vendedor" in m for _, m in rules.sale_issues(ok | {"etapa_embudo": "5. Cierre", "vendedor_id": ""}, PARAMS)))

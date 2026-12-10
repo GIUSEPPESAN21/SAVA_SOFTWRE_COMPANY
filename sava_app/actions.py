@@ -12,7 +12,7 @@ from sava_app.data import DataError, append_unique, replace_values, write_change
 from sava_app.schema import ONE_TIME_CONCEPTS, text, to_number, today_cot
 
 PRODUCT_CONCEPT = {
-    "SAVA Stock (Licencia)": "Licencia", "SAVA Stock (Suscripción)": "Entrada suscripción", "SAVA Flow": "Entrada Flow",
+    "SAVA Stock (Licencia)": "Licencia", "SAVA Stock (Suscripción)": "Entrada suscripción",
     "SAVA Setup": "SAVA Setup", "SAVA Care": "SAVA Care", "SAVA Basic": "Entrada Basic", "SAVA NFC": "SAVA NFC",
 }
 # Duración sugerida por tipo de reunión (minutos): evita digitar la hora de fin.

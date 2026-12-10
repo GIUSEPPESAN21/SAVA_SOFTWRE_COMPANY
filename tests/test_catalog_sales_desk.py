@@ -41,8 +41,8 @@ def test_license_never_charges_setup_twice_and_says_what_it_includes():
     assert "12 meses de SAVA Care" in q["notas"][0]
 
 
-@pytest.mark.parametrize(("quantity", "promo", "total"), [(1, False, 40_000), (2, False, 80_000), (2, True, 60_000), (3, True, 100_000),
-                                                         (4, True, 120_000), (1, True, 40_000), (0, True, 0)])
+@pytest.mark.parametrize(("quantity", "promo", "total"), [(1, False, 40_000), (2, False, 80_000), (2, True, 70_000), (3, True, 110_000),
+                                                         (4, True, 140_000), (1, True, 40_000), (0, True, 0)])
 def test_nfc_promotion_applies_to_complete_pairs_only(quantity, promo, total):
     assert catalog.nfc_total(PARAMS, quantity, promo) == total
 
@@ -59,10 +59,10 @@ def test_allocation_puts_first_care_month_first_then_entry_then_nfc():
     q = catalog.quote_plan(PARAMS, "stock_suscripcion", nfc_quantity=2, nfc_promo=True)
     # primera cuota de la entrada (2 × $475.000) + primer mes de Care
     assert catalog.allocate(q["lineas"], 565_000) == [("SAVA Care", 90_000), ("Entrada suscripción", 475_000)]
-    assert catalog.allocate(q["lineas"], q["pago_inicial_cop"]) == [("SAVA Care", 90_000), ("Entrada suscripción", 950_000), ("SAVA NFC", 60_000)]
+    assert catalog.allocate(q["lineas"], q["pago_inicial_cop"]) == [("SAVA Care", 90_000), ("Entrada suscripción", 950_000), ("SAVA NFC", 70_000)]
     assert catalog.allocate(q["lineas"], 0) == []
     # si llega más de lo cotizado, el excedente queda en la entrada, nunca en la mensualidad
-    assert catalog.allocate(q["lineas"], 1_200_000) == [("SAVA Care", 90_000), ("Entrada suscripción", 1_050_000), ("SAVA NFC", 60_000)]
+    assert catalog.allocate(q["lineas"], 1_200_000) == [("SAVA Care", 90_000), ("Entrada suscripción", 1_040_000), ("SAVA NFC", 70_000)]
 
 
 def test_price_list_update_detects_and_applies_only_price_keys():
@@ -198,16 +198,16 @@ def test_anonymous_sale_skips_consent_only_without_personal_data():
 def test_nfc_sale_feeds_half_to_team_bonus_and_does_not_raise_the_month_tier():
     fake, store = _store()
     sales_desk.register_sale(store, CEO, _fields(venta_id="VTA-N1", pago_id="PAG-N1", plan="nfc", nfc_cantidad=2, nfc_promo=True,
-                                                 monto_recibido=60_000, descripcion="Etiquetas para feria"))
+                                                 monto_recibido=70_000, descripcion="Etiquetas para feria"))
     wb = fake.workbook()
     sale = wb["2_Clientes_Ventas"].iloc[0]
-    assert (text(sale["producto"]), int(float(sale["valor_unico_cop"])), int(float(sale["orden_cierre_mes"]))) == ("SAVA NFC", 60_000, 1)
+    assert (text(sale["producto"]), int(float(sale["valor_unico_cop"])), int(float(sale["orden_cierre_mes"]))) == ("SAVA NFC", 70_000, 1)
     assert payroll.month_tier_status(wb, "2026-12")["cierres"] == 0  # el NFC no es un programa
     liq = payroll.liquidate(wb, "2026-12")
-    assert liq["resumen"]["ventas_nfc_cop"] == 60_000
+    assert liq["resumen"]["ventas_nfc_cop"] == 70_000
     assert liq["resumen"]["ingreso_care_cop"] == 0             # ya no se confunde con mensualidades
     assert liq["resumen"]["comision_cop"] == 0                  # el NFC no comisiona
-    assert liq["resumen"]["bono_equipo_cop"] == 30_000          # 50 % de $60.000, repartido entre el equipo
+    assert liq["resumen"]["bono_equipo_cop"] == 35_000          # 50 % de $70.000, repartido entre el equipo
     # la siguiente venta de un programa sigue siendo la n.º 1 del mes
     sales_desk.register_sale(store, CEO, _fields(venta_id="VTA-P1", pago_id="PAG-P1"))
     program = fake.workbook()["2_Clientes_Ventas"].set_index("venta_id").loc["VTA-P1"]
@@ -230,3 +230,17 @@ def test_theme_never_hides_the_button_that_reopens_the_sidebar():
             assert '[data-testid="stToolbar"]' not in [s.strip() for s in selectors.split(",")], selectors
             assert "stExpandSidebarButton" not in selectors
     assert "stExpandSidebarButton" in CSS
+
+
+# --- SAVA Flow salió del portafolio (Plan de Empresa v5.0, 9-dic-2026) --------------------------------------------
+
+def test_flow_is_not_offered_anymore_but_an_old_payment_still_loads_and_counts():
+    from sava_app.schema import PAYMENT_CONCEPTS, SALE_PRODUCTS
+    assert "SAVA Flow" not in SALE_PRODUCTS
+    assert "Entrada Flow" not in PAYMENT_CONCEPTS
+    assert "precio.flow_desde_cop" not in rules.PARAMETER_DEFAULTS
+    wb = base_workbook()
+    add_sale(wb, "V-OLD", "USR-C02", 1)
+    add_payment(wb, "P-OLD", "V-OLD", 800_000, "Entrada Flow")
+    validate_workbook(wb)  # un pago histórico no bloquea la app
+    assert payroll.liquidate(wb, "2026-12")["resumen"]["comision_cop"] > 0  # ni cambia una liquidación ya hecha

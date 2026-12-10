@@ -23,9 +23,10 @@ class RulesTests(unittest.TestCase):
 
     def test_defaults_encode_documented_business_rules(self):
         d = {key: value for key, (value, _) in rules.PARAMETER_DEFAULTS.items()}
-        self.assertEqual((d["precio.stock_licencia_cop"], d["precio.stock_suscripcion_cop"], d["precio.flow_desde_cop"],
-                          d["precio.setup_cop"], d["precio.care_mensual_cop"]),
-                         ("4000000", "950000", "800000", "400000", "90000"))
+        self.assertEqual((d["precio.stock_licencia_cop"], d["precio.stock_suscripcion_cop"], d["precio.basic_cop"],
+                          d["precio.setup_cop"], d["precio.care_mensual_cop"], d["precio.nfc_cop"], d["precio.nfc_promo_par_cop"]),
+                         ("4000000", "950000", "350000", "400000", "90000", "40000", "70000"))
+        self.assertNotIn("precio.flow_desde_cop", d)  # SAVA Flow salió del portafolio (Plan de Empresa v5.0)
         self.assertEqual((d["reparto.ceo_pct"], d["reparto.bolsa_equipo_pct"]), ("60", "40"))
         self.assertEqual((d["comision.cerrador_1_2_pct"], d["comision.bono_grupal_1_2_pct"],
                           d["comision.cerrador_3_mas_pct"], d["comision.bono_grupal_3_mas_pct"]), ("10", "5", "13", "7"))

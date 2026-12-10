@@ -17,13 +17,13 @@ SILENT = lambda *_: None  # noqa: E731
 
 def make_folder(root):
     root = Path(root)
-    (root / "Contratos 2026").mkdir()
+    (root / "03 Contratos").mkdir()
     full = {
         "C.C. N.° y lugar de expedición": "1234567890 de Buga", "Dirección y ciudad": "Calle 1 # 2-3, Buga",
         "Celular": "3001234567", "Correo electrónico": "Cinco@Example.test",
         "Medio de pago (Nequi, Daviplata o banco y número)": "Nequi 3001234567", "Fecha de inicio": "26/11/2026",
     }
-    people = {"001": ("Persona Uno", "Programación", {}), "005": ("Persona Cinco", "Marketing y ventas", full)}
+    people = {"002": ("Persona Dos", "Ventas e instalación", {}), "005": ("Persona Cinco", "Marketing y ventas", full)}
     for number, (name, area, extra) in people.items():
         document = Document()
         table = document.add_table(rows=0, cols=2)
@@ -34,9 +34,12 @@ def make_folder(root):
         for key, value in data.items():
             cells = table.add_row().cells
             cells[0].text, cells[1].text = key, value
-        document.save(root / "Contratos 2026" / f"SAVA - Contrato {number} - {name}.docx")
-        (root / "Contratos 2026" / f"SAVA - Contrato {number} - {name}.pdf").write_bytes(b"%PDF-fake")
+        document.save(root / "03 Contratos" / f"SAVA - Contrato {number} - {name}.docx")
+        (root / "03 Contratos" / f"SAVA - Contrato {number} - {name}.pdf").write_bytes(b"%PDF-fake")
+    # la copia firmada a mano por el contratista no se carga como un contrato más
+    Document().save(root / "03 Contratos" / "SAVA - Contrato 002 - Persona Dos - original del contratista.docx")
     for name, _ in seed.COMPANY_DOCS:
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
         (root / name).write_bytes(b"contenido de prueba " + name.encode("utf-8"))
     return root
 
@@ -64,7 +67,7 @@ class SeedTests(unittest.TestCase):
         validate_workbook(wb)
         users = {text(r["user_id"]): r for _, r in wb["1_Usuarios"].iterrows()}
         self.assertEqual(result["personas"], 2)
-        self.assertEqual(text(users["USR-CPS001"]["correo"]), "pendiente-cps001@sava.invalid")   # sin correo en el contrato: marcador
+        self.assertEqual(text(users["USR-CPS002"]["correo"]), "pendiente-cps002@sava.invalid")   # sin correo en el contrato: marcador
         self.assertEqual(text(users["USR-CPS005"]["correo"]), "cinco@example.test")               # correo del contrato
         self.assertEqual((text(users["USR-CPS005"]["contrato_cps"]), float(users["USR-CPS005"]["honorarios_mes_cop"]),
                           text(users["USR-CPS005"]["fecha_inicio"])), ("SAVA-CPS-2026-005", 130000.0, "2026-11-26"))
@@ -78,7 +81,7 @@ class SeedTests(unittest.TestCase):
         starts = wb["3_Tareas"]["tarea_id"].map(text).str.startswith("TSK-ARRANQUE")
         self.assertEqual(int(starts.sum()), 2)
         self.assertEqual(result["reuniones"], 2)
-        self.assertEqual(result["documentos"], len(seed.COMPANY_DOCS) + 4)  # 10 institucionales + 2 contratos x (docx, pdf)
+        self.assertEqual(result["documentos"], len(seed.COMPANY_DOCS) + 4)  # 10 institucionales + 2 contratos x (docx, pdf); la copia «original» no se carga
         self.assertTrue(any(k.startswith("documentos/institucional/DOC-CPS005-DOCX") for k in self.fake.files))
 
     def test_idempotent_second_run_adds_nothing(self):

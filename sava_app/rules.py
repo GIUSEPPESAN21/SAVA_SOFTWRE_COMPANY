@@ -9,13 +9,12 @@ de pagos/cuotas (ver ``docs/migracion_propuesta.md``).
 from sava_app.catalog import PRICE_LIST_V4
 from sava_app.schema import ANONYMOUS_SEGMENT, CLOSED_STAGES, ROLE_EMPLOYEE, normalize_role, text, to_number, today_cot, truthy
 
-PARAMETERS_VERSION = "2026.3"  # precios del Plan de Empresa v4.0 (lista desde el 1-dic-2026)
+PARAMETERS_VERSION = "2026.4"  # precios del Plan de Empresa v5.0 (lista desde el 9-dic-2026)
 
 # clave -> (valor, descripción)
 PARAMETER_DEFAULTS = {
     "parametros.version": (PARAMETERS_VERSION, "Versión del conjunto de parámetros comerciales."),
     **PRICE_LIST_V4,
-    "precio.flow_desde_cop": ("800000", "SAVA Flow desde (pago único, COP). En pausa: no se ofrece sin autorización de Joseph."),
     "reparto.ceo_pct": ("60", "Porcentaje del reparto documentado para CEO."),
     "reparto.bolsa_equipo_pct": ("40", "Porcentaje del reparto documentado para la bolsa de equipo."),
     "comision.cerrador_1_2_pct": ("10", "Comisión del cerrador en las ventas 1 y 2 del mes."),
@@ -35,7 +34,7 @@ PARAMETER_DEFAULTS = {
     "setup.horas_estimadas": ("12", "Horas-persona estimadas de una instalación SAVA Setup (Plan de Empresa: 6 a 12)."),
 }
 REQUIRED_PARAMETERS = tuple(PARAMETER_DEFAULTS)
-CARE_REQUIRED_PRODUCTS = ("SAVA Stock (Suscripción)", "SAVA Flow", "SAVA Care", "SAVA Basic")
+CARE_REQUIRED_PRODUCTS = ("SAVA Stock (Suscripción)", "SAVA Care", "SAVA Basic")
 
 # Avance por etapa del Kanban: cálculo determinista y documentado (no hay % manual en el contrato).
 STAGE_PROGRESS = {"Pendiente": 0, "En progreso": 50, "En revisión": 80, "Completada": 100}
@@ -97,12 +96,11 @@ def threshold_alert(workbook, parameters, today=None):
 def sale_values(parameters, product, setup, care):
     """(pago_unico, mensualidad, care_obligatorio) según la lista oficial de precios (0_Parametros).
 
-    SAVA Care es obligatorio con SAVA Basic, la suscripción y SAVA Flow; la licencia ya trae 12 meses incluidos.
+    SAVA Care es obligatorio con SAVA Basic y la suscripción; la licencia ya trae 12 meses incluidos.
     """
     price = {
         "SAVA Stock (Licencia)": parameter_number(parameters, "precio.stock_licencia_cop"),
         "SAVA Stock (Suscripción)": parameter_number(parameters, "precio.stock_suscripcion_cop"),
-        "SAVA Flow": parameter_number(parameters, "precio.flow_desde_cop"),
         "SAVA Setup": parameter_number(parameters, "precio.setup_cop"),
         "SAVA Basic": parameter_number(parameters, "precio.basic_cop"),
         "SAVA NFC": parameter_number(parameters, "precio.nfc_cop"),
@@ -191,7 +189,7 @@ def hours_usage(tasks, users, parameters, month_prefix):
 # --- Cotización, cuotas y validaciones de negocio ---------------------------------------------------------
 
 MAX_INSTALLMENTS = {  # Plan Comercial: suscripción 1 pago o 2 cuotas; licencia hasta 3 cuotas
-    "SAVA Stock (Licencia)": 3, "SAVA Stock (Suscripción)": 2, "SAVA Flow": 1, "SAVA Setup": 1, "SAVA Care": 1,
+    "SAVA Stock (Licencia)": 3, "SAVA Stock (Suscripción)": 2, "SAVA Setup": 1, "SAVA Care": 1,
     "SAVA Basic": 1, "SAVA NFC": 1,
 }
 DEFAULT_SETUP_HOURS = 12.0
@@ -244,7 +242,7 @@ def sale_issues(sale, parameters, is_leader=False):
     product = text(sale.get("producto"))
     care = truthy(sale.get("incluye_care"))
     if product in CARE_REQUIRED_PRODUCTS and not care:
-        issues.append(("error", "SAVA Care es obligatorio con SAVA Basic, la suscripción y SAVA Flow."))
+        issues.append(("error", "SAVA Care es obligatorio con SAVA Basic y la suscripción."))
     if not truthy(sale.get("autorizacion_datos_1581")) and not is_anonymous(sale):
         issues.append(("error", "Falta la autorización de tratamiento de datos (Ley 1581 de 2012)."))
     qualification = sale.get("cumple_filtro_3de4")

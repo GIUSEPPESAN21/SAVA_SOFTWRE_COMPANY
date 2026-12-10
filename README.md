@@ -22,7 +22,7 @@ Pruébala ya con datos ficticios: `python -m streamlit run demo_app.py` (no se c
   registrar una venta o un pago **sin cliente**.
 - **Ventas → Caja y dinero**: lo recibido hoy, en la semana, en el mes y en el año; lo que falta por cobrar; por concepto,
   medio de pago y producto.
-- **Ventas → Productos y precios**: planes, combinaciones y lista oficial (Plan de Empresa 2026 v4.0), sacados de `0_Parametros`.
+- **Ventas → Productos y precios**: planes, combinaciones y lista oficial (Plan de Empresa 2026 v5.0), sacados de `0_Parametros`.
 - **Ajustes → Parámetros y precios → Actualizar lista de precios**: pone la lista oficial en un clic. Ver [`CHANGELOG.md`](CHANGELOG.md).
 
 ## Qué hace, por perfil
@@ -47,7 +47,7 @@ Extras: buscador global, propuesta comercial en Word con tus precios y condicion
 
 Prospecto → Diagnóstico → Demo y propuesta → Cierre → Instalación (SAVA Setup) → Mensualidad (SAVA Care). Cada paso es un botón del **Tablero comercial** (*Pasar a Diagnóstico*, *Generar propuesta*, *Cerrar venta*, *Programar Setup*, *Activar SAVA Care*, *Perdida*) que abre un modal con los datos ya puestos desde el historial del cliente y confirma en **un solo commit** (`pipeline.advance_sale`): cambia la etapa, crea las reuniones y tareas que siguen (diagnóstico de 30 min, demo de 48 h, instalación con las horas de Setup como hora extra autorizada, seguimiento de Care a los 7 días) y numera el cierre del mes. Los IDs son deterministas, así que repetir un clic no duplica nada. Las comisiones, el bono de equipo, la reserva y el reparto 60/40 **no se guardan aparte**: `payroll.liquidate` los recalcula siempre desde las ventas y los pagos registrados, así que cualquier cambio se refleja en el equipo, en los indicadores del CEO y en el cierre mensual sin pasos manuales.
 
-Automatizaciones: el asistente de **Nuevo prospecto** (3 pasos) cotiza en vivo con la lista oficial de `0_Parametros` (precio, Care obligatorio con suscripción/Flow, cuotas, horas de Setup) y un empleado no puede rebajar el precio; el pago sugiere la siguiente cuota; una venta nunca se guarda en $0 si falta la lista de precios. Las tablas (ventas, tareas, parámetros, equipo) se editan en línea y se guardan juntas con autorización por fila contra el libro fresco. El **cierre mensual asistido** revisa antes de cerrar (parámetros faltantes, ventas sin vendedor, saldos por cobrar, tareas abiertas), muestra un resumen ejecutivo y bloquea el cierre si hay errores. Con Google conectado, la propuesta se crea como Google Doc vinculada al cliente (y, si se configura `sales_spreadsheet_id` en `[google]`, se agrega una fila a la hoja de ventas).
+Automatizaciones: el asistente de **Nuevo prospecto** (3 pasos) cotiza en vivo con la lista oficial de `0_Parametros` (precio, Care obligatorio con SAVA Basic y la suscripción, cuotas, horas de Setup) y un empleado no puede rebajar el precio; el pago sugiere la siguiente cuota; una venta nunca se guarda en $0 si falta la lista de precios. Las tablas (ventas, tareas, parámetros, equipo) se editan en línea y se guardan juntas con autorización por fila contra el libro fresco. El **cierre mensual asistido** revisa antes de cerrar (parámetros faltantes, ventas sin vendedor, saldos por cobrar, tareas abiertas), muestra un resumen ejecutivo y bloquea el cierre si hay errores. Con Google conectado, la propuesta se crea como Google Doc vinculada al cliente (y, si se configura `sales_spreadsheet_id` en `[google]`, se agrega una fila a la hoja de ventas).
 
 ## Arquitectura (para quien mantenga el código)
 

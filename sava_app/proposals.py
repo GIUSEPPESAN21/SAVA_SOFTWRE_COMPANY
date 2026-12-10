@@ -15,8 +15,6 @@ PRODUCT_TEXT = {
                 "redes, a dejar una reseña en Google o a su WhatsApp.",
     "SAVA Stock (Suscripción)": "Programa de inventario y ventas a la medida, con la marca de su negocio. Derecho de uso mientras se "
                                 "pague SAVA Care (obligatorio).",
-    "SAVA Flow": "Automatización con IA: pedidos y recordatorios por WhatsApp, reportes al celular y conexión entre formularios, "
-                 "hojas de cálculo e inventario. Los flujos más grandes se cotizan según su alcance.",
     "SAVA Setup": "Instalación en el negocio, carga del inventario, capacitación presencial de hasta 10 personas y manual de uso.",
     "SAVA Care": "Mensualidad durante 6 meses (la primera con el pago inicial); después no se paga más. Incluye alojamiento, copias "
                  "de seguridad, corrección de fallas, soporte por WhatsApp y mejoras.",
@@ -36,7 +34,6 @@ def proposal_lines(sale, parameters):
         one_time = {
             "SAVA Stock (Licencia)": parameter_number(parameters, "precio.stock_licencia_cop"),
             "SAVA Stock (Suscripción)": parameter_number(parameters, "precio.stock_suscripcion_cop"),
-            "SAVA Flow": parameter_number(parameters, "precio.flow_desde_cop"),
             "SAVA Basic": parameter_number(parameters, "precio.basic_cop"),
             "SAVA NFC": parameter_number(parameters, "precio.nfc_cop"),
         }.get(product)
@@ -47,7 +44,7 @@ def proposal_lines(sale, parameters):
     if truthy(sale["incluye_setup"]) and not license_:
         lines.append(("SAVA Setup", PRODUCT_TEXT["SAVA Setup"], parameter_number(parameters, "precio.setup_cop")))
     care_price = monthly if monthly else parameter_number(parameters, "precio.care_mensual_cop")
-    care = (truthy(sale["incluye_care"]) or product in ("SAVA Stock (Suscripción)", "SAVA Flow", "SAVA Care", "SAVA Basic")) and not license_
+    care = (truthy(sale["incluye_care"]) or product in ("SAVA Stock (Suscripción)", "SAVA Care", "SAVA Basic")) and not license_
     return lines, (care_price if care else None)
 
 

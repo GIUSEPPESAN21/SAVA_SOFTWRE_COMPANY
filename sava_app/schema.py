@@ -114,18 +114,21 @@ SALE_STAGES = (
 )
 CLOSED_STAGES = ("5. Cierre", "6. Instalación", "7. SAVA Care")
 PAYMENT_CONCEPTS = (
-    "Licencia", "Entrada suscripción", "Entrada Flow", "Desarrollo a la medida", "SAVA Setup", "SAVA Care",
+    "Licencia", "Entrada suscripción", "Desarrollo a la medida", "SAVA Setup", "SAVA Care",
     "Entrada Basic", "SAVA NFC",
 )
+# Conceptos que ya no se ofrecen (SAVA Flow salió del portafolio en el Plan de Empresa v5.0). Solo se aceptan al leer pagos
+# antiguos del libro, para que un registro histórico no bloquee la app ni cambie una liquidación ya hecha.
+LEGACY_PAYMENT_CONCEPTS = ("Entrada Flow",)
 # Base de comisión: entradas, licencia, desarrollo y Setup. SAVA Care (mensualidad) y SAVA NFC (50 % SAVA / 50 % bono) no comisionan.
-COMMISSIONABLE_CONCEPTS = ("Licencia", "Entrada suscripción", "Entrada Flow", "Desarrollo a la medida", "SAVA Setup", "Entrada Basic")
+COMMISSIONABLE_CONCEPTS = ("Licencia", "Entrada suscripción", "Desarrollo a la medida", "SAVA Setup", "Entrada Basic") + LEGACY_PAYMENT_CONCEPTS
 # Pagos que abonan al valor único de la venta (todo menos las mensualidades de SAVA Care).
-ONE_TIME_CONCEPTS = tuple(c for c in PAYMENT_CONCEPTS if c != "SAVA Care")
+ONE_TIME_CONCEPTS = tuple(c for c in PAYMENT_CONCEPTS + LEGACY_PAYMENT_CONCEPTS if c != "SAVA Care")
 META_INDICATORS = ("Contactos", "Diagnósticos", "Propuestas", "Cierres", "Publicaciones", "Entregables", "Ventas (COP)")
 LIQUIDATION_STATES = ("Calculada", "Pagada")
-SALE_PRODUCTS = ("SAVA Stock (Licencia)", "SAVA Stock (Suscripción)", "SAVA Flow", "SAVA Setup", "SAVA Care", "SAVA Basic", "SAVA NFC")
+SALE_PRODUCTS = ("SAVA Stock (Licencia)", "SAVA Stock (Suscripción)", "SAVA Setup", "SAVA Care", "SAVA Basic", "SAVA NFC")
 SEGMENTS = ("Pyme (<=10 empleados)", "Empresa (>10 empleados)")
-# Plan de Empresa v4.0: para el escalón de comisión cuenta cada PROGRAMA vendido; Setup, NFC y Care solos no suman.
+# Plan de Empresa v4.0 y v5.0: para el escalón de comisión cuenta cada PROGRAMA vendido; Setup, NFC y Care solos no suman.
 NON_PROGRAM_PRODUCTS = ("SAVA Setup", "SAVA NFC", "SAVA Care")
 ANONYMOUS_SEGMENT = "Sin cliente registrado"  # venta o pago registrado sin datos personales del cliente
 QUALIFICATION_QUESTIONS = (
@@ -545,7 +548,7 @@ def _validate_vocabularies(workbook):
         if any(guest not in user_ids for guest in guests):
             raise ValueError(f"6_Calendario_Eventos: participantes_ids no válidos para {text(event['evento_id'])}.")
     for _, row in workbook["8_Pagos"].iterrows():
-        if text(row["concepto"]) not in PAYMENT_CONCEPTS:
+        if text(row["concepto"]) not in PAYMENT_CONCEPTS + LEGACY_PAYMENT_CONCEPTS:
             raise ValueError(f"8_Pagos: concepto no reconocido para {text(row['pago_id'])}.")
         if (to_number(row["monto_cop"]) or 0) <= 0:
             raise ValueError(f"8_Pagos: monto_cop debe ser mayor que 0 ({text(row['pago_id'])}).")

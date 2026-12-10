@@ -2,7 +2,7 @@
 
 Implementa la cláusula séptima de los contratos SAVA-CPS-2026 y el «Modelo Financiero 2026»:
 
-* Base: pagos recibidos de Licencia, Entrada de suscripción/Flow, Desarrollo a la medida y SAVA Setup.
+* Base: pagos recibidos de Licencia, Entrada de suscripción o de Basic, Desarrollo a la medida y SAVA Setup.
   SAVA Care (mensualidad) NO comisiona ni genera bono.
 * Escalón por orden de cierre de la VENTA en su mes: ventas 1 y 2 -> 10 % cerrador + 5 % bono;
   desde la 3.ª -> 13 % + 7 %. Se paga en el mes en que entra el pago y en proporción a lo recibido.

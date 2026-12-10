@@ -55,11 +55,11 @@ def build_demo_workbook(period=None):
          "producto": "SAVA Basic", "valor_unico_cop": 350000, "valor_mensual_cop": 90000, "incluye_care": True,
          "autorizacion_datos_1581": True, "fecha_creacion": f"{period}-14", "vendedor_id": "USR-D03"},
         {"venta_id": "V-D7", "empresa_nombre": "Etiquetas NFC · feria", "segmento": "Sin cliente registrado", "etapa_embudo": "5. Cierre",
-         "producto": "SAVA NFC", "valor_unico_cop": 60000, "monto_recaudado_cop": 60000, "orden_cierre_mes": 4,
+         "producto": "SAVA NFC", "valor_unico_cop": 70000, "monto_recaudado_cop": 70000, "orden_cierre_mes": 4,
          "fecha_creacion": f"{period}-16", "fecha_cierre": f"{period}-16", "vendedor_id": "USR-D05"}])
     concept = {"V-D1": [("Entrada suscripción", 950000), ("SAVA Setup", 400000)], "V-D2": [("Entrada suscripción", 950000)],
                "V-D3": [("Licencia", 4000000)], "V-D4": [("Entrada Basic", 350000), ("SAVA Care", 90000)],
-               "V-D7": [("SAVA NFC", 60000)]}
+               "V-D7": [("SAVA NFC", 70000)]}
     payments = []
     for venta, items in concept.items():
         for index, (name, amount) in enumerate(items, start=1):
@@ -117,7 +117,7 @@ def _seed_documents(store):
     doc.add_paragraph("Gracias por su interés en SAVA Stock: inventario claro, ventas más ágiles.")
     doc.add_heading("Inversión", 2)
     doc.add_paragraph("Suscripción SAVA Stock: $ 950.000 (pago único)", style="List Bullet")
-    doc.add_paragraph("SAVA Care: $ 85.000 / mes", style="List Bullet")
+    doc.add_paragraph("SAVA Care: $ 90.000 / mes durante 6 meses", style="List Bullet")
     word = BytesIO()
     doc.save(word)
     book = Workbook()

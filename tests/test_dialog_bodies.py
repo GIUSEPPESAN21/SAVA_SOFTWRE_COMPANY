@@ -174,7 +174,7 @@ class DialogBodyTests(unittest.TestCase):
 
     def test_wizard_double_click_does_not_duplicate_the_sale(self):
         app = self.run_dialog("ceo", "prospect_wizard", state={"_wiz_prospect": {"step": 3, "data": {
-            "empresa_nombre": "Doble Clic", "segmento": "Pyme (<=10 empleados)", "calificacion": [True] * 4, "producto": "SAVA Flow",
+            "empresa_nombre": "Doble Clic", "segmento": "Pyme (<=10 empleados)", "calificacion": [True] * 4, "producto": "SAVA Basic",
             "incluye_setup": False, "incluye_care": True, "cuotas": 1, "vendedor_id": "USR-CEO"}}})
         app.checkbox(key="wz_consent").check()
         app.button(key="wz_create").click().run()

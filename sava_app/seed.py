@@ -1,6 +1,6 @@
 """Carga inicial de los datos de la empresa (equipo, parámetros, metas, tareas, reuniones y documentos).
 
-    python -m sava_app.seed --folder "C:\\ruta\\SAVA SOFTWARE\\2026"            # vista previa, no escribe
+    python -m sava_app.seed --folder "C:\\ruta\\SAVA SOFTWARE"                 # vista previa, no escribe
     python -m sava_app.seed --folder "..." --apply                              # escribe en la base privada
 
 Fuente de verdad: los contratos CPS (nombre, contrato, área, honorarios y, si están diligenciados, correo y datos
@@ -26,24 +26,17 @@ SYSTEM_ACTOR = {"id": SYSTEM_USER_ID, "nombre": "Sistema", "email": "", "rol": "
 PERIOD = "2026-12"
 PLACEHOLDER_DOMAIN = "sava.invalid"
 
-# Plan Comercial §5 (metas de diciembre por persona): (indicador, objetivo)
+# Plan de Empresa 2026 v5.0 §9.1 (metas del 10 al 31 de diciembre por persona): (indicador, objetivo).
+# Equipo vigente desde el 9-dic-2026: Alejandro (002) y Salomé (005); los demás contratos ya no están vigentes.
 GOALS = {
-    "004": [("Contactos", 15), ("Diagnósticos", 5), ("Propuestas", 2), ("Cierres", 1)],   # Sebastián
-    "006": [("Contactos", 15), ("Diagnósticos", 5), ("Propuestas", 2), ("Cierres", 1)],   # Isabela
-    "005": [("Contactos", 12), ("Diagnósticos", 4), ("Propuestas", 2), ("Cierres", 1), ("Publicaciones", 8)],  # Salomé (2/semana)
-    "002": [("Contactos", 10), ("Diagnósticos", 4), ("Propuestas", 2), ("Cierres", 1)],   # Alejandro
-    "003": [("Contactos", 5), ("Publicaciones", 12), ("Entregables", 1)],                  # Karen (3/semana + 1 video demo)
-    "001": [("Entregables", 4)],                                                           # Juan Diego (4 demos/programas)
-    "LEADER": [("Contactos", 3)],                                                          # Joseph (3 contactos con aliados)
+    "002": [("Contactos", 25), ("Diagnósticos", 8), ("Propuestas", 3), ("Cierres", 1)],   # Alejandro (la licencia, con Joseph)
+    "005": [("Contactos", 20), ("Diagnósticos", 6), ("Propuestas", 3), ("Cierres", 1), ("Publicaciones", 8)],  # Salomé (15 + 5 por redes; 2/semana)
+    "LEADER": [("Contactos", 15), ("Diagnósticos", 6), ("Propuestas", 2), ("Cierres", 2)],  # Joseph (aliados y referidos)
 }
-# Plan de Empresa §6.2 (primeros 15 días de cada integrante)
+# Plan de Empresa v5.0 §9.3 (primeras entregas del reajuste del equipo)
 KICKOFF_TASKS = {
-    "004": "Lista de 15 empresas de más de 10 empleados en Buga, Tuluá y Cali, con contacto y por qué califican",
-    "006": "Lista de 15 pymes con inventario físico, cargadas en el CRM",
-    "005": "3 publicaciones y una pieza de WhatsApp con los dos planes",
-    "003": "Calendario de contenido de diciembre y un video corto de demo para TikTok y LinkedIn",
-    "002": "Guion de demo de 20 minutos y lista de chequeo de instalación",
-    "001": "Demo de SAVA Stock que se pueda personalizar con los productos de un prospecto en 48 horas",
+    "002": "Recibir los prospectos de empresas que llevaba Sebastián, guion de demo de 20 minutos y lista de chequeo de instalación",
+    "005": "Campaña de SAVA NFC en Instagram (sin precios en la pieza) y las publicaciones del kit diario hasta el 18 de diciembre",
 }
 KICKOFF_DUE = "2026-12-11"
 # Plan Comercial §11 / Plan de Empresa §7: dos sesiones al mes (el horario exacto no está en los planes: se ajusta en el calendario)
@@ -51,14 +44,19 @@ SESSIONS = (("EVT-SESION-2026-12-12", "Sesión de mitad de mes", "2026-12-12T09:
              "Revisión del embudo frente a la meta (20 diagnósticos y 8 propuestas)."),
             ("EVT-SESION-2026-12-29", "Sesión de fin de mes", "2026-12-29T09:00", "2026-12-29T11:00",
              "Cierre del mes: ventas cobradas, comisiones y reserva."))
-# (archivo relativo, visibilidad)
+# (archivo relativo a la carpeta «SAVA SOFTWARE», visibilidad). Estructura de la carpeta desde el 9-dic-2026.
 COMPANY_DOCS = (
-    ("SAVA SOFTWARE - Plan Comercial y Meta Diciembre 2026.docx", DOC_TEAM), ("SAVA SOFTWARE - Plan Comercial y Meta Diciembre 2026.pdf", DOC_TEAM),
-    ("SAVA SOFTWARE - Brochure 2026.docx", DOC_TEAM), ("SAVA SOFTWARE - Brochure 2026.pdf", DOC_TEAM),
-    ("SAVA - Plantilla Contrato de Prestación de Servicios 2026.docx", DOC_TEAM), ("SAVA - Plantilla Contrato de Prestación de Servicios 2026.pdf", DOC_TEAM),
-    ("SAVA SOFTWARE - Plan de Empresa 2026.docx", DOC_LEADER), ("SAVA SOFTWARE - Plan de Empresa 2026.pdf", DOC_LEADER),
-    ("SAVA - Modelo Financiero 2026.xlsx", DOC_LEADER), ("SAVA - Modelo Financiero 2026.pdf", DOC_LEADER),
+    ("02 Para clientes/SAVA SOFTWARE - Portafolio de Servicios 2026.docx", DOC_TEAM),
+    ("02 Para clientes/SAVA SOFTWARE - Portafolio de Servicios 2026.pdf", DOC_TEAM),
+    ("02 Para clientes/SAVA SOFTWARE - Folleto 2026.pdf", DOC_TEAM),
+    ("03 Contratos/SAVA - Plantilla Contrato de Prestación de Servicios 2026.docx", DOC_TEAM),
+    ("03 Contratos/SAVA - Plantilla Contrato de Prestación de Servicios 2026.pdf", DOC_TEAM),
+    ("01 Empresa/SAVA SOFTWARE - Plan de Empresa 2026.docx", DOC_LEADER), ("01 Empresa/SAVA SOFTWARE - Plan de Empresa 2026.pdf", DOC_LEADER),
+    ("01 Empresa/SAVA - Modelo Financiero 2026.xlsx", DOC_LEADER), ("01 Empresa/SAVA - Modelo Financiero 2026.pdf", DOC_LEADER),
+    ("01 Empresa/SAVA SOFTWARE - Historial 2025-2026.docx", DOC_LEADER),
 )
+# Carpeta de contratos: la actual («03 Contratos») o la anterior («Contratos 2026» dentro de la carpeta 2026).
+CONTRACT_DIRS = ("03 Contratos", "Contratos 2026")
 MAX_DOC_BYTES = 5 * 1024 * 1024
 
 
@@ -71,11 +69,21 @@ def user_id_for(number):
     return f"USR-CPS{number}"
 
 
+def contracts_dir(folder):
+    """Carpeta de contratos dentro de ``folder`` (la primera de ``CONTRACT_DIRS`` que exista)."""
+    return next((Path(folder) / name for name in CONTRACT_DIRS if (Path(folder) / name).is_dir()), Path(folder) / CONTRACT_DIRS[0])
+
+
+def contract_files(folder, pattern):
+    """Contratos que cumplen ``pattern``, sin las copias marcadas como «original del contratista»."""
+    return sorted(p for p in contracts_dir(folder).glob(pattern) if "original" not in p.stem.lower())
+
+
 def read_contracts(folder):
-    """Datos de cada contrato CPS (carpeta «Contratos 2026»): nombre, área, inicio y, si existen, correo y datos personales."""
+    """Datos de cada contrato CPS (carpeta «03 Contratos»): nombre, área, inicio y, si existen, correo y datos personales."""
     from docx import Document
     out = []
-    for path in sorted((Path(folder) / "Contratos 2026").glob("SAVA - Contrato 00*.docx")):
+    for path in contract_files(folder, "SAVA - Contrato 00*.docx"):
         match = re.search(r"Contrato (\d{3}) - ", path.name)
         if not match:
             continue
@@ -116,14 +124,14 @@ def document_rows(folder, leader_id, stamp):
             continue
         doc_id = f"DOC-EMP-{index:02d}"
         rows.append({
-            "doc_id": doc_id, "venta_id": "", "tipo_documento": visibility, "nombre_archivo": name,
-            "ruta_repo_privado": f"documentos/institucional/{doc_id}__{safe_name(name)}",
+            "doc_id": doc_id, "venta_id": "", "tipo_documento": visibility, "nombre_archivo": path.name,
+            "ruta_repo_privado": f"documentos/institucional/{doc_id}__{safe_name(path.name)}",
             "tamano_kb": max(1, -(-path.stat().st_size // 1024)), "subido_por_id": leader_id, "fecha_subida": stamp,
             "notas": "Carga inicial de la empresa", "_local": path,
         })
     for number in ("001", "002", "003", "004", "005", "006"):
         for ext in ("docx", "pdf"):
-            matches = list((Path(folder) / "Contratos 2026").glob(f"SAVA - Contrato {number} - *.{ext}"))
+            matches = contract_files(folder, f"SAVA - Contrato {number} - *.{ext}")
             if not matches:
                 continue
             path = matches[0]

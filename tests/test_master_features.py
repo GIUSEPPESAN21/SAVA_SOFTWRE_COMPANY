@@ -436,7 +436,8 @@ class ProposalAndInsightsTests(unittest.TestCase):
         self.assertEqual(rules.sale_values(p, "SAVA Stock (Suscripción)", True, False), (1_350_000, 90_000, True))
         self.assertEqual(rules.sale_values(p, "SAVA Stock (Licencia)", True, False), (4_000_000, 0.0, False))  # v4.0: Setup incluido
         self.assertEqual(rules.sale_values(p, "SAVA Stock (Licencia)", True, True), (4_000_000, 90_000, False))
-        self.assertEqual(rules.sale_values(p, "SAVA Flow", False, False), (800_000, 90_000, True))
+        self.assertEqual(rules.sale_values(p, "SAVA Basic", False, False), (350_000, 90_000, True))
+        self.assertNotIn("SAVA Flow", rules.CARE_REQUIRED_PRODUCTS)  # SAVA Flow salió del portafolio (Plan de Empresa v5.0)
 
     def test_streak_mrr_funnel_and_badges(self):
         wb = base_workbook()

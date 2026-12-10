@@ -15,7 +15,7 @@ from sava_app.schema import (
 from sava_app.ui import active_users, attempt, cop, pending_id, person_name, sale_label, today
 
 WIZARD = "_wiz_prospect"
-OFFERED_PRODUCTS = tuple(p for p in SALE_PRODUCTS if p != "SAVA Flow")  # SAVA Flow está en pausa (Plan de Empresa v4.0)
+OFFERED_PRODUCTS = SALE_PRODUCTS  # portafolio vigente (Plan de Empresa v5.0): Stock, Basic, Setup, Care y NFC
 
 
 def _parameters(ctx):
