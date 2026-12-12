@@ -82,7 +82,7 @@ def compute_live(workbook, user, today=None):
             live["liquidacion"] = {"filas": mine, "resumen": {}, "advertencias": [], "detalle": []}
     except payroll.PayrollError as exc:
         live["error"] = str(exc)
-    live["metas"] = payroll.goal_progress(workbook, period, None if is_leader(user) else user["id"])
+    live["metas"] = payroll.goal_progress(workbook, period, None if is_leader(user) else user["id"], today)
     return live
 
 

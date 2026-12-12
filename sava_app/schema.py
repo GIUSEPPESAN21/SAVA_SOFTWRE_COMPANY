@@ -336,25 +336,89 @@ def create_empty_workbook():
     return serialize_workbook(empty_frames())
 
 
-def load_workbook_bytes(content):
+def _read_engines():
+    """Lectores de Excel en orden de preferencia: calamine (Rust, ~5 veces más rápido) y openpyxl como respaldo.
+
+    Ambos devuelven los mismos valores y tipos para el contrato (texto, números, fechas, booleanos); lo comprueba
+    ``tests/test_fast_io.py``. Si ``python-calamine`` no está instalado, se usa solo openpyxl, como antes.
+    """
     try:
-        return pd.read_excel(BytesIO(content), sheet_name=None, dtype=object, engine="openpyxl")
-    except Exception as exc:
-        raise ValueError(f"No se pudo leer el archivo Excel: {type(exc).__name__}") from exc
+        import python_calamine  # noqa: F401
+    except ImportError:
+        return ("openpyxl",)
+    return ("calamine", "openpyxl")
+
+
+READ_ENGINES = _read_engines()
+
+
+def load_workbook_bytes(content, engines=None):
+    last = None
+    for engine in engines or READ_ENGINES:
+        try:
+            return pd.read_excel(BytesIO(content), sheet_name=None, dtype=object, engine=engine)
+        except Exception as exc:  # un lector que falla cede al siguiente; el error final es el del último
+            last = exc
+    raise ValueError(f"No se pudo leer el archivo Excel: {type(last).__name__}") from last
+
+
+def _excel_value(value):
+    """Valor de una celda tal como lo escribiría pandas: vacíos -> None, Timestamp -> datetime, numpy -> Python."""
+    if value is None or value is pd.NaT:
+        return None
+    if isinstance(value, float) and math.isnan(value):
+        return None
+    if isinstance(value, pd.Timestamp):
+        return value.to_pydatetime()
+    if hasattr(value, "item") and not isinstance(value, (str, bytes)):  # escalares de numpy (int64, float64, bool_)
+        value = value.item()
+        return None if isinstance(value, float) and math.isnan(value) else value
+    try:
+        if pd.isna(value):
+            return None
+    except (TypeError, ValueError):
+        pass
+    return value
 
 
 def serialize_workbook(workbook):
-    """Serializa EXACTAMENTE las ocho hojas del contrato, en orden y sin columnas extra."""
+    """Serializa EXACTAMENTE las hojas del contrato, en orden y sin columnas extra.
+
+    Usa el modo de solo escritura de openpyxl (más rápido que ``DataFrame.to_excel``) y guarda como TEXTO todo valor que
+    empiece por «=»: antes se guardaba como fórmula sin resultado y al releer el libro quedaba vacío (se perdía lo escrito).
+    """
+    from openpyxl import Workbook
+    from openpyxl.cell import WriteOnlyCell
+    from openpyxl.styles import Font
+
+    book = Workbook(write_only=True)
+    bold = Font(bold=True)
+    for sheet_name, columns in SHEET_SCHEMAS.items():
+        frame = workbook.get(sheet_name)
+        if frame is not None and list(frame.columns) != columns:
+            raise ValueError(f"{sheet_name}: encabezados esperados {columns}; recibidos {list(frame.columns)}.")
+        sheet = book.create_sheet(sheet_name)
+        header = []
+        for column in columns:
+            cell = WriteOnlyCell(sheet, value=column)
+            cell.font = bold
+            header.append(cell)
+        sheet.append(header)
+        if frame is None:
+            continue
+        for record in frame.itertuples(index=False, name=None):
+            row = []
+            for value in record:
+                value = _excel_value(value)
+                if isinstance(value, str) and value.startswith("="):
+                    cell = WriteOnlyCell(sheet, value=value)
+                    cell.data_type = "s"  # texto literal, nunca fórmula
+                    row.append(cell)
+                else:
+                    row.append(value)
+            sheet.append(row)
     output = BytesIO()
-    with pd.ExcelWriter(output, engine="openpyxl") as writer:
-        for sheet_name, columns in SHEET_SCHEMAS.items():
-            frame = workbook.get(sheet_name)
-            frame = pd.DataFrame(columns=columns) if frame is None else frame.copy()
-            if list(frame.columns) != columns:
-                raise ValueError(
-                    f"{sheet_name}: encabezados esperados {columns}; recibidos {list(frame.columns)}."
-                )
-            frame.to_excel(writer, sheet_name=sheet_name, index=False)
+    book.save(output)
     return output.getvalue()
 
 

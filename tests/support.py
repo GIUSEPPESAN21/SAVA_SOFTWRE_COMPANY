@@ -97,9 +97,10 @@ def _event(event_id, kind, title, sale_id, owner):
 
 
 class Response(io.BytesIO):
-    def __init__(self, value, status=200):
+    def __init__(self, value, status=200, headers=None):
         super().__init__(json.dumps(value).encode("utf-8"))
         self.status = status
+        self.headers = headers or {}
 
 
 def http_error(url, code, headers=None):
@@ -119,6 +120,7 @@ class FakeGitHub:
             self.files[WORKBOOK_PATH] = workbook_bytes
         self.requests = []   # (método, ruta, rama, sha enviado)
         self.puts = 0
+        self.not_modified = 0  # respuestas 304 (petición condicional con ETag, sin cambios)
         self.on_put = []     # callables ejecutados antes de resolver un PUT (simulan otra persona escribiendo)
         self.put_faults = []  # "timeout_not_applied" | "timeout_applied" | 429 | 422 | 401 | 403 | 500
 
@@ -153,8 +155,13 @@ class FakeGitHub:
             if query.get("ref", [None])[0] != self.branch or file_path not in self.files:
                 raise http_error(request.full_url, 404)
             content = self.files[file_path]
+            etag = f'"{git_blob_sha(content)}"'
+            if request.get_header("If-none-match") == etag:  # urllib normaliza el nombre de la cabecera
+                self.not_modified += 1
+                raise http_error(request.full_url, 304)
             inline = base64.encodebytes(content).decode() if len(content) <= self.inline_limit else ""
-            return Response({"content": inline, "encoding": "base64" if inline else "none", "sha": git_blob_sha(content)})
+            return Response({"content": inline, "encoding": "base64" if inline else "none", "sha": git_blob_sha(content)},
+                            headers={"ETag": etag})
         payload = json.loads(request.data.decode("utf-8"))
         self.requests.append(("PUT", file_path, payload.get("branch"), payload.get("sha")))
         self.puts += 1

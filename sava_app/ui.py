@@ -68,7 +68,8 @@ def period_label(period):
 def attempt(ctx, operation, clear=None, ok=None):
     """Ejecuta una escritura mostrando errores legibles; invalida la caché si tuvo éxito."""
     try:
-        result = operation()
+        with st.spinner("Guardando…"):  # la escritura va a GitHub: se ve que está en curso y no se pulsa dos veces
+            result = operation()
     except auth.AccessError as exc:
         st.error(str(exc))
     except (StoreError, DataError) as exc:

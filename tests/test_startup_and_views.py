@@ -507,6 +507,15 @@ class DecemberScenarioTests(unittest.TestCase):
         self.assertIn("Isabela", team)
         self.assertNotIn("$2b$", team)
 
+    def test_goals_show_pace_and_what_is_left_per_business_day(self):
+        # Isabela: 15 contactos en diciembre y 0 reportados al domingo 20 -> atrasada; quedan 8 días hábiles (el 25 es festivo).
+        mine = rendered_text(self.open_section("isabela", "Mi día"))
+        self.assertIn("Atrasada", mine)
+        self.assertIn("Faltan 15 · 2 por día hábil", mine)
+        center = rendered_text(self.open_section("ceo", "Centro de mando", {"cc_view": "Ventas y metas"}))
+        self.assertIn("1 atrasada", center)
+        self.assertIn("Isabela", center)
+
     def test_leader_registers_payment_and_sale_balance_updates(self):
         from datetime import date
         from sava_app import actions

@@ -17,10 +17,19 @@ Todos los porcentajes y tarifas salen de ``0_Parametros``; sin ellos no se calcu
 """
 from collections import defaultdict
 
+from sava_app import goals as goal_pace
 from sava_app.rules import parameter_number, read_parameters, split_exact
 from sava_app.schema import (
-    CLOSED_STAGES, COMMISSIONABLE_CONCEPTS, NON_PROGRAM_PRODUCTS, ROLE_EMPLOYEE, normalize_role, text, to_number, truthy,
+    CLOSED_STAGES, COMMISSIONABLE_CONCEPTS, NON_PROGRAM_PRODUCTS, ROLE_EMPLOYEE, normalize_role, text, to_number, today_cot, truthy,
 )
+
+# Parámetro opcional por mes: día en que arrancan las metas de ese mes (p. ej. «metas.dia_inicio.2026-12» = 10 porque
+# el plan de diciembre corre del 10 al 31). Sin él, el ritmo se mide desde el día 1.
+GOAL_START_PREFIX = "metas.dia_inicio."
+
+
+def goal_start_key(period):
+    return f"{GOAL_START_PREFIX}{period}"
 
 REQUIRED_PAYROLL_KEYS = (
     "comision.cerrador_1_2_pct", "comision.bono_grupal_1_2_pct", "comision.cerrador_3_mas_pct",
@@ -170,8 +179,14 @@ def month_tier_status(workbook, period):
     return {"cierres": count, "escalon": 1 if count < 3 else 2, "faltan_para_escalon_2": max(0, 3 - count)}
 
 
-def goal_progress(workbook, period, user_id=None):
-    """Metas del mes por persona. 'Cierres' y 'Ventas (COP)' se calculan solos; el resto lo reporta cada persona."""
+def goal_progress(workbook, period, user_id=None, today=None):
+    """Metas del mes por persona. 'Cierres' y 'Ventas (COP)' se calculan solos; el resto lo reporta cada persona.
+
+    Cada fila trae además su ritmo (``goals.pace``): estado, lo esperado a hoy, lo que falta, cuánto por día hábil
+    y la proyección al cierre del mes.
+    """
+    today = today or today_cot()
+    start_day = to_number(read_parameters(workbook["0_Parametros"]).get(goal_start_key(period))) or 1
     metas = workbook["9_Metas"]
     ventas, pagos = workbook["2_Clientes_Ventas"], workbook["8_Pagos"]
     names = {text(u["user_id"]): text(u["nombre_completo"]) for _, u in workbook["1_Usuarios"].iterrows()}
@@ -189,8 +204,11 @@ def goal_progress(workbook, period, user_id=None):
             done = float(sum((to_number(pg["monto_cop"]) or 0.0) for _, pg in pagos.iterrows()
                              if text(pg["venta_id"]) in mine and month_of(pg["fecha_pago"]) == period
                              and text(pg["concepto"]) in COMMISSIONABLE_CONCEPTS))
+        rhythm = goal_pace.pace(target, done, period, today, start_day)
         rows.append({"meta_id": text(meta["meta_id"]), "user_id": owner, "Persona": names.get(owner, owner),
                      "Indicador": indicator, "Objetivo": target, "Logrado": done,
                      "Avance %": round(100 * done / target) if target else 0,
-                     "automatico": indicator in ("Cierres", "Ventas (COP)")})
+                     "automatico": indicator in ("Cierres", "Ventas (COP)"),
+                     "Ritmo": rhythm["estado"], "Esperado": rhythm["esperado"], "Faltan": rhythm["faltan"],
+                     "Por día": rhythm["por_dia"], "Proyección": rhythm["proyeccion"], "Días restantes": rhythm["dias_restantes"]})
     return rows

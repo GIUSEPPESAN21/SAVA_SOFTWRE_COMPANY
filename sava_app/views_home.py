@@ -5,6 +5,7 @@ import pandas as pd
 import streamlit as st
 
 from sava_app import editors, agenda, auth, dialogs, insights, ledger, rules, tables, theme
+from sava_app import goals as goal_rules
 from sava_app.schema import COT, text, to_number
 from sava_app.ui import view_switch, cop, kpi_row, long_date, period_label, person_name, today
 
@@ -116,6 +117,7 @@ def command_center(ctx):
             else:
                 st.caption("La gráfica aparece cuando haya al menos dos meses con ventas.")
         theme.section("Metas del equipo", "edita objetivos y avances aquí mismo")
+        _goal_focus(live.get("metas", []))
         editors.goals_editor(ctx, live.get("metas", []), "goals_home")
     if view_cc_view == "Equipo y actividad":
         left, right = st.columns([5, 3])
@@ -125,6 +127,18 @@ def command_center(ctx):
         with right:
             theme.section("Actividad reciente", "lo último que pasó")
             _activity(ctx)
+
+
+def _goal_focus(goals, mine=False):
+    """Conteo de metas por ritmo y, si hay alguna atrasada o en riesgo, la que más pide acción hoy."""
+    strip = tables.goal_status_html(goals)
+    if strip:
+        st.markdown(strip, unsafe_allow_html=True)
+    for row in goal_rules.attention(goals, limit=1 if mine else 2):
+        who = "" if mine else f"{row.get('Persona', '')}: "
+        level = "error" if row["Ritmo"] == goal_rules.BEHIND else "warning"
+        theme.alert_card(level, f"{who}{row['Indicador']} {row['Ritmo'].lower()}", goal_rules.next_step_text(row) + (
+            f". {goal_rules.projection_text(row)}" if goal_rules.projection_text(row) else ""))
 
 
 def _activity(ctx):
@@ -170,7 +184,8 @@ def my_day(ctx):
             theme.empty_state("Sin tareas pendientes", "Disfruta el día o crea una tarea con «Nueva tarea».", "🎉")
         goals = live.get("metas", [])
         if goals:
-            theme.section("Mis metas del mes")
+            theme.section("Mis metas del mes", "ritmo calculado con los días hábiles que quedan")
+            _goal_focus(goals, mine=True)
             tables.goal_table(goals, with_person=False)
     with right:
         _upcoming(ctx, days=7, title="Mi agenda")

@@ -6,7 +6,7 @@ import streamlit as st
 
 from sava_app import actions, auth, catalog, dialogs, editors, insights, monthly, payroll, personal, rules, tables, theme
 from sava_app.crypto import PERSONAL_FIELDS, CryptoError
-from sava_app.data import DataError, append_unique, replace_values, verify_log_chain, write_audit, write_change
+from sava_app.data import DataError, append_unique, replace_values, upsert_row, verify_log_chain, write_audit, write_change
 from sava_app.schema import (
     SCHEMA_VERSION, META_INDICATORS, serialize_workbook, text, to_number, truthy,
 )
@@ -451,5 +451,27 @@ def _goals_admin(ctx):
                         ctx.store, user, "9_Metas", lambda f: append_unique(f, "meta_id", row), "definir meta", meta_id,
                         f"{indicator} {period}", check=lambda s, f: auth.check_leader(f)), clear="meta", ok="Meta guardada"):
                     st.rerun()
-    goals = payroll.goal_progress(data, today().strftime("%Y-%m"))
+    _goal_start(ctx)
+    goals = payroll.goal_progress(data, today().strftime("%Y-%m"), today=today())
+    strip = tables.goal_status_html(goals)
+    if strip:
+        st.markdown(strip, unsafe_allow_html=True)
     editors.goals_editor(ctx, goals, "goals_admin")
+
+
+def _goal_start(ctx):
+    """Día en que arrancan las metas del mes (el ritmo se mide desde ahí). Se guarda en 0_Parametros por mes."""
+    period = today().strftime("%Y-%m")
+    key = payroll.goal_start_key(period)
+    current = int(to_number(rules.read_parameters(ctx.data["0_Parametros"]).get(key)) or 1)
+    with st.expander(f"Ritmo de las metas: este mes se mide desde el día {current}"):
+        st.caption("Si el plan del mes empezó después del día 1 (por ejemplo, del 10 al 31), pon aquí ese día para que el "
+                   "ritmo esperado no marque atrasos que no existen. Cuentan los días hábiles (lunes a viernes, sin festivos fijos).")
+        with st.form(form_key("goal_start")):
+            day = st.number_input("Las metas de este mes arrancan el día", min_value=1, max_value=31, value=current, step=1)
+            if st.form_submit_button("Guardar día de inicio"):
+                row = {"clave": key, "valor": str(int(day)), "descripcion": f"Día en que arrancan las metas de {period} (ritmo)"}
+                if attempt(ctx, lambda: write_change(
+                        ctx.store, ctx.user, "0_Parametros", lambda f: upsert_row(f, "clave", key, row), "ajustar inicio de metas", key,
+                        f"desde el día {int(day)}", check=lambda s, f: auth.check_leader(f)), clear="goal_start", ok="Día de inicio guardado"):
+                    st.rerun()

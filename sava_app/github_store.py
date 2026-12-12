@@ -53,10 +53,11 @@ class StoreError(RuntimeError):
 
 
 class WorkbookData(dict):
-    def __init__(self, sheets, sha, legacy=False):
+    def __init__(self, sheets, sha, legacy=False, etag=None):
         super().__init__(sheets)
         self.sha = sha
         self.legacy = legacy  # True si el archivo remoto está en v1 y se actualizó en memoria
+        self.etag = etag  # ETag de la respuesta de GitHub: permite preguntar «¿cambió?» sin volver a descargarlo
 
 
 class SaveResult:
@@ -107,13 +108,15 @@ class GitHubWorkbookStore:
     def _scrub(self, message):
         return str(message).replace(self._token, "***")
 
-    def _request(self, method, url, payload=None, what="recurso"):
+    def _request(self, method, url, payload=None, what="recurso", extra_headers=None, meta=None):
+        """``meta`` (dict opcional) recibe el ETag de la respuesta. Un 304 (sin cambios) devuelve ``(304, None)``."""
         headers = {
             "Accept": "application/vnd.github+json",
             "Authorization": f"Bearer {self._token}",
             "X-GitHub-Api-Version": "2022-11-28",
             "User-Agent": "SAVA-internal-workspace",
         }
+        headers.update(extra_headers or {})
         data = None
         if payload is not None:
             headers["Content-Type"] = "application/json"
@@ -122,8 +125,13 @@ class GitHubWorkbookStore:
         try:
             response = self._opener(request, timeout=20)
             with response:
+                if meta is not None:
+                    received = getattr(response, "headers", None)
+                    meta["etag"] = received.get("ETag") if hasattr(received, "get") else None
                 return response.status, json.loads(response.read().decode("utf-8"))
         except urllib.error.HTTPError as exc:
+            if exc.code == 304 and method == "GET":
+                return 304, None
             raise self._http_error(exc, what) from None
         except (urllib.error.URLError, TimeoutError, OSError) as exc:
             raise StoreError(
@@ -194,10 +202,37 @@ class GitHubWorkbookStore:
             raise StoreError(f"El archivo remoto está dañado o tiene un formato no válido ({type(exc).__name__}).") from None
 
     def load(self):
-        content, sha = self._read(self.path, "el workbook privado configurado")
+        return self._load()
+
+    def load_if_changed(self, previous):
+        """Pregunta a GitHub si el libro cambió desde ``previous`` (petición condicional con su ETag).
+
+        Si no cambió, GitHub responde 304 sin contenido (no consume el límite de solicitudes) y se devuelve ``previous``
+        tal cual: ni descarga ni lectura del Excel. Si cambió, o no hay ETag, es una carga normal.
+        """
+        etag = getattr(previous, "etag", None)
+        if not etag or getattr(previous, "legacy", False):
+            return self._load()
+        return self._load(etag=etag, previous=previous)
+
+    def _load(self, etag=None, previous=None):
+        url = f"{self._contents_url(self.path)}?ref={urllib.parse.quote(self.branch, safe='')}"
+        meta = {}
+        status, response = self._request("GET", url, what="el workbook privado configurado",
+                                         extra_headers={"If-None-Match": etag} if etag else None, meta=meta)
+        if status == 304 and previous is not None:
+            return previous
+        if status == 304 or response is None:  # 304 sin versión previa: se pide de nuevo sin condición
+            return self._load()
+        if isinstance(response, list):
+            raise StoreError("La ruta configurada es una carpeta, no un archivo.")
+        try:
+            content, sha = self._decode(response), response["sha"]
+        except (KeyError, ValueError) as exc:
+            raise StoreError(f"El archivo remoto está dañado o tiene un formato no válido ({type(exc).__name__}).") from None
         try:
             upgraded, legacy = upgrade_to_current(load_workbook_bytes(content))
-            return WorkbookData(upgraded, sha, legacy=legacy)
+            return WorkbookData(upgraded, sha, legacy=legacy, etag=meta.get("etag"))
         except ValueError as exc:
             raise StoreError(f"El workbook remoto está dañado o tiene un formato no válido: {exc}", schema=True) from None
 

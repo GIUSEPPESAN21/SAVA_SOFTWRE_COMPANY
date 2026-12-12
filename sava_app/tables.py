@@ -11,6 +11,7 @@ from html import escape
 import pandas as pd
 import streamlit as st
 
+from sava_app import goals as goal_rules
 from sava_app import theme
 from sava_app.schema import text, to_number
 
@@ -159,10 +160,14 @@ def _thousands(value):
 def goal_table(goals, with_person=True):
     """Metas del mes (lista de dicts de ``payroll.goal_progress``) como tabla rica con barra de avance."""
     rows = [{"persona": g.get("Persona", ""), "indicador": g["Indicador"], "logro": f"{_thousands(g['Logrado'])} / {_thousands(g['Objetivo'])}",
-             "avance": g["Avance %"]} for g in goals]
+             "avance": g["Avance %"], "ritmo": g.get("Ritmo", ""), "paso": goal_rules.next_step_text(g),
+             "detalle": goal_rules.projection_text(g)} for g in goals]
     columns = ([{"key": "persona", "label": "Persona", "kind": "person"}] if with_person else []) + [
-        {"key": "indicador", "label": "Indicador", "kind": "strong"}, {"key": "logro", "label": "Logrado / objetivo", "kind": "text"},
-        {"key": "avance", "label": "Avance", "kind": "progress", "tone": "info"}]
+        {"key": "indicador", "label": "Indicador", "kind": "strong", "width": "16%"},
+        {"key": "logro", "label": "Logrado / objetivo", "kind": "text", "width": "13%"},
+        {"key": "avance", "label": "Avance", "kind": "progress", "tone": "info", "width": "15%"},
+        {"key": "ritmo", "label": "Ritmo", "kind": "pill", "tones": goal_rules.STATUS_TONES, "width": "12%"},
+        {"key": "paso", "label": "Para cumplir", "kind": "stack", "width": "28%"}]
     rich_table(columns, rows, empty=("Aún no hay metas este mes", "Las define una persona líder en Administración → Metas del equipo."), icon="🎯")
 
 
@@ -476,3 +481,15 @@ def show_dataframe(frame, config=None, height=None):
 
 def as_frame(rows, columns):
     return pd.DataFrame(rows, columns=columns)
+
+
+def goal_status_html(goals):
+    """Franja con el conteo de metas por ritmo (Atrasada, En riesgo, En ritmo, Cumplida) para ver el mes de un vistazo."""
+    counts = goal_rules.summary(goals)
+    pills = [theme.pill_html(f"{counts[status]} {status.lower() if counts[status] == 1 else _plural(status)}", goal_rules.STATUS_TONES[status])
+             for status in goal_rules.STATUS_ORDER if counts.get(status)]
+    return f'<div class="sv-goal-strip">{" ".join(pills)}</div>' if pills else ""
+
+
+def _plural(status):
+    return {"Cumplida": "cumplidas", "En ritmo": "en ritmo", "En riesgo": "en riesgo", "Atrasada": "atrasadas", "Por empezar": "por empezar"}[status]

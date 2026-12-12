@@ -13,6 +13,7 @@ from math import ceil
 import streamlit as st
 
 from sava_app import actions, auth, tables
+from sava_app import goals as goal_rules
 from sava_app.data import upsert_row, cot_now, replace_values, write_change
 from sava_app.github_store import StoreError, git_blob_sha
 from sava_app.schema import text
@@ -30,7 +31,8 @@ def goals_editor(ctx, goals, state_key, with_person=True):
     reporta su avance en las metas manuales. Lo automático (ventas, cierres) se calcula solo."""
     leader, me = auth.is_leader(ctx.user), ctx.user["id"]
     rows = [{"id": g["meta_id"], "persona": g.get("Persona", ""), "indicador": g["Indicador"], "objetivo": g["Objetivo"],
-             "logrado": g["Logrado"], "avance": g["Avance %"], "auto": g["automatico"], "owner": g["user_id"]} for g in goals]
+             "logrado": g["Logrado"], "avance": g["Avance %"], "auto": g["automatico"], "owner": g["user_id"],
+             "ritmo": g.get("Ritmo", ""), "paso": goal_rules.next_step_text(g), "detalle": goal_rules.projection_text(g)} for g in goals]
 
     def can_edit(row):
         allowed = {"objetivo"} if leader else set()
@@ -42,7 +44,9 @@ def goals_editor(ctx, goals, state_key, with_person=True):
         {"key": "indicador", "label": "Indicador", "kind": "strong", "w": 2.6},
         {"key": "objetivo", "label": "Objetivo", "kind": "number", "w": 1.1, "edit": "number", "max": 1e10},
         {"key": "logrado", "label": "Logrado", "kind": "number", "w": 1.1, "edit": "number", "max": 1e10},
-        {"key": "avance", "label": "Avance", "kind": "progress", "tone": "info", "w": 1.6}] + (
+        {"key": "avance", "label": "Avance", "kind": "progress", "tone": "info", "w": 1.4},
+        {"key": "ritmo", "label": "Ritmo", "kind": "pill", "tones": goal_rules.STATUS_TONES, "w": 1.2},
+        {"key": "paso", "label": "Para cumplir", "kind": "stack", "w": 2.4}] + (
         [{"key": "_del", "label": "", "w": 0.8, "edit": "delete"}] if leader else [])
     changes = tables.inline_table(rows, columns, state_key, can_edit=can_edit,
                                   empty=("Aún no hay metas este mes", "La dirección las define en Administración → Metas del equipo."), icon="flag")
