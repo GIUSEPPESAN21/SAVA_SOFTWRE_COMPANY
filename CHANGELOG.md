@@ -1,5 +1,23 @@
 # Cambios
 
+## 2026-12-12 · Metas con ritmo, guardado más rápido y un arreglo de datos
+
+- **Metas con ritmo**: cada meta muestra si va *Cumplida*, *En ritmo*, *En riesgo*, *Atrasada* o *Por empezar*, cuánto
+  falta, cuánto toca por día hábil y la proyección al ritmo actual. Los días hábiles son lunes a viernes sin los festivos
+  de fecha fija de Colombia (1-ene, 1-may, 20-jul, 7-ago, 8-dic, 25-dic), en hora de Bogotá. La lógica vive en
+  `sava_app/goals.py` (sin Streamlit) y la usan Mi día, Centro de mando → «Ventas y metas» y Administración → Metas.
+- **Inicio de las metas del mes**: nuevo parámetro `metas.dia_inicio.<AAAA-MM>` (Administración → Metas del equipo →
+  «Las metas de este mes arrancan el día»). La carga inicial deja diciembre de 2026 en el día 10, como dice el plan.
+  Sin parámetro, el mes arranca el día 1.
+- **Lectura del libro ~6 veces más rápida**: se lee con `python-calamine` (nuevo requisito) y, si no está, con openpyxl
+  como antes. La escritura usa openpyxl en modo `write_only` (−32 % en un libro de 4.500 filas).
+- **Menos descargas**: al vencer la caché de 30 s la app pregunta a GitHub con `If-None-Match`; si el libro no cambió
+  (304) reutiliza el que ya tiene, sin descargarlo ni volver a leerlo.
+- **Arreglo de pérdida de datos**: un texto que empezaba por «=» (por ejemplo una nota «=pendiente») se guardaba como
+  fórmula sin valor y volvía vacío. Ahora se guarda como texto.
+- Al guardar aparece «Guardando…» mientras la app escribe en GitHub.
+- 324 pruebas pasan (antes 302); `ruff check .` limpio.
+
 ## 2026-12-09 · Portafolio del Plan de Empresa v5.0
 
 - **SAVA Flow sale del portafolio**: ya no existe como producto (antes estaba «en pausa»). Se quitó de la lista de productos,

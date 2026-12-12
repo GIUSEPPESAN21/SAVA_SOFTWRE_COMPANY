@@ -27,6 +27,7 @@ PERIOD = "2026-12"
 PLACEHOLDER_DOMAIN = "sava.invalid"
 
 # Plan de Empresa 2026 v5.0 §9.1 (metas del 10 al 31 de diciembre por persona): (indicador, objetivo).
+GOALS_START_DAY = 10
 # Equipo vigente desde el 9-dic-2026: Alejandro (002) y Salomé (005); los demás contratos ya no están vigentes.
 GOALS = {
     "002": [("Contactos", 25), ("Diagnósticos", 8), ("Propuestas", 3), ("Cierres", 1)],   # Alejandro (la licencia, con Joseph)
@@ -160,6 +161,11 @@ def apply_to_sheets(sheets, contracts, docs, key, stamp):
         if param_key not in present:
             params = append_unique(params, "clave", {"clave": param_key, "valor": value, "descripcion": description})
             summary["parametros"] += 1
+    start_key = f"metas.dia_inicio.{PERIOD}"  # el plan de diciembre corre del 10 al 31: el ritmo se mide desde el 10
+    if start_key not in present:
+        params = append_unique(params, "clave", {"clave": start_key, "valor": str(GOALS_START_DAY),
+                                                 "descripcion": f"Día en que arrancan las metas de {PERIOD} (ritmo)"})
+        summary["parametros"] += 1
     sheets["0_Parametros"] = params
 
     if not text(leader["area"]):

@@ -199,6 +199,7 @@ hr { border-color:var(--line); }
 .sv-step span.on { background:linear-gradient(90deg,#1E3660,#3A5D99); }
 
 .sv-badge, .sv-pill { display:inline-flex; align-items:center; gap:6px; font-size:.75rem; font-weight:700; padding:3px 11px; border-radius:999px; white-space:nowrap; border:1px solid transparent; }
+.sv-goal-strip { display:flex; flex-wrap:wrap; gap:8px; margin:2px 0 12px; }
 .sv-section { display:flex; align-items:center; gap:14px; margin:1.5rem 0 .7rem 0; }
 .sv-section h3 { margin:0 !important; font-size:1rem !important; font-weight:800 !important; white-space:nowrap; }
 .sv-section .rule { flex:1; height:1px; background:linear-gradient(90deg,var(--line2),transparent); }
