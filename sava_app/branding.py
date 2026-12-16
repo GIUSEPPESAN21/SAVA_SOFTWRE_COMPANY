@@ -20,7 +20,11 @@ def load_logo():
 
 LOGO_WHITE_PATH = ASSET_DIRECTORY / "logo-sava-blanco.png"
 MARK_WHITE_PATH = ASSET_DIRECTORY / "colibri-blanco.png"
-TAGLINE = "Controla tu inventario. Vende más. Sin complicarte."
+LEMA = "SAVA lleva la tecnología a tu negocio para hacerlo crecer"
+TAGLINE = LEMA
+WEB = "https://savasoftware.streamlit.app"
+WHATSAPP = "573222074527"
+INSTAGRAM = "https://www.instagram.com/savasoftware"
 
 
 def data_uri(path):

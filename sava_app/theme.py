@@ -11,7 +11,7 @@ from html import escape
 
 import streamlit as st
 
-from sava_app.branding import LOGO_WHITE_PATH, MARK_WHITE_PATH, TAGLINE, data_uri
+from sava_app.branding import INSTAGRAM, LEMA, LOGO_WHITE_PATH, MARK_WHITE_PATH, TAGLINE, WEB, WHATSAPP, data_uri
 
 BRAND = {"navy": "#1E3660", "ink": "#18202A", "navy_light": "#3A5D99", "soft": "#E7ECF5"}
 
@@ -160,7 +160,7 @@ hr { border-color:var(--line); }
 [data-testid="stSidebar"] [data-baseweb="select"] > div { background:rgba(255,255,255,.09) !important; border-color:rgba(255,255,255,.16) !important; }
 [data-testid="stSidebar"] [data-baseweb="select"] input { color:#EAF0FC !important; background:transparent !important; border:none !important; }
 .sv-side-logo { padding:6px 4px 14px 4px; }
-.sv-side-logo img { width:170px; }
+.sv-side-logo img { width:190px; }
 .sv-user { display:flex; align-items:center; gap:12px; padding:12px; border-radius:12px; background:rgba(255,255,255,.08); border:1px solid rgba(255,255,255,.12); margin:4px 0 14px 0; }
 .sv-avatar { width:40px; height:40px; border-radius:12px; display:grid; place-items:center; font-weight:800; color:#fff; flex:none; background:linear-gradient(135deg,#3A5D99,#7C3AED); }
 .sv-user .n { color:#fff !important; font-weight:700; font-size:.875rem; line-height:1.2; }
@@ -204,7 +204,14 @@ hr { border-color:var(--line); }
 .sv-section h3 { margin:0 !important; font-size:1rem !important; font-weight:800 !important; white-space:nowrap; }
 .sv-section .rule { flex:1; height:1px; background:linear-gradient(90deg,var(--line2),transparent); }
 .sv-section span.note { color:var(--muted); font-size:.8125rem; white-space:nowrap; }
-.sv-foot { text-align:center; color:var(--faint); font-size:.75rem; margin-top:3rem; }
+.sv-foot { text-align:center; color:var(--faint); font-size:.8rem; margin-top:3rem; line-height:1.6; }
+.sv-foot b { color:var(--ink, #0F172A); }
+.sv-foot .lema { display:block; font-size:.9rem; font-weight:600; }
+.sv-foot a { text-decoration:none !important; font-weight:600; }
+.sv-foot .btns { display:flex; gap:8px; justify-content:center; flex-wrap:wrap; margin-top:8px; }
+.sv-foot .btns a { color:#fff !important; padding:6px 14px; border-radius:999px; font-size:.78rem; }
+.sv-foot .btns a.wa { background:#1FA855; }
+.sv-foot .btns a.ig { background:linear-gradient(135deg,#F58529,#DD2A7B 50%,#8134AF); }
 .sv-empty { text-align:center; padding:34px 18px; border:1.5px dashed var(--line2); border-radius:var(--r-lg); background:var(--surface2); color:var(--muted); }
 .sv-empty .big { font-size:2rem; }
 .sv-empty b { display:block; color:var(--ink); margin:6px 0 2px 0; }
@@ -627,4 +634,14 @@ def login_hero(headline=None):
 
 
 def footer():
-    st.markdown('<div class="sv-foot">SAVA SOFTWARE · Buga, Valle del Cauca · Hecho a la medida de tu negocio</div>', unsafe_allow_html=True)
+    st.markdown(footer_html(), unsafe_allow_html=True)
+
+
+def footer_html():
+    """Pie de SAVA: nombre, lema, enlace y botones directos a WhatsApp e Instagram."""
+    return (
+        f'<div class="sv-foot"><b>SAVA SOFTWARE</b> · Buga, Valle del Cauca<span class="lema">{escape(LEMA)}</span>'
+        f'<a href="{WEB}" target="_blank" rel="noopener noreferrer">savasoftware.streamlit.app</a>'
+        f'<div class="btns"><a class="wa" href="https://wa.me/{WHATSAPP}" target="_blank" rel="noopener noreferrer">WhatsApp</a>'
+        f'<a class="ig" href="{INSTAGRAM}" target="_blank" rel="noopener noreferrer">Instagram</a></div></div>'
+    )
