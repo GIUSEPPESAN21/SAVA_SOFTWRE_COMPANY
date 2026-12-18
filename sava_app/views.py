@@ -23,6 +23,7 @@ from sava_app.schema import (
 from sava_app.ui import (
     Context, attempt, authorize_fresh, cop, form_key, kpi_row, page_actions, pending_id, view_switch, person_name, sale_label, today,
 )
+from sava_app.views_goal import company_goal_view
 from sava_app.views_home import command_center, my_day, render_search
 from sava_app.views_master import admin_view, audit_view, payroll_view, team_view
 from sava_app.views_sales import sales_view
@@ -140,6 +141,7 @@ def tasks_view(ctx):
                 for _, task in in_state.iterrows():
                     _task_card(ctx, task, state, users, sales)
     if view_tk_view == "Metas":
+        company_goal_view(ctx)
         theme.section("Metas del mes", "«Cierres» y «Ventas (COP)» se calculan solas")
         _monthly_goals(ctx)
         theme.section("Mis objetivos personales", "texto libre, solo tú y la dirección")
