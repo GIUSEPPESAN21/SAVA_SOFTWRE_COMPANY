@@ -20,10 +20,10 @@ def audit_view(ctx):
     log = data["7_Log_Trazabilidad"].copy()
     st.caption("Registro de todo lo que hace cada persona. Cada fila queda encadenada con un hash: editar o borrar filas se DETECTA "
                "(no se impide: quien tenga permiso de escritura en el repositorio privado podría recalcular la cadena).")
+    names = {text(r["user_id"]): text(r["nombre_completo"]) for _, r in users.iterrows()}
     view_aud_view = view_switch(["Bitácora", "Actividad por persona", "Integridad"], "aud_view")
     if view_aud_view == "Bitácora":
         left, middle, right = st.columns(3)
-        names = {text(r["user_id"]): text(r["nombre_completo"]) for _, r in users.iterrows()}
         who = left.multiselect("Persona", list(names), format_func=lambda v: names.get(v, v))
         modules = sorted({text(v) for v in log["modulo"] if text(v)})
         what = middle.multiselect("Módulo", modules)
