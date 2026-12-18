@@ -9,30 +9,34 @@ de pagos/cuotas (ver ``docs/migracion_propuesta.md``).
 from sava_app.catalog import PRICE_LIST_V4
 from sava_app.schema import ANONYMOUS_SEGMENT, CLOSED_STAGES, ROLE_EMPLOYEE, normalize_role, text, to_number, today_cot, truthy
 
-PARAMETERS_VERSION = "2026.4"  # precios del Plan de Empresa v5.0 (lista desde el 9-dic-2026)
+PARAMETERS_VERSION = "2026-12-18"  # fecha de la lista vigente (Plan de Empresa 2026 y otrosí N.º 2)
 
 # clave -> (valor, descripción)
 PARAMETER_DEFAULTS = {
-    "parametros.version": (PARAMETERS_VERSION, "Versión del conjunto de parámetros comerciales."),
+    "parametros.version": (PARAMETERS_VERSION, "Fecha en que se cargó el conjunto vigente de parámetros comerciales."),
     **PRICE_LIST_V4,
-    "reparto.ceo_pct": ("60", "Porcentaje del reparto documentado para CEO."),
-    "reparto.bolsa_equipo_pct": ("40", "Porcentaje del reparto documentado para la bolsa de equipo."),
-    "comision.cerrador_1_2_pct": ("10", "Comisión del cerrador en las ventas 1 y 2 del mes."),
-    "comision.bono_grupal_1_2_pct": ("5", "Bono grupal en las ventas 1 y 2 del mes."),
-    "comision.cerrador_3_mas_pct": ("13", "Comisión del cerrador desde la tercera venta del mes."),
-    "comision.bono_grupal_3_mas_pct": ("7", "Bono grupal desde la tercera venta del mes."),
+    "comision.vendedor_pct": ("10", "Comisión de quien vende un programa o Setup (contratista), sin escalón. Otrosí N.º 2."),
+    "comision.bono_integrante_pct": ("5", "Bono de equipo para CADA contratista sobre lo vendido; el 5 % de Joseph queda en la empresa."),
+    "reparto.sava_pct": ("25", "Parte de SAVA en lo que queda tras pagar al equipo y completar la reserva; el resto es de Joseph."),
+    "reserva.saldo_cop": ("0", "Reserva de nómina ya apartada (COP). Se aparta lo que falte para tener un mes de honorarios."),
     "contratista.horas_mes_base": ("10", "Horas mensuales base por contratista."),
-    "contratista.hora_extra_cop": ("13000", "Valor de la hora extra autorizada (COP)."),
+    "contratista.hora_extra_cop": ("13000", "Valor de la hora extra autorizada (instalaciones y soporte, COP)."),
     "tope.uvt_cantidad": ("3500", "Tope en UVT."),
     "tope.uvt_valor_cop": ("52374", "Valor de la UVT 2026 (COP)."),
     "tope.alerta_pct": ("80", "Porcentaje del tope en el que se emite la alerta preventiva."),
-    "contratista.honorarios_mes_cop": ("130000", "Honorarios mensuales por contratista (COP). Joseph decidió el 7-dic-2026 mantener $130.000."),
+    "contratista.honorarios_mes_cop": ("130000", "Honorarios mensuales por contratista desde enero de 2027 (COP). Otrosí N.º 2."),
+    "contratista.honorarios_mes_cop.2026-12": ("170000", "Honorarios de diciembre de 2026 por contratista (COP). Otrosí N.º 2."),
     "nfc.bono_equipo_pct": ("50", "Parte de cada venta de SAVA NFC que va al bono del equipo (el resto queda para SAVA)."),
-    "meta.ventas_mes_cop": ("6850000", "Meta de ventas de pago único del mes (diciembre 2026: 4 clientes, COP)."),
-    "meta.cierres_mes": ("4", "Meta de cierres del mes (diciembre 2026)."),
+    "meta.ventas_mes_cop": ("1220000", "Meta de ventas del mes (diciembre 2026: 2 SAVA Basic + 9 SAVA NFC, COP)."),
+    "meta.cierres_mes": ("2", "Meta de cierres de programas del mes (diciembre 2026: 2 SAVA Basic)."),
     "cierre.automatico": ("false", "true = GitHub Actions cierra el mes anterior solo; false = lo cierra un líder."),
     "setup.horas_estimadas": ("12", "Horas-persona estimadas de una instalación SAVA Setup (Plan de Empresa: 6 a 12)."),
 }
+# Claves que ya no rigen (escalón 10/13 %, reparto 60/40 y SAVA Flow en pausa): se retiran al actualizar parámetros.
+RETIRED_PARAMETERS = (
+    "comision.cerrador_1_2_pct", "comision.bono_grupal_1_2_pct", "comision.cerrador_3_mas_pct", "comision.bono_grupal_3_mas_pct",
+    "reparto.ceo_pct", "reparto.bolsa_equipo_pct", "precio.flow_desde_cop",
+)
 REQUIRED_PARAMETERS = tuple(PARAMETER_DEFAULTS)
 CARE_REQUIRED_PRODUCTS = ("SAVA Stock (Suscripción)", "SAVA Care", "SAVA Basic")
 
@@ -44,6 +48,46 @@ CLOSING_STAGE_PREFIX = "5"  # compatibilidad; ver CLOSED_STAGES
 def read_parameters(frame):
     """Diccionario clave -> valor (texto) de las filas de parámetros de negocio."""
     return {text(row["clave"]): text(row["valor"]) for _, row in frame.iterrows() if text(row["clave"])}
+
+
+# Valores que lleva la operación del mes y que «Aplicar parámetros vigentes» no pisa si ya existen.
+OPERATIONAL_PARAMETERS = ("reserva.saldo_cop", "meta.ventas_mes_cop", "meta.cierres_mes", "cierre.automatico")
+
+
+def parameter_changes(frame):
+    """Diferencias entre ``0_Parametros`` y los parámetros vigentes: [{clave, actual, nuevo, descripcion}].
+
+    ``nuevo`` vacío significa que la clave ya no rige y se retira.
+    """
+    current = read_parameters(frame)
+    out = []
+    for key, (value, description) in PARAMETER_DEFAULTS.items():
+        if key == "parametros.version" or (key in OPERATIONAL_PARAMETERS and key in current):
+            continue
+        if key not in current or (to_number(current[key]) != to_number(value) if to_number(value) is not None else current[key] != value):
+            out.append({"clave": key, "actual": current.get(key, ""), "nuevo": value, "descripcion": description})
+    out += [{"clave": key, "actual": current[key], "nuevo": "", "descripcion": "Ya no rige: se retira."}
+            for key in RETIRED_PARAMETERS if key in current]
+    return out
+
+
+def apply_current_parameters(frame):
+    """``0_Parametros`` con los parámetros vigentes: actualiza o agrega cada clave y retira las que ya no rigen."""
+    from sava_app.data import append_unique, replace_values
+    changes = parameter_changes(frame)
+    if not changes:
+        return frame
+    retired = {c["clave"] for c in changes if not c["nuevo"]}
+    frame = frame[~frame["clave"].map(text).isin(retired)].reset_index(drop=True)
+    present = {text(k) for k in frame["clave"]}
+    updates = [c for c in changes if c["nuevo"]] + [{"clave": "parametros.version", "nuevo": PARAMETERS_VERSION,
+                                                      "descripcion": PARAMETER_DEFAULTS["parametros.version"][1]}]
+    for change in updates:
+        if change["clave"] in present:
+            frame = replace_values(frame, "clave", change["clave"], {"valor": change["nuevo"], "descripcion": change["descripcion"]})
+        else:
+            frame = append_unique(frame, "clave", {"clave": change["clave"], "valor": change["nuevo"], "descripcion": change["descripcion"]})
+    return frame
 
 
 def missing_parameters(frame):

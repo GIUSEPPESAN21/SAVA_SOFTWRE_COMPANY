@@ -1,7 +1,7 @@
 """Caja de ventas: registrar en UN paso una venta del catálogo y el dinero recibido, con o sin datos del cliente.
 
-Lógica pura (sin Streamlit). Una sola escritura (``write_multi``) crea la venta, la cierra con su orden del mes (para el escalón
-de comisión), crea la tarea de SAVA Setup si aplica y registra los pagos recibidos repartidos por concepto. Es idempotente:
+Lógica pura (sin Streamlit). Una sola escritura (``write_multi``) crea la venta, la cierra con su orden del mes (cuenta los
+cierres del mes), crea la tarea de SAVA Setup si aplica y registra los pagos recibidos repartidos por concepto. Es idempotente:
 el ID de la venta y de cada pago lo fija quien llama, así que un doble clic no duplica nada.
 
 Una venta «sin cliente» no guarda datos personales (ni decisor, ni teléfono, ni correo): solo una descripción libre como

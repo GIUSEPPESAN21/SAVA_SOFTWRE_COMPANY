@@ -61,7 +61,7 @@ def command_center(ctx):
     parameters = rules.read_parameters(data["0_Parametros"])
     period = live.get("periodo", insights.current_period(today()))
     theme.hero("Centro de mando · perfil maestro", greeting(user),
-               "Así va SAVA hoy: ventas frente a la meta, escalón de comisión, embudo, agenda y equipo.",
+               "Así va SAVA hoy: ventas frente a la meta, reparto del mes, embudo, agenda y equipo.",
                (long_date(today()), period_label(period)))
     quick_actions(ctx)
     money = ledger.money_summary(data, today())
@@ -74,17 +74,15 @@ def command_center(ctx):
     deltas = insights.kpi_deltas(data, period)
     kpi_row([
         ("Ventas del mes (pago único)", cop(sales_now), deltas.get("ventas", (0, None))[1] or (f"{round(100 * sales_now / goal)} % de la meta" if goal else None)),
-        ("Cierres del mes", live["escalon"]["cierres"], deltas.get("cierres", (0, None))[1] or f"meta {parameters.get('meta.cierres_mes', '—')}"),
+        ("Cierres del mes", live["cierres"], deltas.get("cierres", (0, None))[1] or f"meta {parameters.get('meta.cierres_mes', '—')}"),
         ("SAVA Care (MRR)", cop(insights.care_mrr(data["2_Clientes_Ventas"])), None),
-        ("Queda al CEO (60 % + reserva)", cop(summary.get("queda_ceo_cop", 0)), None),
+        ("Joseph (75 %)", cop(summary.get("joseph_cop", 0)), None),
     ])
     if goal:
         st.progress(min(sales_now / goal, 1.0), text=f"Meta del mes: {cop(goal)}")
-    tier = live["escalon"]
-    if tier["escalon"] == 1:
-        theme.alert_card("info", f"Llevan {tier['cierres']} {'cierre' if tier['cierres'] == 1 else 'cierres'}. {tier['faltan_para_escalon_2']} más y sube al escalón del 13 % de comisión + 7 % de bono.")
-    else:
-        theme.alert_card("success", "Escalón superior activo: 13 % de comisión y 7 % de bono de equipo.")
+    if summary.get("falta_cop"):
+        theme.alert_card("warning", f"Lo recibido este mes aún no cubre el pago al equipo: faltan {cop(summary['falta_cop'])}.",
+                         "Cada venta marcada en Tareas → Metas → «Meta de la empresa» muestra cuánto falta.")
 
     alerts = insights.smart_alerts(data, parameters, today())
     if live.get("error"):
@@ -162,9 +160,8 @@ def my_day(ctx):
     ])
     if overdue:
         theme.alert_card("error" if len(overdue) >= 3 else "warning", f"Tienes {len(overdue)} {'tarea vencida' if len(overdue) == 1 else 'tareas vencidas'}", "Ábrelas en Tareas y metas y actualiza su etapa.")
-    tier = live["escalon"]
-    theme.alert_card("info", f"Tu comisión vigente este mes: {13 if tier['escalon'] > 1 else 10} % por venta que cierres "
-                     f"(más el bono de equipo del {7 if tier['escalon'] > 1 else 5} %). El detalle está en Mi cuenta.")
+    theme.alert_card("info", "Tu comisión: 10 % de cada programa o Setup que vendas, más 5 % de bono por todo lo que venda el equipo "
+                     "y tu parte del 50 % de cada SAVA NFC. El detalle está en Mi cuenta.")
     badges = insights.achievements(data, user["id"], live["periodo"], today())
     if badges:
         st.markdown("  ".join(f"**{insights.BADGES[k][0]}** ({v})" for k, v in badges.items()))

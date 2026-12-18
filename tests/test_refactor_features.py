@@ -18,7 +18,7 @@ from test_payroll import base_workbook
 from test_rules_google_flow import FakeDocs, FakeRequest
 
 CEO = {"id": "USR-CEO", "nombre": "CEO", "email": "ceo@example.test", "rol": "Lider", "area": ""}
-ISABELA = {"id": "USR-C06", "nombre": "Isabela", "email": "isabela@example.test", "rol": "Empleado", "area": "Ventas"}
+VALERIA = {"id": "USR-C06", "nombre": "Valeria", "email": "valeria@example.test", "rol": "Empleado", "area": "Ventas"}
 PARAMS = {k: v for k, (v, _) in PARAMETER_DEFAULTS.items()}
 DEC20 = date(2026, 12, 20)
 
@@ -85,7 +85,7 @@ class InlineEditTests(unittest.TestCase):
         puts = self.fake.puts
         with self.assertRaises(AccessError):
             actions.apply_inline_changes(
-                self.store, ISABELA, "3_Tareas", "tarea_id", {"TSK-MIA": {"prioridad": "Alta"}, "TSK-AJENA": {"prioridad": "Alta"}},
+                self.store, VALERIA, "3_Tareas", "tarea_id", {"TSK-MIA": {"prioridad": "Alta"}, "TSK-AJENA": {"prioridad": "Alta"}},
                 lambda sheets, fresh, rid, cols: check_edit_task(sheets, fresh, rid, cols), "edición en línea de tareas")
         self.assertEqual(self.fake.puts, puts)  # nada se guardó, ni siquiera la fila permitida
         tasks = self.fake.workbook()["3_Tareas"].set_index("tarea_id")
@@ -93,7 +93,7 @@ class InlineEditTests(unittest.TestCase):
 
     def test_non_leaders_cannot_edit_people_or_parameters_inline(self):
         with self.assertRaises(AccessError):
-            actions.apply_inline_changes(self.store, ISABELA, "0_Parametros", "clave", {"precio.care_mensual_cop": {"valor": "1"}},
+            actions.apply_inline_changes(self.store, VALERIA, "0_Parametros", "clave", {"precio.care_mensual_cop": {"valor": "1"}},
                                          lambda sheets, fresh, rid, cols: check_leader(fresh), "edición en línea de parámetros")
         actions.apply_inline_changes(self.store, CEO, "0_Parametros", "clave", {"precio.care_mensual_cop": {"valor": "90000"}},
                                      lambda sheets, fresh, rid, cols: check_leader(fresh), "edición en línea de parámetros")
@@ -113,7 +113,7 @@ class MonthlyAssistTests(unittest.TestCase):
         self.assertEqual([m for level, m in monthly.pre_checks(workbook, "2026-12") if level == "error"], [])
         summary = monthly.executive_summary(workbook, "2026-12")
         self.assertIn("6.850.000", summary)   # ventas de diciembre
-        self.assertIn("4.795.000", summary)   # queda al CEO
+        self.assertIn("1.552.500", summary)   # Joseph 75 %: 6.850.000 − 3.760.000 − 1.020.000 de reserva = 2.070.000
         self.assertIn("2026-12", summary)
 
     def test_missing_parameters_and_sale_without_seller_are_blocking(self):
@@ -147,7 +147,7 @@ class InsightsTests(unittest.TestCase):
         store = make_store(fake)
         data = {"venta_id": "VTA-OLD", "empresa_nombre": "Ferretería Vieja", "segmento": "Pyme (<=10 empleados)", "calificacion": [True] * 4,
                 "producto": "SAVA Stock (Suscripción)", "incluye_setup": False, "incluye_care": False, "vendedor_id": "USR-C06", "consentimiento": True}
-        pipeline.submit_prospect(store, ISABELA, data, today=date(2026, 12, 1))
+        pipeline.submit_prospect(store, VALERIA, data, today=date(2026, 12, 1))
         actions.create_task(store, CEO, {"id": "TSK-LATE", "titulo": "Vencida", "asignado_a_id": "USR-C06", "fecha_limite": date(2026, 12, 5)})
         alerts = insights.bottlenecks(fake.workbook(), today=DEC20)
         messages = [m for _, m, _ in alerts]
@@ -172,9 +172,9 @@ class GoogleAndProposalTests(unittest.TestCase):
         data = {"venta_id": "VTA-P", "empresa_nombre": "Ferretería Central", "contacto_nombre": "Ana", "segmento": "Pyme (<=10 empleados)",
                 "calificacion": [True] * 4, "producto": "SAVA Stock (Suscripción)", "incluye_setup": True, "incluye_care": True,
                 "vendedor_id": "USR-C06", "consentimiento": True, "cuotas": 2}
-        pipeline.submit_prospect(store, ISABELA, data, today=DEC20)
+        pipeline.submit_prospect(store, VALERIA, data, today=DEC20)
         sale = fake.workbook()["2_Clientes_Ventas"].iloc[0]
-        body = proposal_text(sale, PARAMS, "Isabela", "20/12/2026")
+        body = proposal_text(sale, PARAMS, "Valeria", "20/12/2026")
         for expected in ("Ferretería Central", "Atención: Ana", "SAVA Care", "90.000", "DIAN", "Ley 1581", "20/12/2026"):
             self.assertIn(expected, body)
 
@@ -217,7 +217,7 @@ class ProspectGuardTests(unittest.TestCase):
         fake = FakeGitHub(serialize_workbook(wb))
         data = {"venta_id": "VTA-Z", "empresa_nombre": "Sin lista", "producto": "SAVA Stock (Licencia)", "vendedor_id": "USR-C06", "consentimiento": True}
         with self.assertRaisesRegex(DataError, "Falta el precio de lista"):
-            pipeline.submit_prospect(make_store(fake), ISABELA, data, today=DEC20)
+            pipeline.submit_prospect(make_store(fake), VALERIA, data, today=DEC20)
         self.assertEqual(len(fake.workbook()["2_Clientes_Ventas"]), 0)
 
 

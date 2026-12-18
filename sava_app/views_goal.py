@@ -43,7 +43,8 @@ def company_goal_view(ctx):
     leader = auth.is_leader(ctx.user)
     theme.section(f"Meta de la empresa · {period_label(period)}", "marca cada venta cuando el cliente pague y el saldo se calcula solo")
     try:
-        plan = cg.read_plan(params, period) or cg.default_plan(period, team, params.get("contratista.honorarios_mes_cop") or 0)
+        default_fee = payroll.fee_for(params, {}, period) if params.get("contratista.honorarios_mes_cop") else 0
+        plan = cg.read_plan(params, period) or cg.default_plan(period, team, default_fee)
         state, done_only, full = cg.progress(plan, params), cg.balance(plan, params, team), cg.balance(plan, params, team, only_done=False)
     except cg.GoalError as exc:
         hint = " Cárgalo en Ajustes → «Actualizar lista de precios»." if "precio" in str(exc) else ""
