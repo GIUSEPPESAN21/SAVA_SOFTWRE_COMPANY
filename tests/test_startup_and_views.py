@@ -291,6 +291,17 @@ class FormSubmitTests(unittest.TestCase):
         log = app.session_state["fake"].workbook()["7_Log_Trazabilidad"]
         return [str(value) for value in log["accion"]]
 
+    def test_audit_activity_by_person_opens_without_visiting_the_log_first(self):
+        # «Actividad por persona» usaba los nombres que solo se calculaban en «Bitácora» (NameError en la app publicada).
+        app = self.open_section("lider", "Administración")
+        button_by_label(app, "Actualizar lista de precios").click().run()
+        self.assertFalse(app.exception, [e.value for e in app.exception])
+        app.session_state["adm_view"] = "Auditoría"
+        app.session_state["aud_view"] = "Actividad por persona"
+        app.run()
+        self.assertFalse(app.exception, [e.value for e in app.exception])
+        self.assertNotIn("Sin actividad reciente", rendered_text(app))
+
     def test_employee_saves_only_own_goals_and_audit_is_written(self):
         app = self.open_section("empleado", "Tareas y metas", {"tk_view": "Metas"})
         [area] = [item for item in app.text_area if item.label.startswith("Objetivos")]
