@@ -45,7 +45,11 @@ def company_goal_view(ctx):
     try:
         default_fee = payroll.fee_for(params, {}, period) if params.get("contratista.honorarios_mes_cop") else 0
         plan = cg.read_plan(params, period) or cg.default_plan(period, team, default_fee)
-        state, done_only, full = cg.progress(plan, params), cg.balance(plan, params, team), cg.balance(plan, params, team, only_done=False)
+        shown, closed = cg.link_sales(plan, ctx.data.get("2_Clientes_Ventas"))
+        advance = payroll.advance_for(params, period)
+        state = cg.progress(shown, params)
+        done_only = cg.balance(shown, params, team, advance=advance)
+        full = cg.balance(shown, params, team, only_done=False, advance=advance)
     except cg.GoalError as exc:
         hint = " Cárgalo en Ajustes → «Actualizar lista de precios»." if "precio" in str(exc) else ""
         st.warning(f"No se pudo calcular la meta: {exc}{hint}")
@@ -59,7 +63,15 @@ def company_goal_view(ctx):
                      ("Pago al equipo", cop(done_only["equipo_cop"]), f"meta {cop(full['equipo_cop'])}"),
                      ("SAVA (25 %)", cop(done_only["sava_cop"]), f"meta {cop(full['sava_cop'])}"),
                      ("Joseph (75 %)", cop(done_only["joseph_cop"]), f"meta {cop(full['joseph_cop'])}")])
-            if done_only["falta_honorarios_cop"]:
+            if done_only["anticipo_cop"]:
+                if done_only["por_recuperar_cop"]:
+                    st.info(f"Los honorarios del mes ({cop(done_only['anticipo_cop'])}) ya los pagaste de tu bolsillo. "
+                            f"Con lo vendido recuperas {cop(done_only['recuperado_cop'])}; faltan {cop(done_only['por_recuperar_cop'])}. "
+                            f"Con la meta completa recuperas todo y te quedan {cop(full['joseph_cop'])} más.", icon=":material/savings:")
+                else:
+                    st.success(f"Recuperaste los {cop(done_only['anticipo_cop'])} de honorarios que pagaste de tu bolsillo. "
+                               f"Reserva: {cop(done_only['reserva_cop'])}.", icon=":material/check_circle:")
+            elif done_only["falta_honorarios_cop"]:
                 st.warning(f"Faltan {cop(done_only['falta_honorarios_cop'])} para cubrir los honorarios del mes "
                            f"({cop(done_only['honorarios_total_cop'])}).", icon=":material/warning:")
             else:
@@ -68,18 +80,21 @@ def company_goal_view(ctx):
             mine, goal = done_only["personas"][ctx.user["id"]], full["personas"][ctx.user["id"]]
             kpi_row([("Tu pago con lo marcado", cop(mine["total_cop"]), f"meta {cop(goal['total_cop'])}"),
                      ("Comisión", cop(mine["comision_cop"]), None), ("Bono", cop(mine["bono_cop"]), None)])
-        _checklist(ctx, period, plan, params, names, leader)
+        _checklist(ctx, period, plan, shown, closed, params, names, leader)
     if leader:
         _editor(ctx, period, plan, team, names)
 
 
-def _checklist(ctx, period, plan, params, names, leader):
+def _checklist(ctx, period, plan, shown, closed, params, names, leader):
+    """Una casilla por venta. Las que ya están cerradas en el embudo (Ventas y clientes) salen marcadas y bloqueadas."""
     changed = None
-    for item in plan["items"]:
+    saved = {item["id"]: item["hecho"] for item in plan["items"]}
+    for item in shown["items"]:
         label = (f"{cg.PRODUCTS[item['producto']][0]} · {cop(cg.unit_price(params, item['producto']))} · "
-                 f"{names.get(item['vendedor_id'], 'Joseph / sin asignar')}" + (f" · {item['cliente']}" if item["cliente"] else ""))
-        value = st.checkbox(label, value=item["hecho"], key=f"cgoal_{period}_{item['id']}", disabled=not leader)
-        if leader and value != item["hecho"] and changed is None:
+                 f"{names.get(item['vendedor_id'], 'Joseph / sin asignar')}" + (f" · {item['cliente']}" if item["cliente"] else "")
+                 + (" · cerrada en Ventas" if item["id"] in closed else ""))
+        value = st.checkbox(label, value=item["hecho"], key=f"cgoal_{period}_{item['id']}", disabled=not leader or item["id"] in closed)
+        if leader and item["id"] not in closed and value != saved[item["id"]] and changed is None:
             changed = (item["id"], value)
     if changed:
         updated = cg.set_done(plan, *changed)
@@ -108,9 +123,11 @@ def _editor(ctx, period, plan, team, names):
             st.caption("Agrega o quita filas para cambiar la meta. Si vende Joseph, no hay comisión pero el equipo recibe su bono.")
             if st.form_submit_button("Guardar meta", type="primary"):
                 rows = [r for r in edited.to_dict("records") if text(r.get("Producto"))]
+                links = [i["venta_id"] for i in plan["items"]]  # cada fila conserva su prospecto (las filas nuevas no tienen)
                 new_plan = {"honorarios_cop": fee, "items": [
                     {"id": str(n), "producto": by_label.get(text(r["Producto"]), ""), "vendedor_id": by_name.get(text(r.get("Vende")), ""),
-                     "cliente": text(r.get("Cliente")), "hecho": bool(r.get("Pagada"))} for n, r in enumerate(rows, start=1)]}
+                     "cliente": text(r.get("Cliente")), "hecho": bool(r.get("Pagada")),
+                     "venta_id": links[n - 1] if n - 1 < len(links) else ""} for n, r in enumerate(rows, start=1)]}
                 try:
                     cg.normalize(new_plan)
                 except cg.GoalError as exc:

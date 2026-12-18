@@ -4,7 +4,12 @@ Lógica pura (sin Streamlit). Cada mes tiene un plan guardado en ``0_Parametros`
 ``meta_empresa.<AAAA-MM>`` cuyo valor es JSON::
 
     {"honorarios_cop": 170000,
-     "items": [{"id": "1", "producto": "basic", "vendedor_id": "U-002", "cliente": "", "hecho": false}, ...]}
+     "items": [{"id": "1", "producto": "basic", "vendedor_id": "U-002", "cliente": "", "hecho": false,
+                "venta_id": "VTA-..."}, ...]}
+
+Cada venta de la meta puede apuntar a un prospecto de ``2_Clientes_Ventas`` (``venta_id``): cuando ese prospecto llega a
+Cierre en el embudo, la casilla se marca sola. Si Joseph ya pagó los honorarios del mes de su bolsillo
+(``contratista.honorarios_anticipados_cop.AAAA-MM``), el saldo muestra cuánto de ese anticipo recupera con lo vendido.
 
 Esquema de pagos vigente: el mismo de la liquidación (``payroll``), con los mismos parámetros de ``0_Parametros``:
 10 % para quien vende (contratista), 5 % para cada contratista, NFC 50 % al bono, honorarios del mes, reserva de
@@ -14,9 +19,9 @@ Todo el dinero es entero en COP.
 """
 import json
 
-from sava_app.payroll import split_month
+from sava_app.payroll import recovery, split_month
 from sava_app.rules import PARAMETER_DEFAULTS
-from sava_app.schema import text, to_number
+from sava_app.schema import CLOSED_STAGES, text, to_number
 
 PREFIX = "meta_empresa."
 PROGRAM, NFC = "programa", "nfc"
@@ -78,7 +83,7 @@ def default_plan(period, contractor_ids, fee_cop):
     for number, product in enumerate(DECEMBER_2026[2], start=1):
         seller = sellers[product][used[product]]
         used[product] += 1
-        items.append({"id": str(number), "producto": product, "vendedor_id": seller, "cliente": "", "hecho": False})
+        items.append({"id": str(number), "producto": product, "vendedor_id": seller, "cliente": "", "hecho": False, "venta_id": ""})
     return {"honorarios_cop": DECEMBER_2026[1], "items": items}
 
 
@@ -99,7 +104,8 @@ def normalize(plan):
             item_id = f"{item_id}b"
         seen.add(item_id)
         items.append({"id": item_id, "producto": product, "vendedor_id": text(raw.get("vendedor_id")),
-                      "cliente": text(raw.get("cliente"))[:120], "hecho": bool(raw.get("hecho"))})
+                      "cliente": text(raw.get("cliente"))[:120], "hecho": bool(raw.get("hecho")),
+                      "venta_id": text(raw.get("venta_id"))[:64]})
     if len(items) > 60:
         raise GoalError("Una meta mensual admite máximo 60 ventas.")
     return {"honorarios_cop": int(round(fee)), "items": items}
@@ -128,7 +134,29 @@ def _split(amount, ids):
     return {uid: base + (1 if index < rest else 0) for index, uid in enumerate(ids)}
 
 
-def balance(plan, parameters, contractor_ids, only_done=True):
+def link_sales(plan, sales):
+    """Plan con el estado del embudo: una venta de la meta cuyo prospecto ya está en Cierre (o después) cuenta como
+    hecha, y el cliente se toma del prospecto. ``sales``: filas de ``2_Clientes_Ventas`` (DataFrame).
+
+    Devuelve (plan, ids cerrados en el embudo). No cambia el plan guardado.
+    """
+    plan = normalize(plan)
+    rows = {text(r["venta_id"]): r for _, r in sales.iterrows()} if sales is not None and len(sales) else {}
+    closed = set()
+    for item in plan["items"]:
+        sale = rows.get(item["venta_id"])
+        if sale is None:
+            continue
+        if text(sale["etapa_embudo"]) in CLOSED_STAGES:
+            item["hecho"] = True
+            closed.add(item["id"])
+        name = text(sale["empresa_nombre"])
+        if name and not item["cliente"]:
+            item["cliente"] = name
+    return plan, closed
+
+
+def balance(plan, parameters, contractor_ids, only_done=True, advance=0):
     """Saldo del mes con las ventas marcadas (``only_done``) o con la meta completa.
 
     Devuelve ingreso, pago de cada contratista (honorarios, comisión, bono), equipo, utilidad,
@@ -162,7 +190,8 @@ def balance(plan, parameters, contractor_ids, only_done=True):
     split = split_month(income, team, fees, rate(parameters, "reserva.saldo_cop"), rate(parameters, "reparto.sava_pct"))
     return {"ingreso_cop": income, "equipo_cop": team, "honorarios_total_cop": fees, "personas": people,
             "utilidad_cop": split["utilidad_cop"], "reserva_cop": split["reserva_cop"], "sava_cop": split["sava_cop"],
-            "joseph_cop": split["joseph_cop"], "falta_honorarios_cop": split["falta_cop"]}
+            "joseph_cop": split["joseph_cop"], "falta_honorarios_cop": split["falta_cop"],
+            **recovery(income, team, fees, advance)}
 
 
 def progress(plan, parameters):

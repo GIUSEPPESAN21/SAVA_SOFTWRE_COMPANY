@@ -16,11 +16,13 @@ DEC_18 = date(2026, 12, 18)
 
 
 class CompanyGoalViewTests(unittest.TestCase):
-    def open(self, role, with_prices=True):
+    def open(self, role, with_prices=True, prepare=None):
         workbook = sample_workbook()
         if with_prices:  # la lista de precios vigente cargada en Parámetros (Ajustes → «Actualizar lista de precios»)
             for key, (value, description) in PRICE_LIST_V4.items():
                 workbook["0_Parametros"] = append_unique(workbook["0_Parametros"], "clave", {"clave": key, "valor": value, "descripcion": description})
+        if prepare:
+            prepare(workbook)
         app = AppTest.from_function(render_section, args=(role, "Tareas y metas"), default_timeout=30)
         app.session_state["fake"] = FakeGitHub(serialize_workbook(workbook))
         app.session_state["tk_view"] = "Metas"
@@ -61,6 +63,32 @@ class CompanyGoalViewTests(unittest.TestCase):
         app = self.open("lider", with_prices=False)
         self.assertEqual(self.goal_boxes(app), [])
         self.assertIn("Actualizar lista de precios", rendered_text(app))
+
+    @mock.patch("sava_app.views_goal.today", return_value=DEC_18)
+    def test_prospect_closed_in_sales_ticks_its_goal_and_advance_shows_recovery(self, _today):
+        def prepare(workbook):
+            from sava_app import payroll
+            from sava_app.views_goal import _team
+            team = _team(workbook["1_Usuarios"], "2026-12")
+            plan = cg.default_plan("2026-12", team, 170000)
+            plan["items"][2]["venta_id"] = "VTA-META-03"  # un par NFC: 70.000
+            params = workbook["0_Parametros"]
+            params = append_unique(params, "clave", {"clave": cg.plan_key("2026-12"), "valor": cg.dump_plan(plan), "descripcion": ""})
+            workbook["0_Parametros"] = append_unique(params, "clave", {
+                "clave": payroll.advance_key("2026-12"), "valor": 170000 * len(team), "descripcion": "Pagado por Joseph"})
+            workbook["2_Clientes_Ventas"] = append_unique(workbook["2_Clientes_Ventas"], "venta_id", {
+                "venta_id": "VTA-META-03", "empresa_nombre": "Barbería La 7", "etapa_embudo": "5. Cierre", "producto": "SAVA NFC",
+                "segmento": "Sin cliente registrado", "fecha_creacion": "2026-12-18", "fecha_cierre": "2026-12-18"})
+
+        app = self.open("lider", prepare=prepare)
+        boxes = self.goal_boxes(app)
+        closed = [box for box in boxes if box.value]
+        self.assertEqual(len(closed), 1)
+        self.assertTrue(closed[0].disabled)
+        self.assertIn("Barbería La 7", closed[0].label)
+        text = rendered_text(app)
+        self.assertIn("ya los pagaste de tu bolsillo", text)
+        self.assertIn("recuperas $ 35.000", text)
 
     def test_leader_applies_current_payment_parameters_from_settings(self):
         app = AppTest.from_function(render_section, args=("lider", "Administración"), default_timeout=30)

@@ -47,6 +47,31 @@ def fee_key(period):
     return f"{FEE_PREFIX}{period}"
 
 
+ADVANCE_PREFIX = "contratista.honorarios_anticipados_cop."
+
+
+def advance_key(period):
+    return f"{ADVANCE_PREFIX}{period}"
+
+
+def advance_for(parameters, period):
+    """Honorarios del mes que Joseph ya pagó de su bolsillo (total del equipo, COP). 0 si no hay anticipo."""
+    value = parameter_number(parameters, advance_key(period))
+    return max(0, int(round(value))) if value is not None else 0
+
+
+def recovery(income, team_cost, fees, advance):
+    """Cuánto del anticipo de honorarios recupera Joseph con lo recibido en el mes.
+
+    Lo recibido paga primero comisiones, bonos y horas extra; lo que sigue devuelve el anticipo (hasta los honorarios
+    del mes) y solo después van la reserva y el reparto 25/75.
+    """
+    advance = min(int(advance), int(fees))
+    variable = int(team_cost) - int(fees)
+    recovered = max(0, min(advance, int(income) - variable))
+    return {"anticipo_cop": advance, "recuperado_cop": recovered, "por_recuperar_cop": advance - recovered}
+
+
 def fee_for(parameters, user, period):
     """Honorarios del mes: parámetro del periodo > valor de la persona > valor general."""
     by_period = parameter_number(parameters, fee_key(period))
@@ -193,6 +218,7 @@ def liquidate(workbook, period):
         "ventas_nfc_cop": round(nfc), "base_comisionable_cop": round(commissionable), "equipo_cop": totals["total_cop"],
         **{key: totals[key] for key in ("honorarios_cop", "comision_cop", "bono_equipo_cop", "horas_extra_cop")},
         **split,
+        **recovery(income, totals["total_cop"], totals["honorarios_cop"], advance_for(p, period)),
     }
     return {"filas": rows, "resumen": summary, "advertencias": warnings, "detalle": detail}
 

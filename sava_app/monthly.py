@@ -273,7 +273,9 @@ def _update_reserve(params, summary, period):
     """Al cerrar el mes, la reserva de nómina suma lo apartado y resta lo que se usó para cubrir faltantes."""
     current = {text(r["clave"]): r for _, r in params.iterrows()}
     saldo = to_number(current["reserva.saldo_cop"]["valor"]) if "reserva.saldo_cop" in current else 0
-    new = max(0, int(round(saldo or 0)) + int(summary["reserva_cop"]) - int(summary["falta_cop"]))
+    # Lo que faltó y Joseph ya había pagado de su bolsillo (anticipo de honorarios) no sale de la reserva.
+    uncovered = max(0, int(summary["falta_cop"]) - int(summary.get("por_recuperar_cop", 0)))
+    new = max(0, int(round(saldo or 0)) + int(summary["reserva_cop"]) - uncovered)
     row = {"clave": "reserva.saldo_cop", "valor": str(new),
            "descripcion": f"Reserva de nómina ya apartada (COP). Actualizada al cerrar {period}."}
     if "reserva.saldo_cop" in current:

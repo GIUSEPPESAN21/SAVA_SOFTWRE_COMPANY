@@ -241,7 +241,11 @@ def _open_period(ctx, period):
              ("Bono de equipo (5 % c/u + NFC)", cop(s["bono_equipo_cop"]), None), ("Joseph (75 %)", cop(s["joseph_cop"]), None)])
     st.caption(f"SAVA Care del mes: {cop(s['ingreso_care_cop'])} (solo el primer mes, cobrado con la venta, comisiona). "
                "Reparto: primero el equipo, luego la reserva de un mes de honorarios y del resto 25 % SAVA y 75 % Joseph.")
-    if s["falta_cop"]:
+    if s.get("anticipo_cop"):
+        st.info(f"Honorarios del mes ya pagados por Joseph de su bolsillo: {cop(s['anticipo_cop'])}. A cada contratista solo le falta "
+                f"comisión, bono y horas extra. Con lo recibido Joseph recupera {cop(s['recuperado_cop'])}"
+                + (f"; faltan {cop(s['por_recuperar_cop'])}." if s["por_recuperar_cop"] else ", todo lo que pagó."), icon=":material/savings:")
+    elif s["falta_cop"]:
         st.warning(f"Lo recibido aún no alcanza para pagar al equipo: faltan {cop(s['falta_cop'])}. Si el mes cierra así, se cubre con la reserva de nómina o con aporte de Joseph.")
     for warning in result["advertencias"]:
         st.warning(warning)

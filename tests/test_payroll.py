@@ -119,6 +119,18 @@ class PlanDeEmpresaAnchorsTests(unittest.TestCase):
         s = payroll.liquidate(team_workbook(), "2026-12")["resumen"]
         self.assertEqual((s["equipo_cop"], s["falta_cop"], s["reserva_cop"], s["joseph_cop"]), (340_000, 340_000, 0, 0))
 
+    def test_fees_paid_by_joseph_are_recovered_before_the_reserve(self):
+        """Diciembre: Joseph pagó de su bolsillo 2 × 170.000; cada venta primero le devuelve ese anticipo."""
+        wb = team_workbook()
+        wb["0_Parametros"] = append_unique(wb["0_Parametros"], "clave", {
+            "clave": payroll.advance_key("2026-12"), "valor": 340000, "descripcion": "Pagado por Joseph"})
+        s = payroll.liquidate(wb, "2026-12")["resumen"]
+        self.assertEqual((s["anticipo_cop"], s["recuperado_cop"], s["por_recuperar_cop"]), (340_000, 0, 340_000))
+        nfc(wb, "N1", SELLERS["salome"], 70000)  # 35.000 de bono; los otros 35.000 devuelven parte del anticipo
+        s = payroll.liquidate(wb, "2026-12")["resumen"]
+        self.assertEqual((s["recuperado_cop"], s["por_recuperar_cop"]), (35_000, 305_000))
+        self.assertEqual(payroll.liquidate(team_workbook(), "2026-12")["resumen"]["anticipo_cop"], 0)
+
 
 def rules_set(params, key, value):
     from sava_app.data import replace_values
@@ -225,3 +237,13 @@ class CommissionRulesTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_reserve_is_not_spent_on_fees_joseph_already_paid():
+    from sava_app import monthly
+    params = frame("0_Parametros", [{"clave": "reserva.saldo_cop", "valor": "100000", "descripcion": ""}])
+    covered = {"reserva_cop": 0, "falta_cop": 305000, "por_recuperar_cop": 305000}
+    value = lambda p: str(p[p["clave"] == "reserva.saldo_cop"].iloc[0]["valor"])  # noqa: E731
+    assert value(monthly._update_reserve(params, covered, "2026-12")) == "100000"
+    uncovered = {"reserva_cop": 0, "falta_cop": 60000}
+    assert value(monthly._update_reserve(params, uncovered, "2027-01")) == "40000"

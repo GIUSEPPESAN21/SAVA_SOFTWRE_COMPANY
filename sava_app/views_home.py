@@ -80,7 +80,11 @@ def command_center(ctx):
     ])
     if goal:
         st.progress(min(sales_now / goal, 1.0), text=f"Meta del mes: {cop(goal)}")
-    if summary.get("falta_cop"):
+    if summary.get("anticipo_cop"):
+        if summary.get("por_recuperar_cop"):
+            theme.alert_card("info", f"Honorarios del mes pagados por Joseph: con las ventas recupera {cop(summary['recuperado_cop'])}; "
+                             f"faltan {cop(summary['por_recuperar_cop'])}.", "Se recupera con cada venta")
+    elif summary.get("falta_cop"):
         theme.alert_card("warning", f"Lo recibido este mes aún no cubre el pago al equipo: faltan {cop(summary['falta_cop'])}.",
                          "Cada venta marcada en Tareas → Metas → «Meta de la empresa» muestra cuánto falta.")
 
