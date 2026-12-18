@@ -122,3 +122,33 @@ def test_apply_current_parameters_retires_old_scheme_and_keeps_operational_value
     assert new["reserva.saldo_cop"] == "340000" and new["empresa.correo"] == "x@example.test"
     assert not set(rules.RETIRED_PARAMETERS) & set(new)
     assert rules.parameter_changes(rules.apply_current_parameters(old)) == []  # idempotente
+
+
+def test_advance_paid_by_joseph_is_recovered_with_each_sale():
+    # Joseph pagó de su bolsillo los honorarios de diciembre: 2 × 170.000 = 340.000.
+    nothing = cg.balance(december(done=False), PARAMS, TEAM, advance=340000)
+    assert (nothing["anticipo_cop"], nothing["recuperado_cop"], nothing["por_recuperar_cop"]) == (340000, 0, 340000)
+    plan = december(done=False)
+    plan["items"][0]["hecho"] = True  # un SAVA Basic: 440.000
+    one = cg.balance(plan, PARAMS, TEAM, advance=340000)
+    # lo recibido paga primero comisión y bonos: 44.000 + 2 × 22.000 = 88.000; el resto devuelve el anticipo
+    assert one["recuperado_cop"] == 340000 and one["por_recuperar_cop"] == 0
+    nfc_only = december(done=False)
+    nfc_only["items"][2]["hecho"] = True  # un par NFC: 70.000, 35.000 de bono
+    assert cg.balance(nfc_only, PARAMS, TEAM, advance=340000)["recuperado_cop"] == 35000
+    assert cg.balance(december(), PARAMS, TEAM)["anticipo_cop"] == 0
+
+
+def test_goal_items_follow_prospects_closed_in_the_pipeline():
+    import pandas as pd
+    plan = december(done=False)
+    plan["items"][0]["venta_id"] = "VTA-1"
+    plan["items"][1]["venta_id"] = "VTA-2"
+    sales = pd.DataFrame([{"venta_id": "VTA-1", "etapa_embudo": "5. Cierre", "empresa_nombre": "Ferretería El Clavo"},
+                          {"venta_id": "VTA-2", "etapa_embudo": "2. Contacto", "empresa_nombre": "Meta · SAVA Basic 2"}])
+    shown, closed = cg.link_sales(plan, sales)
+    assert closed == {"1"}
+    assert shown["items"][0]["hecho"] and not shown["items"][1]["hecho"]
+    assert shown["items"][0]["cliente"] == "Ferretería El Clavo"
+    assert not plan["items"][0]["hecho"]  # el plan guardado no cambia
+    assert json.loads(cg.dump_plan(plan))["items"][0]["venta_id"] == "VTA-1"
