@@ -135,7 +135,7 @@ def _sale_ids_of(tasks):
     return {text(value) for value in tasks["venta_id"] if text(value)}
 
 
-EMPLOYEE_PARAM_PREFIXES = ("precio.", "comision.", "contratista.", "meta.", "parametros.",
+EMPLOYEE_PARAM_PREFIXES = ("precio.", "comision.", "contratista.", "meta.", "meta_empresa.", "nfc.", "parametros.",
                            "empresa.contacto", "empresa.correo", "empresa.direccion", "empresa.pago", "empresa.iva")  # solo lo que necesitan sus propuestas
 
 
