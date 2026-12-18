@@ -261,7 +261,7 @@ def executive_summary(workbook, period):
         f"- Ventas de pago único: **{cop(s['ventas_pago_unico_cop'])}** en **{s['ventas_cerradas']}** {'cierre' if s['ventas_cerradas'] == 1 else 'cierres'}; SAVA Care del mes: {cop(s['ingreso_care_cop'])}.",
         f"- Recibido en el mes: **{cop(s['recaudo_total_cop'])}**. Pago al equipo: **{cop(s['equipo_cop'])}** (honorarios {cop(s['honorarios_cop'])}, "
         f"comisiones {cop(s['comision_cop'])}, bono {cop(s['bono_equipo_cop'])}, horas extra {cop(s['horas_extra_cop'])}).",
-        f"- Reserva de nómina apartada: **{cop(s['reserva_cop'])}**" + (f"; faltaron {cop(s['falta_cop'])}, que salen de la reserva" if s["falta_cop"] else "") + ".",
+        f"- Reserva de nómina apartada: **{cop(s['reserva_cop'])}**" + (f"; faltaron {cop(s['falta_cop'])} para pagar al equipo" if s["falta_cop"] else "") + ".",
         f"- Reparto: SAVA 25 % **{cop(s['sava_cop'])}**, Joseph 75 % **{cop(s['joseph_cop'])}**.",
     ]
     if top and top[0]["total_cop"]:

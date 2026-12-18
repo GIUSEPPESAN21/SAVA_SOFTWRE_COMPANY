@@ -242,7 +242,7 @@ def _open_period(ctx, period):
     st.caption(f"SAVA Care del mes: {cop(s['ingreso_care_cop'])} (solo el primer mes, cobrado con la venta, comisiona). "
                "Reparto: primero el equipo, luego la reserva de un mes de honorarios y del resto 25 % SAVA y 75 % Joseph.")
     if s["falta_cop"]:
-        st.warning(f"Lo recibido no alcanza para pagar al equipo: faltan {cop(s['falta_cop'])}, que salen de la reserva de nómina.")
+        st.warning(f"Lo recibido aún no alcanza para pagar al equipo: faltan {cop(s['falta_cop'])}. Si el mes cierra así, se cubre con la reserva de nómina o con aporte de Joseph.")
     for warning in result["advertencias"]:
         st.warning(warning)
     rows = pd.DataFrame(result["filas"]).rename(columns={
