@@ -14,7 +14,7 @@ from support import FakeGitHub, frame, make_store
 from test_payroll import add_payment, add_sale, base_workbook
 
 CEO = {"id": "USR-CEO", "nombre": "CEO", "email": "ceo@example.test", "rol": "Lider", "area": ""}
-ISABELA = {"id": "USR-C06", "nombre": "Isabela", "email": "isabela@example.test", "rol": "Empleado", "area": "Ventas"}
+VALERIA = {"id": "USR-C06", "nombre": "Valeria", "email": "valeria@example.test", "rol": "Empleado", "area": "Ventas"}
 PARAMS = {k: v for k, (v, _) in rules.PARAMETER_DEFAULTS.items()}
 DAY = date(2026, 12, 10)
 
@@ -114,7 +114,7 @@ def test_sale_without_client_registers_sale_close_and_payments_in_one_commit():
     # sin cliente no hay llamada de testimonio, pero sí cuenta para la comisión de quien vendió
     assert not any(text(t).endswith("-CARE7") for t in wb["3_Tareas"]["tarea_id"])
     liq = payroll.liquidate(wb, "2026-12")
-    assert {r["user_id"]: r["comision_cop"] for r in liq["filas"]}["USR-C06"] == 95_000  # 10 % de $950.000 (parámetros vigentes)
+    assert {r["user_id"]: r["comision_cop"] for r in liq["filas"]}["USR-C06"] == 104_000  # 10 % de $950.000 + el 1.er mes de SAVA Care ($90.000)
 
 
 def test_sale_with_client_requires_consent_and_creates_setup_and_follow_up():
@@ -140,7 +140,7 @@ def test_register_sale_is_idempotent_and_leader_only():
     assert again["repetida"] is True
     assert len(fake.workbook()["8_Pagos"]) == 2
     with pytest.raises(AccessError):
-        sales_desk.register_sale(store, ISABELA, _fields(venta_id="VTA-OTRA", pago_id="PAG-OTRA"))
+        sales_desk.register_sale(store, VALERIA, _fields(venta_id="VTA-OTRA", pago_id="PAG-OTRA"))
 
 
 def test_other_income_and_zero_payment_leave_amount_receivable():
@@ -193,7 +193,7 @@ def test_anonymous_sale_skips_consent_only_without_personal_data():
     assert any("1581" in m for _, m in rules.sale_issues(base | {"telefono": "300"}, PARAMS))
 
 
-# --- SAVA NFC en la liquidación y en el escalón -----------------------------------------------------------------
+# --- SAVA NFC en la liquidación y en los cierres del mes -----------------------------------------------------------------
 
 def test_nfc_sale_feeds_half_to_team_bonus_and_does_not_raise_the_month_tier():
     fake, store = _store()
@@ -202,7 +202,7 @@ def test_nfc_sale_feeds_half_to_team_bonus_and_does_not_raise_the_month_tier():
     wb = fake.workbook()
     sale = wb["2_Clientes_Ventas"].iloc[0]
     assert (text(sale["producto"]), int(float(sale["valor_unico_cop"])), int(float(sale["orden_cierre_mes"]))) == ("SAVA NFC", 70_000, 1)
-    assert payroll.month_tier_status(wb, "2026-12")["cierres"] == 0  # el NFC no es un programa
+    assert payroll.month_closes(wb, "2026-12") == 0  # el NFC no es un programa
     liq = payroll.liquidate(wb, "2026-12")
     assert liq["resumen"]["ventas_nfc_cop"] == 70_000
     assert liq["resumen"]["ingreso_care_cop"] == 0             # ya no se confunde con mensualidades

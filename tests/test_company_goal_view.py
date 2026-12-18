@@ -62,6 +62,19 @@ class CompanyGoalViewTests(unittest.TestCase):
         self.assertEqual(self.goal_boxes(app), [])
         self.assertIn("Actualizar lista de precios", rendered_text(app))
 
+    def test_leader_applies_current_payment_parameters_from_settings(self):
+        app = AppTest.from_function(render_section, args=("lider", "Administración"), default_timeout=30)
+        app.session_state["adm_view"] = "Parámetros y precios"
+        app.run()
+        app.sidebar.radio[0].set_value("Administración").run()
+        [button] = [b for b in app.button if b.label == "Aplicar parámetros vigentes"]
+        button.click().run()
+        self.assertFalse(app.exception, [e.value for e in app.exception])
+        params = rules.read_parameters(app.session_state["fake"].workbook()["0_Parametros"])
+        self.assertEqual((params["comision.vendedor_pct"], params["comision.bono_integrante_pct"], params["reparto.sava_pct"]), ("10", "5", "25"))
+        self.assertEqual(params["contratista.honorarios_mes_cop.2026-12"], "170000")
+        self.assertEqual(rules.parameter_changes(app.session_state["fake"].workbook()["0_Parametros"]), [])
+
 
 if __name__ == "__main__":
     unittest.main()

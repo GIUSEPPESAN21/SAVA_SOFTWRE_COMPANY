@@ -26,7 +26,7 @@ SYSTEM_ACTOR = {"id": SYSTEM_USER_ID, "nombre": "Sistema", "email": "", "rol": "
 PERIOD = "2026-12"
 PLACEHOLDER_DOMAIN = "sava.invalid"
 
-# Plan de Empresa 2026 v5.0 §9.1 (metas del 10 al 31 de diciembre por persona): (indicador, objetivo).
+# Plan de Empresa 2026 §9.1 (metas del 10 al 31 de diciembre por persona): (indicador, objetivo).
 GOALS_START_DAY = 10
 # Equipo vigente desde el 9-dic-2026: Alejandro (002) y Salomé (005); los demás contratos ya no están vigentes.
 GOALS = {
@@ -34,9 +34,9 @@ GOALS = {
     "005": [("Contactos", 20), ("Diagnósticos", 6), ("Propuestas", 3), ("Cierres", 1), ("Publicaciones", 8)],  # Salomé (15 + 5 por redes; 2/semana)
     "LEADER": [("Contactos", 15), ("Diagnósticos", 6), ("Propuestas", 2), ("Cierres", 2)],  # Joseph (aliados y referidos)
 }
-# Plan de Empresa v5.0 §9.3 (primeras entregas del reajuste del equipo)
+# Plan de Empresa 2026 §9.3 (primeras entregas del reajuste del equipo)
 KICKOFF_TASKS = {
-    "002": "Recibir los prospectos de empresas que llevaba Sebastián, guion de demo de 20 minutos y lista de chequeo de instalación",
+    "002": "Recibir los prospectos de empresas pendientes, guion de demo de 20 minutos y lista de chequeo de instalación",
     "005": "Campaña de SAVA NFC en Instagram (sin precios en la pieza) y las publicaciones del kit diario hasta el 18 de diciembre",
 }
 KICKOFF_DUE = "2026-12-11"
@@ -130,7 +130,7 @@ def document_rows(folder, leader_id, stamp):
             "tamano_kb": max(1, -(-path.stat().st_size // 1024)), "subido_por_id": leader_id, "fecha_subida": stamp,
             "notas": "Carga inicial de la empresa", "_local": path,
         })
-    for number in ("001", "002", "003", "004", "005", "006"):
+    for number in ("002", "005"):  # equipo vigente: Alejandro (002) y Salomé (005)
         for ext in ("docx", "pdf"):
             matches = contract_files(folder, f"SAVA - Contrato {number} - *.{ext}")
             if not matches:

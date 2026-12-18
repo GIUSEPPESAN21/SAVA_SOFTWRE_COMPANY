@@ -69,7 +69,7 @@ def test_progress_and_set_done():
 
 
 def test_rates_come_from_parameters():
-    params = dict(PARAMS, **{"meta_empresa.comision_vendedor_pct": "20"})
+    params = dict(PARAMS, **{"comision.vendedor_pct": "20"})
     plan = {"honorarios_cop": 0, "items": [{"id": "1", "producto": "basic", "vendedor_id": "U-ALE", "hecho": True}]}
     assert cg.balance(plan, params, TEAM)["personas"]["U-ALE"]["comision_cop"] == 88000
 
@@ -79,6 +79,13 @@ def test_odd_nfc_bonus_split_keeps_every_peso():
     plan = {"honorarios_cop": 0, "items": [{"id": "1", "producto": "nfc", "hecho": True}]}
     people = cg.balance(plan, params, TEAM)["personas"]
     assert people["U-ALE"]["bono_cop"] + people["U-SAL"]["bono_cop"] == 20000  # 50 % de 40.001, entero
+
+
+def test_full_reserve_sends_everything_to_the_split():
+    params = dict(PARAMS, **{"reserva.saldo_cop": "340000"})
+    result = cg.balance(december(), params, TEAM)
+    assert result["reserva_cop"] == 0
+    assert (result["sava_cop"], result["joseph_cop"]) == (133500, 400500)  # 534.000 × 25 % y 75 %
 
 
 def test_round_trip_and_validation():
@@ -93,3 +100,25 @@ def test_round_trip_and_validation():
     with pytest.raises(cg.GoalError):
         cg.unit_price({}, "basic")
     assert json.loads(cg.dump_plan(plan))["honorarios_cop"] == 170000
+
+
+def test_apply_current_parameters_retires_old_scheme_and_keeps_operational_values():
+    import pandas as pd
+
+    from sava_app import rules
+    old = pd.DataFrame([
+        {"clave": "comision.cerrador_3_mas_pct", "valor": "13", "descripcion": ""},
+        {"clave": "reparto.ceo_pct", "valor": "60", "descripcion": ""},
+        {"clave": "precio.flow_desde_cop", "valor": "600000", "descripcion": ""},
+        {"clave": "precio.care_mensual_cop", "valor": "85000", "descripcion": ""},
+        {"clave": "reserva.saldo_cop", "valor": "340000", "descripcion": ""},
+        {"clave": "empresa.correo", "valor": "x@example.test", "descripcion": ""},
+    ])
+    changes = {c["clave"]: c["nuevo"] for c in rules.parameter_changes(old)}
+    assert changes["precio.care_mensual_cop"] == "90000" and changes["reparto.ceo_pct"] == ""
+    assert "reserva.saldo_cop" not in changes  # lo lleva la operación: no se pisa
+    new = rules.read_parameters(rules.apply_current_parameters(old))
+    assert new["comision.vendedor_pct"] == "10" and new["reparto.sava_pct"] == "25" and new["precio.care_mensual_cop"] == "90000"
+    assert new["reserva.saldo_cop"] == "340000" and new["empresa.correo"] == "x@example.test"
+    assert not set(rules.RETIRED_PARAMETERS) & set(new)
+    assert rules.parameter_changes(rules.apply_current_parameters(old)) == []  # idempotente

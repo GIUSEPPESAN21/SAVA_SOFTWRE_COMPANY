@@ -15,7 +15,7 @@ from sava_app.schema import (
 from sava_app.ui import active_users, attempt, cop, pending_id, person_name, sale_label, today
 
 WIZARD = "_wiz_prospect"
-OFFERED_PRODUCTS = SALE_PRODUCTS  # portafolio vigente (Plan de Empresa v5.0): Stock, Basic, Setup, Care y NFC
+OFFERED_PRODUCTS = SALE_PRODUCTS  # portafolio vigente (Plan de Empresa 2026): Stock, Basic, Setup, Care y NFC
 
 
 def _parameters(ctx):
@@ -366,10 +366,8 @@ def advance_dialog(ctx, sale_id, action):
         if integrations.google_ready(ctx) and st.button("Crear también en Google Docs", key="ad_gdoc"):
             integrations.create_proposal_doc(ctx, sale)
     elif action == "cerrar":
-        month_closes = payroll.month_tier_status(ctx.data, today().strftime("%Y-%m"))["cierres"]
-        order = month_closes + 1
-        tier = "13 % de comisión + 7 % de bono" if order >= 3 else "10 % de comisión + 5 % de bono"
-        st.success(f"Será la venta n.º {order} del mes: {tier}.")
+        order = payroll.month_closes(ctx.data, today().strftime("%Y-%m")) + 1
+        st.success(f"Será la venta n.º {order} del mes: 10 % de comisión para quien vende y 5 % de bono para cada contratista.")
         for level, message in rules.sale_issues(dict(sale) | {"etapa_embudo": "5. Cierre"}, parameters, True):
             (st.error if level == "error" else st.warning)(message)
         if truthy(sale["incluye_setup"]):

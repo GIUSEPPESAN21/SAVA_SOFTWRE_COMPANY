@@ -20,9 +20,9 @@ LEADER_USER = {"id": "USR-CEO", "nombre": "CEO", "email": "ceo@example.test", "r
 
 def december_store(extra_old=True):
     wb = base_workbook()
-    add_sale(wb, "V1", SELLERS["isabela"], 1)
+    add_sale(wb, "V1", SELLERS["valeria"], 1)
     add_sale(wb, "V2", SELLERS["salome"], 2)
-    add_sale(wb, "V3", SELLERS["sebastian"], 3)
+    add_sale(wb, "V3", SELLERS["mateo"], 3)
     add_sale(wb, "V4", SELLERS["alejandro"], 4)
     add_payment(wb, "P1", "V1", 950000, "Entrada suscripción")
     add_payment(wb, "P2", "V2", 950000, "Entrada suscripción")
@@ -70,9 +70,12 @@ class MonthlyCloseTests(unittest.TestCase):
         self.assertEqual(list(archive), list(SHEET_SCHEMAS))
         # resumen compacto + liquidaciones
         close = active["11_Cierres_Mensuales"].iloc[0]
-        self.assertEqual((text(close["periodo"]), int(close["comisiones_cop"]), int(close["reserva_cop"])), ("2026-12", 833500, 685000))
+        # 6 contratistas de prueba: 10 % de $6.850.000 de comisión y reserva de un mes de honorarios (6 × $170.000)
+        self.assertEqual((text(close["periodo"]), int(close["comisiones_cop"]), int(close["reserva_cop"])), ("2026-12", 685000, 1020000))
         self.assertEqual(len(active["12_Liquidaciones"]), 6)
-        self.assertEqual(int(active["12_Liquidaciones"]["total_cop"].astype(float).sum()), 2_055_000)
+        self.assertEqual(int(active["12_Liquidaciones"]["total_cop"].astype(float).sum()), 3_760_000)
+        # la reserva apartada queda registrada para el mes siguiente
+        self.assertEqual(rules.read_parameters(active["0_Parametros"])["reserva.saldo_cop"], "1020000")
         self.assertEqual(result["filas_archivadas"]["8_Pagos"], 4)
         validate_workbook(active)
         self.assertTrue(verify_log_chain(active)[0])
@@ -296,10 +299,10 @@ class SellerScopeTests(unittest.TestCase):
         self.wb["2_Clientes_Ventas"].loc[1, ["contacto_nombre", "telefono"]] = ["Decisor Dos", "3002"]
         add_payment(self.wb, "P1", "V1", 950000, "Entrada suscripción")
         add_payment(self.wb, "P2", "V2", 950000, "Entrada suscripción")
-        self.isabela = {"id": "USR-C06", "nombre": "Isabela", "email": "isabela@example.test", "rol": "Empleado", "area": ""}
+        self.valeria = {"id": "USR-C06", "nombre": "Valeria", "email": "valeria@example.test", "rol": "Empleado", "area": ""}
 
     def test_seller_sees_own_prospects_in_full_and_payments_but_not_others(self):
-        scoped = auth.scope_workbook(self.wb, self.isabela)
+        scoped = auth.scope_workbook(self.wb, self.valeria)
         self.assertEqual([text(v) for v in scoped["2_Clientes_Ventas"]["venta_id"]], ["V1"])
         self.assertEqual(text(scoped["2_Clientes_Ventas"].iloc[0]["telefono"]), "3001")
         self.assertEqual([text(v) for v in scoped["8_Pagos"]["pago_id"]], ["P1"])
@@ -310,33 +313,33 @@ class SellerScopeTests(unittest.TestCase):
 
     def test_seller_edit_rules(self):
         sheets = self.wb
-        auth.check_create_sale(self.isabela, "USR-C06")
+        auth.check_create_sale(self.valeria, "USR-C06")
         with self.assertRaises(AccessError):
-            auth.check_create_sale(self.isabela, "USR-C05")
+            auth.check_create_sale(self.valeria, "USR-C05")
         sheets["2_Clientes_Ventas"].loc[0, "etapa_embudo"] = "3. Diagnóstico 30m"
-        auth.check_edit_sale(sheets, self.isabela, "V1", {"etapa_embudo": "4. Demo 48h y Propuesta"})
+        auth.check_edit_sale(sheets, self.valeria, "V1", {"etapa_embudo": "4. Demo 48h y Propuesta"})
         with self.assertRaisesRegex(AccessError, "cierre"):
-            auth.check_edit_sale(sheets, self.isabela, "V1", {"etapa_embudo": "5. Cierre"})
+            auth.check_edit_sale(sheets, self.valeria, "V1", {"etapa_embudo": "5. Cierre"})
         with self.assertRaises(AccessError):
-            auth.check_edit_sale(sheets, self.isabela, "V1", {"vendedor_id": "USR-C06", "monto_recaudado_cop": 1})
+            auth.check_edit_sale(sheets, self.valeria, "V1", {"vendedor_id": "USR-C06", "monto_recaudado_cop": 1})
         with self.assertRaises(AccessError):
-            auth.check_edit_sale(sheets, self.isabela, "V2", {"etapa_embudo": "2. Contacto"})
+            auth.check_edit_sale(sheets, self.valeria, "V2", {"etapa_embudo": "2. Contacto"})
         with self.assertRaises(AccessError):
-            auth.check_register_payment(self.isabela)
+            auth.check_register_payment(self.valeria)
         auth.check_register_payment(LEADER_USER)
 
     def test_goal_reporting_rules(self):
         sheets = self.wb
-        auth.check_meta_write(sheets, self.isabela, "USR-C06", {"logrado": 5})
+        auth.check_meta_write(sheets, self.valeria, "USR-C06", {"logrado": 5})
         with self.assertRaises(AccessError):
-            auth.check_meta_write(sheets, self.isabela, "USR-C06", {"objetivo": 99})
+            auth.check_meta_write(sheets, self.valeria, "USR-C06", {"objetivo": 99})
         with self.assertRaises(AccessError):
-            auth.check_meta_write(sheets, self.isabela, "USR-C05", {"logrado": 5})
+            auth.check_meta_write(sheets, self.valeria, "USR-C05", {"logrado": 5})
 
     def test_invited_participant_sees_private_meeting(self):
         event = {"tipo_evento": "Privada Interna", "responsable_id": "USR-C05", "participantes_ids": "USR-C06,USR-C02", "venta_id": ""}
-        self.assertTrue(auth.can_view_event(event, self.isabela))
-        self.assertFalse(auth.can_view_event({**event, "participantes_ids": ""}, self.isabela))
+        self.assertTrue(auth.can_view_event(event, self.valeria))
+        self.assertFalse(auth.can_view_event({**event, "participantes_ids": ""}, self.valeria))
 
 
 class FakeRequest:
@@ -458,7 +461,7 @@ class ProposalAndInsightsTests(unittest.TestCase):
         wb = base_workbook()
         add_sale(wb, "V1", "USR-C06", 1)
         add_payment(wb, "P1", "V1", 950000, "Entrada suscripción", date="2026-12-15")
-        mine = {"id": "USR-C06", "nombre": "Isabela", "email": "isabela@example.test", "rol": "Empleado", "area": ""}
+        mine = {"id": "USR-C06", "nombre": "Valeria", "email": "valeria@example.test", "rol": "Empleado", "area": ""}
         live = insights.compute_live(wb, mine, date(2026, 12, 20))
         self.assertEqual([r["user_id"] for r in live["liquidacion"]["filas"]], ["USR-C06"])
         self.assertEqual(live["liquidacion"]["resumen"], {})  # sin cifras globales ni reparto del CEO

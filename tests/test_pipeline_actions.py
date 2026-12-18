@@ -10,7 +10,7 @@ from support import FakeGitHub, make_store
 from test_payroll import base_workbook
 
 CEO = {"id": "USR-CEO", "nombre": "CEO", "email": "ceo@example.test", "rol": "Lider", "area": ""}
-ISABELA = {"id": "USR-C06", "nombre": "Isabela", "email": "isabela@example.test", "rol": "Empleado", "area": "Ventas"}
+VALERIA = {"id": "USR-C06", "nombre": "Valeria", "email": "valeria@example.test", "rol": "Empleado", "area": "Ventas"}
 SALOME = {"id": "USR-C05", "nombre": "Salome", "email": "salome@example.test", "rol": "Empleado", "area": "Marketing"}
 PARAMS = {k: v for k, (v, _) in rules.PARAMETER_DEFAULTS.items()}
 DAY = date(2026, 12, 10)
@@ -63,7 +63,7 @@ class FlowTests(unittest.TestCase):
 
     def test_seller_registers_prospect_with_automatic_prices_and_diagnosis_in_one_commit(self):
         puts = self.fake.puts
-        sale_id, messages = pipeline.submit_prospect(self.store, ISABELA, prospect(setup=True), today=DAY, diagnose=True)
+        sale_id, messages = pipeline.submit_prospect(self.store, VALERIA, prospect(setup=True), today=DAY, diagnose=True)
         self.assertEqual(self.fake.puts, puts + 1)  # una sola operación
         row = self.sale(sale_id)
         self.assertEqual((float(row["valor_unico_cop"]), float(row["valor_mensual_cop"]), bool(row["incluye_care"])), (1_350_000.0, 90000.0, True))
@@ -76,26 +76,26 @@ class FlowTests(unittest.TestCase):
         validate_workbook(self.fake.workbook())
 
     def test_prospect_creation_is_idempotent_and_guards_authorization_and_rules(self):
-        pipeline.submit_prospect(self.store, ISABELA, prospect(), today=DAY)
-        pipeline.submit_prospect(self.store, ISABELA, prospect(), today=DAY)  # mismo ID: reintento
+        pipeline.submit_prospect(self.store, VALERIA, prospect(), today=DAY)
+        pipeline.submit_prospect(self.store, VALERIA, prospect(), today=DAY)  # mismo ID: reintento
         self.assertEqual(len(self.fake.workbook()["2_Clientes_Ventas"]), 1)
         with self.assertRaises(AccessError):
-            pipeline.submit_prospect(self.store, ISABELA, prospect("VTA-2", seller="USR-C05"), today=DAY)  # no a nombre de otra persona
+            pipeline.submit_prospect(self.store, VALERIA, prospect("VTA-2", seller="USR-C05"), today=DAY)  # no a nombre de otra persona
         with self.assertRaisesRegex(DataError, "Ley 1581"):
-            pipeline.submit_prospect(self.store, ISABELA, prospect("VTA-3", consentimiento=False), today=DAY)
+            pipeline.submit_prospect(self.store, VALERIA, prospect("VTA-3", consentimiento=False), today=DAY)
         # un empleado no puede rebajar el precio: el sistema aplica la lista oficial
-        pipeline.submit_prospect(self.store, ISABELA, prospect("VTA-4", valor_unico_cop=1000), today=DAY)
+        pipeline.submit_prospect(self.store, VALERIA, prospect("VTA-4", valor_unico_cop=1000), today=DAY)
         self.assertEqual(float(self.sale("VTA-4")["valor_unico_cop"]), 950000.0)
 
     def test_end_to_end_prospect_to_commission(self):
-        pipeline.submit_prospect(self.store, ISABELA, prospect(setup=True), today=DAY)
+        pipeline.submit_prospect(self.store, VALERIA, prospect(setup=True), today=DAY)
         self.assertEqual(pipeline.available_actions(self.sale(), False), ["diagnostico", "perdida"])
-        pipeline.advance_sale(self.store, ISABELA, "VTA-NEW", "diagnostico", today=DAY)
-        pipeline.advance_sale(self.store, ISABELA, "VTA-NEW", "propuesta", today=DAY)
+        pipeline.advance_sale(self.store, VALERIA, "VTA-NEW", "diagnostico", today=DAY)
+        pipeline.advance_sale(self.store, VALERIA, "VTA-NEW", "propuesta", today=DAY)
         self.assertEqual(text(self.sale()["etapa_embudo"]), "4. Demo 48h y Propuesta")
         self.assertEqual(pipeline.available_actions(self.sale(), False), ["perdida"])  # cerrar solo la dirección
         with self.assertRaises(AccessError):
-            pipeline.advance_sale(self.store, ISABELA, "VTA-NEW", "cerrar", today=DAY)
+            pipeline.advance_sale(self.store, VALERIA, "VTA-NEW", "cerrar", today=DAY)
 
         puts = self.fake.puts
         effects = pipeline.advance_sale(self.store, CEO, "VTA-NEW", "cerrar", today=DAY, options={"installer_id": "USR-C02"})
@@ -107,7 +107,7 @@ class FlowTests(unittest.TestCase):
         setup, care7 = tasks["TSK-VTA-NEW-SETUP"], tasks["TSK-VTA-NEW-CARE7"]
         self.assertEqual((text(setup["asignado_a_id"]), float(setup["horas_estimadas"]), bool(setup["es_hora_extra"])), ("USR-C02", 12.0, True))
         self.assertEqual((text(care7["asignado_a_id"]), text(care7["fecha_limite"])), ("USR-C06", "2026-12-17"))
-        self.assertTrue(any("escalón" in e for e in effects))
+        self.assertTrue(any("venta n.º 1 del mes" in e for e in effects))
 
         again = pipeline.advance_sale(self.store, CEO, "VTA-NEW", "cerrar", today=DAY)  # doble clic: nada se duplica
         self.assertIn("ya estaba", again[0])
@@ -125,7 +125,7 @@ class FlowTests(unittest.TestCase):
         result = payroll.liquidate(self.fake.workbook(), "2026-12")
         rows = {r["user_id"]: r for r in result["filas"]}
         self.assertEqual(rows["USR-C06"]["comision_cop"], 135_000)  # 10 % de $1.350.000: venta n.º 1 del mes
-        self.assertEqual(result["resumen"]["bono_equipo_cop"], 67_500)  # 5 % repartido entre los 6
+        self.assertEqual(result["resumen"]["bono_equipo_cop"], 405_000)  # 5 % de $1.350.000 para cada uno de los 6
         self.assertEqual(float(self.sale()["monto_recaudado_cop"]), 1_350_000.0)
 
     def test_cannot_close_without_seller_and_unknown_actions_are_rejected(self):
@@ -142,12 +142,12 @@ class FlowTests(unittest.TestCase):
             pipeline.advance_sale(make_store(fake), CEO, "VTA-X", "inventada", today=DAY)
 
     def test_lost_sale_and_demo_task(self):
-        pipeline.submit_prospect(self.store, ISABELA, prospect(), today=DAY)
-        pipeline.advance_sale(self.store, ISABELA, "VTA-NEW", "diagnostico", today=DAY)
-        pipeline.advance_sale(self.store, ISABELA, "VTA-NEW", "propuesta", today=DAY, options={"assignee_id": "USR-C01"})
+        pipeline.submit_prospect(self.store, VALERIA, prospect(), today=DAY)
+        pipeline.advance_sale(self.store, VALERIA, "VTA-NEW", "diagnostico", today=DAY)
+        pipeline.advance_sale(self.store, VALERIA, "VTA-NEW", "propuesta", today=DAY, options={"assignee_id": "USR-C01"})
         demo = self.fake.workbook()["3_Tareas"].iloc[0]
         self.assertEqual((text(demo["tarea_id"]), text(demo["asignado_a_id"]), text(demo["fecha_limite"])), ("TSK-VTA-NEW-DEMO", "USR-C01", "2026-12-12"))
-        pipeline.advance_sale(self.store, ISABELA, "VTA-NEW", "perdida", today=DAY)
+        pipeline.advance_sale(self.store, VALERIA, "VTA-NEW", "perdida", today=DAY)
         self.assertEqual(text(self.sale()["etapa_embudo"]), "Perdido")
         self.assertEqual(pipeline.available_actions(self.sale(), True), [])
 
@@ -159,28 +159,28 @@ class ActionsTests(unittest.TestCase):
 
     def test_task_and_event_with_smart_defaults_and_idempotency(self):
         fields = {"id": "TSK-A", "titulo": "Visitar ferretería", "asignado_a_id": "USR-C06", "prioridad": "Alta", "fecha_limite": date(2026, 12, 15)}
-        actions.create_task(self.store, ISABELA, fields)
-        actions.create_task(self.store, ISABELA, fields)
+        actions.create_task(self.store, VALERIA, fields)
+        actions.create_task(self.store, VALERIA, fields)
         self.assertEqual(len(self.fake.workbook()["3_Tareas"]), 1)
         with self.assertRaises(AccessError):
-            actions.create_task(self.store, ISABELA, fields | {"id": "TSK-B", "asignado_a_id": "USR-C05"})
+            actions.create_task(self.store, VALERIA, fields | {"id": "TSK-B", "asignado_a_id": "USR-C05"})
         with self.assertRaisesRegex(DataError, "título"):
-            actions.create_task(self.store, ISABELA, fields | {"id": "TSK-C", "titulo": " "})
-        row = actions.create_event(self.store, ISABELA, {"id": "EVT-A", "tipo": "Diagnóstico Cliente (30m)", "titulo": "Diag", "responsable_id": "USR-C06",
+            actions.create_task(self.store, VALERIA, fields | {"id": "TSK-C", "titulo": " "})
+        row = actions.create_event(self.store, VALERIA, {"id": "EVT-A", "tipo": "Diagnóstico Cliente (30m)", "titulo": "Diag", "responsable_id": "USR-C06",
                                                           "inicio": datetime(2026, 12, 15, 10, 0)})
         self.assertEqual(row["fecha_fin_iso"], "2026-12-15T10:30")  # duración sugerida por tipo
         with self.assertRaisesRegex(DataError, "posterior"):
-            actions.create_event(self.store, ISABELA, {"id": "EVT-B", "tipo": "Privada Interna", "titulo": "x", "responsable_id": "USR-C06",
+            actions.create_event(self.store, VALERIA, {"id": "EVT-B", "tipo": "Privada Interna", "titulo": "x", "responsable_id": "USR-C06",
                                                        "inicio": datetime(2026, 12, 15, 10), "fin": datetime(2026, 12, 15, 9)})
 
     def test_payment_suggestion_registration_and_permissions(self):
-        pipeline.submit_prospect(self.store, ISABELA, prospect(), today=DAY)
+        pipeline.submit_prospect(self.store, VALERIA, prospect(), today=DAY)
         wb = self.fake.workbook()
         sale = wb["2_Clientes_Ventas"].iloc[0]
         suggestion = actions.suggest_payment(sale, wb["8_Pagos"], installments=2)
         self.assertEqual((suggestion["concepto"], suggestion["pendiente"], suggestion["monto"]), ("Entrada suscripción", 950000.0, 475000))
         with self.assertRaises(AccessError):
-            actions.register_payment(self.store, ISABELA, {"id": "P1", "venta_id": "VTA-NEW", "concepto": "Licencia", "monto": 1, "fecha": DAY})
+            actions.register_payment(self.store, VALERIA, {"id": "P1", "venta_id": "VTA-NEW", "concepto": "Licencia", "monto": 1, "fecha": DAY})
         fields = {"id": "P1", "venta_id": "VTA-NEW", "concepto": "Entrada suscripción", "monto": 475000, "fecha": DAY}
         actions.register_payment(self.store, CEO, fields)
         actions.register_payment(self.store, CEO, fields)  # reintento: no suma dos veces
@@ -194,7 +194,7 @@ class ActionsTests(unittest.TestCase):
     def test_add_person_requires_leader_and_unique_email(self):
         fields = {"id": "USR-N1", "nombre": "Nueva Persona", "correo": "Nueva@Example.test", "rol": "Empleado", "area": "Ventas", "honorarios": 130000}
         with self.assertRaises(AccessError):
-            actions.add_person(self.store, ISABELA, fields)
+            actions.add_person(self.store, VALERIA, fields)
         actions.add_person(self.store, CEO, fields)
         with self.assertRaisesRegex(DataError, "ya está registrado"):
             actions.add_person(self.store, CEO, fields | {"id": "USR-N2"})

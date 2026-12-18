@@ -16,9 +16,9 @@ import hashlib
 import pandas as pd
 
 from sava_app import payroll
-from sava_app.data import DataError, append_audit, append_unique, cot_now, new_id, write_multi
+from sava_app.data import DataError, append_audit, append_unique, cot_now, new_id, replace_values, write_multi
 from sava_app.schema import (
-    CLOSED_STAGES, SHEET_SCHEMAS, load_workbook_bytes, serialize_workbook, text, today_cot,
+    CLOSED_STAGES, SHEET_SCHEMAS, load_workbook_bytes, serialize_workbook, text, to_number, today_cot,
 )
 
 ARCHIVE_KEYS = {
@@ -166,11 +166,12 @@ def close_month(store, user, period, today=None):
             "ingreso_care_cop": summary["ingreso_care_cop"], "comisiones_cop": summary["comision_cop"],
             "bono_equipo_cop": summary["bono_equipo_cop"], "honorarios_cop": summary["honorarios_cop"],
             "horas_extra_cop": summary["horas_extra_cop"], "reserva_cop": summary["reserva_cop"],
-            "ceo_60_cop": summary["ceo_60_cop"], "tareas_completadas": len(fresh["3_Tareas"]), "archivo_ruta": path,
+            "ceo_60_cop": summary["joseph_cop"], "tareas_completadas": len(fresh["3_Tareas"]), "archivo_ruta": path,
             "hash_log_final": last_hash or previous_anchor, "cerrado_por_id": user["id"], "cerrado_en": stamp,
         })
         for row in liquidation_rows(period, liquidation, "Calculada", stamp):
             sheets["12_Liquidaciones"] = append_unique(sheets["12_Liquidaciones"], "liq_id", row)
+        sheets["0_Parametros"] = _update_reserve(sheets["0_Parametros"], summary, period)
 
     counts = {name: len(frame) for name, frame in archived.items() if len(frame)}
     detail = "Archivadas: " + ", ".join(f"{n.split('_', 1)[1]}={c}" for n, c in counts.items()) if counts else "Sin filas a archivar"
@@ -258,10 +259,23 @@ def executive_summary(workbook, period):
     lines = [
         f"**Resumen de {period}**",
         f"- Ventas de pago único: **{cop(s['ventas_pago_unico_cop'])}** en **{s['ventas_cerradas']}** {'cierre' if s['ventas_cerradas'] == 1 else 'cierres'}; SAVA Care del mes: {cop(s['ingreso_care_cop'])}.",
-        f"- Reparto: CEO 60 % **{cop(s['ceo_60_cop'])}**, bolsa del equipo 40 % **{cop(s['bolsa_40_cop'])}**.",
-        f"- Equipo: honorarios {cop(s['honorarios_cop'])}, comisiones {cop(s['comision_cop'])}, bono {cop(s['bono_equipo_cop'])}, horas extra {cop(s['horas_extra_cop'])}.",
-        f"- Reserva del mes: **{cop(s['reserva_cop'])}**. Queda al CEO (60 % + reserva): **{cop(s['queda_ceo_cop'])}**.",
+        f"- Recibido en el mes: **{cop(s['recaudo_total_cop'])}**. Pago al equipo: **{cop(s['equipo_cop'])}** (honorarios {cop(s['honorarios_cop'])}, "
+        f"comisiones {cop(s['comision_cop'])}, bono {cop(s['bono_equipo_cop'])}, horas extra {cop(s['horas_extra_cop'])}).",
+        f"- Reserva de nómina apartada: **{cop(s['reserva_cop'])}**" + (f"; faltaron {cop(s['falta_cop'])}, que salen de la reserva" if s["falta_cop"] else "") + ".",
+        f"- Reparto: SAVA 25 % **{cop(s['sava_cop'])}**, Joseph 75 % **{cop(s['joseph_cop'])}**.",
     ]
     if top and top[0]["total_cop"]:
         lines.append("- Mayores pagos del mes: " + ", ".join(f"{r['nombre']} ({cop(r['total_cop'])})" for r in top) + ".")
     return "\n".join(lines)
+
+
+def _update_reserve(params, summary, period):
+    """Al cerrar el mes, la reserva de nómina suma lo apartado y resta lo que se usó para cubrir faltantes."""
+    current = {text(r["clave"]): r for _, r in params.iterrows()}
+    saldo = to_number(current["reserva.saldo_cop"]["valor"]) if "reserva.saldo_cop" in current else 0
+    new = max(0, int(round(saldo or 0)) + int(summary["reserva_cop"]) - int(summary["falta_cop"]))
+    row = {"clave": "reserva.saldo_cop", "valor": str(new),
+           "descripcion": f"Reserva de nómina ya apartada (COP). Actualizada al cerrar {period}."}
+    if "reserva.saldo_cop" in current:
+        return replace_values(params, "clave", "reserva.saldo_cop", {"valor": row["valor"], "descripcion": row["descripcion"]})
+    return append_unique(params, "clave", row)

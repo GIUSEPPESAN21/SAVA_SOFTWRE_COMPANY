@@ -6,20 +6,16 @@ Lógica pura (sin Streamlit). Cada mes tiene un plan guardado en ``0_Parametros`
     {"honorarios_cop": 170000,
      "items": [{"id": "1", "producto": "basic", "vendedor_id": "U-002", "cliente": "", "hecho": false}, ...]}
 
-Esquema de pagos vigente (decisión de Joseph, diciembre de 2026; los porcentajes se leen de
-``0_Parametros`` y aquí solo están sus valores base):
-
-* Programa o Setup vendido por un contratista: 10 % para quien vende.
-* Todo programa o Setup: 5 % de bono para cada contratista (el 5 % de Joseph queda en la empresa).
-* SAVA NFC: 50 % queda en SAVA y 50 % es bono repartido por igual entre los contratistas.
-* Honorarios fijos: los del plan del mes ($170.000 en diciembre de 2026, $130.000 desde enero).
-* Lo que queda (utilidad) cubre primero la reserva de honorarios; del resto, 25 % para SAVA y 75 % para Joseph.
-  Si la utilidad es negativa, esa diferencia es lo que falta para cubrir los honorarios.
+Esquema de pagos vigente: el mismo de la liquidación (``payroll``), con los mismos parámetros de ``0_Parametros``:
+10 % para quien vende (contratista), 5 % para cada contratista, NFC 50 % al bono, honorarios del mes, reserva de
+nómina y reparto 25 % SAVA / 75 % Joseph. Si un parámetro falta, se usa su valor base de ``rules.PARAMETER_DEFAULTS``.
 
 Todo el dinero es entero en COP.
 """
 import json
 
+from sava_app.payroll import split_month
+from sava_app.rules import PARAMETER_DEFAULTS
 from sava_app.schema import text, to_number
 
 PREFIX = "meta_empresa."
@@ -35,13 +31,7 @@ PRODUCTS = {
     "nfc": ("SAVA NFC · unidad", ("precio.nfc_cop",), NFC),
 }
 
-# clave -> (valor base, descripción). Se cargan con «Actualizar parámetros» o se usan si faltan.
-RATE_DEFAULTS = {
-    "meta_empresa.comision_vendedor_pct": ("10", "Comisión de quien vende un programa o Setup (contratista)."),
-    "meta_empresa.bono_integrante_pct": ("5", "Bono para cada contratista por cada programa o Setup vendido."),
-    "meta_empresa.reparto_sava_pct": ("25", "Parte de SAVA en lo que sobra tras la reserva de honorarios (el resto es de Joseph)."),
-    "nfc.bono_equipo_pct": ("50", "Parte de cada venta de SAVA NFC que va al bono del equipo (el resto queda para SAVA)."),
-}
+RATE_KEYS = ("comision.vendedor_pct", "comision.bono_integrante_pct", "nfc.bono_equipo_pct", "reparto.sava_pct", "reserva.saldo_cop")
 
 # Meta de diciembre de 2026 (decisión de Joseph, 17-dic-2026): 2 SAVA Basic + 9 NFC (2 pares + 5 unidades).
 DECEMBER_2026 = ("2026-12", 170000, ["basic", "basic", "nfc_par", "nfc_par", "nfc", "nfc", "nfc", "nfc", "nfc"])
@@ -69,7 +59,7 @@ def unit_price(parameters, product):
 
 def rate(parameters, key):
     value = to_number(parameters.get(key))
-    return int(round(value)) if value is not None else int(RATE_DEFAULTS[key][0])
+    return int(round(value)) if value is not None else int(PARAMETER_DEFAULTS[key][0])
 
 
 def default_plan(period, contractor_ids, fee_cop):
@@ -146,10 +136,9 @@ def balance(plan, parameters, contractor_ids, only_done=True):
     """
     plan = normalize(plan)
     ids = [uid for uid in contractor_ids if uid]
-    commission_pct = rate(parameters, "meta_empresa.comision_vendedor_pct")
-    bonus_pct = rate(parameters, "meta_empresa.bono_integrante_pct")
+    commission_pct = rate(parameters, "comision.vendedor_pct")
+    bonus_pct = rate(parameters, "comision.bono_integrante_pct")
     nfc_pct = rate(parameters, "nfc.bono_equipo_pct")
-    sava_pct = rate(parameters, "meta_empresa.reparto_sava_pct")
     fee = plan["honorarios_cop"]
     people = {uid: {"honorarios_cop": fee, "comision_cop": 0, "bono_cop": 0} for uid in ids}
     income = 0
@@ -170,15 +159,10 @@ def balance(plan, parameters, contractor_ids, only_done=True):
         person["total_cop"] = person["honorarios_cop"] + person["comision_cop"] + person["bono_cop"]
     team = sum(person["total_cop"] for person in people.values())
     fees = fee * len(ids)
-    profit = income - team
-    reserve = max(0, min(fees, profit))
-    remainder = max(0, profit - reserve)
-    sava = remainder * sava_pct // 100
-    return {
-        "ingreso_cop": income, "equipo_cop": team, "honorarios_total_cop": fees, "personas": people,
-        "utilidad_cop": profit, "reserva_cop": reserve, "sava_cop": sava, "joseph_cop": remainder - sava,
-        "falta_honorarios_cop": max(0, -profit),
-    }
+    split = split_month(income, team, fees, rate(parameters, "reserva.saldo_cop"), rate(parameters, "reparto.sava_pct"))
+    return {"ingreso_cop": income, "equipo_cop": team, "honorarios_total_cop": fees, "personas": people,
+            "utilidad_cop": split["utilidad_cop"], "reserva_cop": split["reserva_cop"], "sava_cop": split["sava_cop"],
+            "joseph_cop": split["joseph_cop"], "falta_honorarios_cop": split["falta_cop"]}
 
 
 def progress(plan, parameters):

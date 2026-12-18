@@ -21,7 +21,7 @@ def render_dialog(user_key, name, args=(), seed=None):
     from test_master_features import december_store
 
     users = {"ceo": {"id": "USR-CEO", "nombre": "CEO", "email": "ceo@example.test", "rol": "Lider", "area": ""},
-             "isabela": {"id": "USR-C06", "nombre": "Isabela", "email": "isabela@example.test", "rol": "Empleado", "area": ""}}
+             "valeria": {"id": "USR-C06", "nombre": "Valeria", "email": "valeria@example.test", "rol": "Empleado", "area": ""}}
     if "fake" not in st.session_state:
         st.session_state["fake"] = december_store()[0]
         if seed == "prospect":  # una venta abierta para probar las acciones rápidas
@@ -183,7 +183,7 @@ class DialogBodyTests(unittest.TestCase):
         self.assertEqual(int((sales["empresa_nombre"] == "Doble Clic").sum()), 1)
 
     def test_employee_wizard_cannot_choose_another_seller(self):
-        app = self.run_dialog("isabela", "prospect_wizard", state={"_wiz_prospect": {"step": 2, "data": {
+        app = self.run_dialog("valeria", "prospect_wizard", state={"_wiz_prospect": {"step": 2, "data": {
             "empresa_nombre": "X", "segmento": "Pyme (<=10 empleados)", "calificacion": [True] * 4}}})
         self.assertEqual([s.label for s in app.selectbox if s.label.startswith("Vendedor")], [])  # el vendedor es ella misma
 
@@ -198,7 +198,7 @@ class DialogBodyTests(unittest.TestCase):
         self.assertEqual((row["prioridad"], row["estado"], row["asignado_a_id"]), ("Alta", "Pendiente", "USR-CEO"))
 
     def test_task_dialog_rejects_empty_title_and_employee_sees_only_self(self):
-        app = self.run_dialog("isabela", "task_dialog")
+        app = self.run_dialog("valeria", "task_dialog")
         self.assertEqual((len(app.selectbox(key="tk_who").options), app.selectbox(key="tk_who").value), (1, "USR-C06"))  # solo ella misma
         self.click(app, "tk_save")
         self.assertTrue(any("título" in e.value for e in app.error))

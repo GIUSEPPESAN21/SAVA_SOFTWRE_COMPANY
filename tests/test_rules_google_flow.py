@@ -26,10 +26,12 @@ class RulesTests(unittest.TestCase):
         self.assertEqual((d["precio.stock_licencia_cop"], d["precio.stock_suscripcion_cop"], d["precio.basic_cop"],
                           d["precio.setup_cop"], d["precio.care_mensual_cop"], d["precio.nfc_cop"], d["precio.nfc_promo_par_cop"]),
                          ("4000000", "950000", "350000", "400000", "90000", "40000", "70000"))
-        self.assertNotIn("precio.flow_desde_cop", d)  # SAVA Flow salió del portafolio (Plan de Empresa v5.0)
-        self.assertEqual((d["reparto.ceo_pct"], d["reparto.bolsa_equipo_pct"]), ("60", "40"))
-        self.assertEqual((d["comision.cerrador_1_2_pct"], d["comision.bono_grupal_1_2_pct"],
-                          d["comision.cerrador_3_mas_pct"], d["comision.bono_grupal_3_mas_pct"]), ("10", "5", "13", "7"))
+        self.assertNotIn("precio.flow_desde_cop", d)  # SAVA Flow salió del portafolio
+        # Otrosí N.º 2: 10 % a quien vende y 5 % a cada contratista, sin escalón; reparto 25 % SAVA / 75 % Joseph
+        self.assertEqual((d["comision.vendedor_pct"], d["comision.bono_integrante_pct"], d["reparto.sava_pct"]), ("10", "5", "25"))
+        self.assertEqual((d["contratista.honorarios_mes_cop.2026-12"], d["contratista.honorarios_mes_cop"]), ("170000", "130000"))
+        for retired in rules.RETIRED_PARAMETERS:
+            self.assertNotIn(retired, d)
         self.assertEqual((d["contratista.horas_mes_base"], d["contratista.hora_extra_cop"]), ("10", "13000"))
         self.assertEqual(d["tope.alerta_pct"], "80")
 

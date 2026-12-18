@@ -1,19 +1,23 @@
-"""Liquidación mensual determinista: honorarios, comisiones, bono de equipo, horas extra y reparto 60/40.
+"""Liquidación mensual determinista: honorarios, comisión, bono de equipo, horas extra, reserva y reparto 25/75.
 
-Implementa la cláusula séptima de los contratos SAVA-CPS-2026 y el «Modelo Financiero 2026»:
+Implementa la cláusula séptima de los contratos SAVA-CPS-2026 (otrosíes N.º 1 y N.º 2) y el Modelo Financiero 2026:
 
-* Base: pagos recibidos de Licencia, Entrada de suscripción o de Basic, Desarrollo a la medida y SAVA Setup.
-  SAVA Care (mensualidad) NO comisiona ni genera bono.
-* Escalón por orden de cierre de la VENTA en su mes: ventas 1 y 2 -> 10 % cerrador + 5 % bono;
-  desde la 3.ª -> 13 % + 7 %. Se paga en el mes en que entra el pago y en proporción a lo recibido.
-* Cerrador: ``vendedor_id`` (y ``covendedor_id``: partes iguales). Si cierra el CEO (rol Lider) solo
-  se causa el bono. Sin vendedor registrado no se causa comisión (regla: registrar antes del cierre).
-* Bono de equipo: en partes iguales entre contratistas activos (rol Empleado).
-* SAVA NFC no comisiona: ``nfc.bono_equipo_pct`` (50 %) de cada venta va al bono del equipo y el resto queda para SAVA.
-* Reparto: 60 % CEO / 40 % bolsa (honorarios + comisiones + bono + horas extra + reserva).
-* Horas extra autorizadas (es_hora_extra) a la tarifa parametrizada.
+* Base de comisión y bono: pagos de Licencia, Entrada de suscripción o de Basic, Desarrollo a la medida, SAVA Setup
+  y el PRIMER mes de SAVA Care de un SAVA Basic o de una suscripción (cobrado con la venta). Las mensualidades
+  siguientes de SAVA Care, el NFC y los impuestos no comisionan.
+* Sin escalón: ``comision.vendedor_pct`` (10 %) para quien vende y ``comision.bono_integrante_pct`` (5 %) para CADA
+  contratista. El 5 % de Joseph queda en la empresa. Se paga en el mes en que entra el pago y en proporción a lo recibido.
+* Vendedor: ``vendedor_id`` (y ``covendedor_id``: partes iguales). Si vende Joseph (rol Lider) solo se causa el bono.
+  Sin vendedor registrado no se causa comisión (regla: registrar antes del cierre).
+* SAVA NFC no comisiona: ``nfc.bono_equipo_pct`` (50 %) de cada venta es bono repartido por igual entre los contratistas.
+* Honorarios: ``contratista.honorarios_mes_cop.AAAA-MM`` si existe (p. ej. $170.000 en 2026-12); si no, el valor de la
+  persona en ``1_Usuarios``; si no, ``contratista.honorarios_mes_cop`` ($130.000 desde enero de 2027).
+* Horas extra autorizadas (es_hora_extra) a ``contratista.hora_extra_cop``.
+* Reparto: utilidad = todo lo recibido en el mes − pago al equipo. Primero se aparta lo que falte para tener un mes de
+  honorarios como reserva (``reserva.saldo_cop`` es lo que ya hay); del resto, ``reparto.sava_pct`` (25 %) es de SAVA y
+  el 75 % es de Joseph. Si la utilidad es negativa, la diferencia se cubre con la reserva.
 
-Todos los porcentajes y tarifas salen de ``0_Parametros``; sin ellos no se calcula nada.
+Todos los porcentajes y tarifas salen de ``0_Parametros``; sin ellos no se calcula nada. Dinero en enteros COP.
 """
 from collections import defaultdict
 
@@ -32,10 +36,35 @@ def goal_start_key(period):
     return f"{GOAL_START_PREFIX}{period}"
 
 REQUIRED_PAYROLL_KEYS = (
-    "comision.cerrador_1_2_pct", "comision.bono_grupal_1_2_pct", "comision.cerrador_3_mas_pct",
-    "comision.bono_grupal_3_mas_pct", "reparto.ceo_pct", "reparto.bolsa_equipo_pct",
+    "comision.vendedor_pct", "comision.bono_integrante_pct", "reparto.sava_pct", "nfc.bono_equipo_pct",
     "contratista.hora_extra_cop", "contratista.honorarios_mes_cop",
 )
+FEE_PREFIX = "contratista.honorarios_mes_cop."
+FIRST_CARE_PRODUCTS = ("SAVA Basic", "SAVA Stock (Suscripción)")  # el 1.er mes de Care de estos planes comisiona
+
+
+def fee_key(period):
+    return f"{FEE_PREFIX}{period}"
+
+
+def fee_for(parameters, user, period):
+    """Honorarios del mes: parámetro del periodo > valor de la persona > valor general."""
+    by_period = parameter_number(parameters, fee_key(period))
+    if by_period is not None:
+        return int(round(by_period))
+    own = to_number(user.get("honorarios_mes_cop"))
+    return int(round(own if own is not None else parameter_number(parameters, "contratista.honorarios_mes_cop")))
+
+
+def split_month(income, team_cost, fees, reserve_balance, sava_pct):
+    """Reserva y reparto 25/75 del mes (enteros COP). Lo usan la liquidación y la meta de la empresa."""
+    profit = int(income) - int(team_cost)
+    needed = max(0, int(fees) - int(reserve_balance))
+    reserve = max(0, min(needed, profit))
+    remainder = max(0, profit - reserve)
+    sava = remainder * int(sava_pct) // 100
+    return {"utilidad_cop": profit, "reserva_cop": reserve, "sava_cop": sava, "joseph_cop": remainder - sava,
+            "falta_cop": max(0, -profit)}
 
 
 class PayrollError(RuntimeError):
@@ -63,24 +92,6 @@ def contractors(users, period):
     return rows
 
 
-def closing_orders(ventas):
-    """venta_id -> orden de cierre en su mes (usa orden_cierre_mes o lo deriva por fecha_cierre)."""
-    orders, by_month = {}, defaultdict(list)
-    for _, sale in ventas.iterrows():
-        closed = text(sale["fecha_cierre"])
-        if not closed:
-            continue
-        stored = to_number(sale["orden_cierre_mes"])
-        if stored:
-            orders[text(sale["venta_id"])] = int(stored)
-        else:
-            by_month[closed[:7]].append((closed, text(sale["venta_id"])))
-    for entries in by_month.values():
-        for position, (_, venta_id) in enumerate(sorted(entries), start=1):
-            orders.setdefault(venta_id, position)
-    return orders
-
-
 def _params(workbook):
     parameters = read_parameters(workbook["0_Parametros"])
     missing = [key for key in REQUIRED_PAYROLL_KEYS if parameter_number(parameters, key) is None]
@@ -89,54 +100,72 @@ def _params(workbook):
     return parameters
 
 
+def first_care_payments(pagos, ventas):
+    """pago_id del primer pago de SAVA Care de cada SAVA Basic o suscripción (es el que se cobra con la venta)."""
+    products = {text(v["venta_id"]): text(v["producto"]) for _, v in ventas.iterrows()}
+    first = {}
+    for _, payment in pagos.iterrows():
+        venta_id = text(payment["venta_id"])
+        if text(payment["concepto"]) != "SAVA Care" or products.get(venta_id) not in FIRST_CARE_PRODUCTS:
+            continue
+        key = (text(payment["fecha_pago"])[:10], text(payment["pago_id"]))
+        if venta_id not in first or key < first[venta_id]:
+            first[venta_id] = key
+    return {pago_id for _, pago_id in first.values()}
+
+
 def liquidate(workbook, period):
-    """Liquidación del mes ``period`` (AAAA-MM). Devuelve dict con filas por persona y totales."""
+    """Liquidación del mes ``period`` (AAAA-MM). Devuelve dict con filas por persona, resumen, advertencias y detalle."""
     p = _params(workbook)
     num = lambda key: parameter_number(p, key)  # noqa: E731
     users, ventas, pagos, tareas = (workbook[n] for n in ("1_Usuarios", "2_Clientes_Ventas", "8_Pagos", "3_Tareas"))
     team = contractors(users, period)
     team_ids = [text(u["user_id"]) for u in team]
-    orders = closing_orders(ventas)
     sales = {text(s["venta_id"]): s for _, s in ventas.iterrows()}
+    first_care = first_care_payments(pagos, ventas)
+    seller_pct, bonus_pct, nfc_pct = num("comision.vendedor_pct"), num("comision.bono_integrante_pct"), num("nfc.bono_equipo_pct")
 
-    commission, bono_pool = defaultdict(float), 0.0
+    commission, bonus = defaultdict(float), defaultdict(float)
     one_time = care = commissionable = nfc = 0.0
-    nfc_pct = (parameter_number(p, "nfc.bono_equipo_pct") or 0.0) / 100  # sin el parámetro, el NFC no genera bono
     warnings, detail = [], []
     for _, payment in pagos.iterrows():
         if month_of(payment["fecha_pago"]) != period:
             continue
         amount, concept, venta_id = to_number(payment["monto_cop"]) or 0.0, text(payment["concepto"]), text(payment["venta_id"])
-        if concept == "SAVA NFC":  # no comisiona: una parte va al bono del equipo y el resto queda para SAVA
+        pago_id = text(payment["pago_id"])
+        if concept == "SAVA NFC":  # no comisiona: una parte es bono del equipo y el resto queda para SAVA
             one_time += amount
             nfc += amount
-            bono_pool += amount * nfc_pct if team_ids else 0.0
+            for uid, share in zip(team_ids, split_exact(amount * nfc_pct / 100, len(team_ids))):
+                bonus[uid] += share
             continue
-        if concept not in COMMISSIONABLE_CONCEPTS:
+        if concept == "SAVA Care":
             care += amount
-            continue
-        one_time += amount
+            if pago_id not in first_care:
+                continue  # mensualidades siguientes: no comisionan
+        else:
+            if concept not in COMMISSIONABLE_CONCEPTS:
+                care += amount
+                continue
+            one_time += amount
         sale = sales.get(venta_id)
-        order = orders.get(venta_id)
-        if sale is None or not order or text(sale["etapa_embudo"]) not in CLOSED_STAGES:
-            warnings.append(f"Pago {text(payment['pago_id'])}: la venta {venta_id} no está cerrada; no causa comisión ni bono todavía.")
+        if sale is None or not text(sale["fecha_cierre"]) or text(sale["etapa_embudo"]) not in CLOSED_STAGES:
+            warnings.append(f"Pago {pago_id}: la venta {venta_id} no está cerrada; no causa comisión ni bono todavía.")
             continue
         commissionable += amount
-        tier = 1 if order <= 2 else 2
-        close_pct = num("comision.cerrador_1_2_pct" if tier == 1 else "comision.cerrador_3_mas_pct") / 100
-        bono_pct = num("comision.bono_grupal_1_2_pct" if tier == 1 else "comision.bono_grupal_3_mas_pct") / 100
-        sellers = [text(sale["vendedor_id"]), text(sale["covendedor_id"])]
-        sellers = [s for s in sellers if s]
+        sellers = [s for s in (text(sale["vendedor_id"]), text(sale["covendedor_id"])) if s]
         if not sellers:
             warnings.append(f"Venta {venta_id}: sin vendedor_id; no se causó comisión (debe registrarse antes del cierre).")
-        share = amount * close_pct / len(sellers) if sellers else 0.0
+        share = amount * seller_pct / 100 / len(sellers) if sellers else 0.0
+        paid = 0.0
         for seller in sellers:
-            if seller in team_ids:  # el CEO (Lider) no cobra comisión: solo se causa el bono
+            if seller in team_ids:  # si vende Joseph (Lider) no hay comisión: solo se causa el bono
                 commission[seller] += share
-        bono_pool += amount * bono_pct if team_ids else 0.0
-        detail.append({"venta_id": venta_id, "pago_id": text(payment["pago_id"]), "orden": order, "escalon": tier,
-                       "base_cop": amount, "comision_cop": amount * close_pct if any(s in team_ids for s in sellers) else 0.0,
-                       "bono_cop": amount * bono_pct})
+                paid += share
+        for uid in team_ids:
+            bonus[uid] += amount * bonus_pct / 100
+        detail.append({"venta_id": venta_id, "pago_id": pago_id, "base_cop": amount, "comision_cop": paid,
+                       "bono_cop": amount * bonus_pct / 100 * len(team_ids)})
 
     overtime = defaultdict(float)
     for _, task in tareas.iterrows():
@@ -145,38 +174,33 @@ def liquidate(workbook, period):
             if reference[:7] == period:
                 overtime[text(task["asignado_a_id"])] += (to_number(task["horas_reales"]) or 0.0) * num("contratista.hora_extra_cop")
 
-    bono = dict(zip(sorted(team_ids), split_exact(bono_pool, len(team_ids))))
     rows = []
     for user in team:
         user_id = text(user["user_id"])
-        fee = to_number(user["honorarios_mes_cop"])
-        fee = num("contratista.honorarios_mes_cop") if fee is None else fee
-        total = round(fee) + round(commission[user_id]) + bono.get(user_id, 0) + round(overtime[user_id])
-        rows.append({
-            "user_id": user_id, "nombre": text(user["nombre_completo"]), "honorarios_cop": round(fee),
-            "comision_cop": round(commission[user_id]), "bono_equipo_cop": bono.get(user_id, 0),
-            "horas_extra_cop": round(overtime[user_id]), "total_cop": round(total),
-        })
+        fee = fee_for(p, user, period)
+        row = {"user_id": user_id, "nombre": text(user["nombre_completo"]), "honorarios_cop": fee,
+               "comision_cop": round(commission[user_id]), "bono_equipo_cop": round(bonus[user_id]),
+               "horas_extra_cop": round(overtime[user_id])}
+        row["total_cop"] = row["honorarios_cop"] + row["comision_cop"] + row["bono_equipo_cop"] + row["horas_extra_cop"]
+        rows.append(row)
     totals = {key: sum(row[key] for row in rows) for key in
               ("honorarios_cop", "comision_cop", "bono_equipo_cop", "horas_extra_cop", "total_cop")}
-    ceo_pct, pool_pct = num("reparto.ceo_pct") / 100, num("reparto.bolsa_equipo_pct") / 100
-    ceo_share, pool = one_time * ceo_pct, one_time * pool_pct
-    reserve = pool - totals["honorarios_cop"] - totals["comision_cop"] - totals["bono_equipo_cop"] - totals["horas_extra_cop"]
+    income = round(one_time + care)
+    split = split_month(income, totals["total_cop"], totals["honorarios_cop"], num("reserva.saldo_cop") or 0, num("reparto.sava_pct"))
     summary = {
         "periodo": period, "ventas_cerradas": sum(1 for sale in sales.values() if month_of(sale["fecha_cierre"]) == period),
-        "ventas_pago_unico_cop": round(one_time), "ingreso_care_cop": round(care),
-        "recaudo_total_cop": round(one_time + care), "ventas_nfc_cop": round(nfc), "ceo_60_cop": round(ceo_share), "bolsa_40_cop": round(pool),
-        "reserva_cop": round(reserve), "queda_ceo_cop": round(ceo_share + reserve), "base_comisionable_cop": round(commissionable),
+        "ventas_pago_unico_cop": round(one_time), "ingreso_care_cop": round(care), "recaudo_total_cop": income,
+        "ventas_nfc_cop": round(nfc), "base_comisionable_cop": round(commissionable), "equipo_cop": totals["total_cop"],
         **{key: totals[key] for key in ("honorarios_cop", "comision_cop", "bono_equipo_cop", "horas_extra_cop")},
+        **split,
     }
     return {"filas": rows, "resumen": summary, "advertencias": warnings, "detalle": detail}
 
 
-def month_tier_status(workbook, period):
-    """Cuántas ventas se cerraron en el mes y en qué escalón está el equipo (para motivar)."""
-    count = sum(1 for _, s in workbook["2_Clientes_Ventas"].iterrows()
-                if month_of(s["fecha_cierre"]) == period and text(s["producto"]) not in NON_PROGRAM_PRODUCTS)
-    return {"cierres": count, "escalon": 1 if count < 3 else 2, "faltan_para_escalon_2": max(0, 3 - count)}
+def month_closes(workbook, period):
+    """Ventas de programas cerradas en el mes (Setup, NFC y Care solos no cuentan)."""
+    return sum(1 for _, s in workbook["2_Clientes_Ventas"].iterrows()
+               if month_of(s["fecha_cierre"]) == period and text(s["producto"]) not in NON_PROGRAM_PRODUCTS)
 
 
 def goal_progress(workbook, period, user_id=None, today=None):

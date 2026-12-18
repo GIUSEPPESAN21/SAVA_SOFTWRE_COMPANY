@@ -131,12 +131,12 @@ def apply_stage(sheets, actor, sale_id, target, today=None, options=None):
         closed = sales[(sales["fecha_cierre"].map(text).str.startswith(month)) & (sales["venta_id"].map(text) != sale_id)
                        & ~sales["producto"].map(text).isin(NON_PROGRAM_PRODUCTS)]
         if not text(sale["fecha_cierre"]):
-            if text(sale["producto"]) in NON_PROGRAM_PRODUCTS:  # Setup, NFC o Care solos: no suben el escalón del mes
+            if text(sale["producto"]) in NON_PROGRAM_PRODUCTS:  # Setup, NFC o Care solos: no cuentan como cierre de programa
                 changes.update({"fecha_cierre": today.isoformat(), "orden_cierre_mes": max(1, len(closed))})
-                effects.append("Cierre registrado (no suma al escalón: no es un programa)")
+                effects.append("Cierre registrado (no cuenta como cierre de programa)")
             else:
                 changes.update({"fecha_cierre": today.isoformat(), "orden_cierre_mes": len(closed) + 1})
-                effects.append(f"Cierre registrado: venta n.º {len(closed) + 1} del mes (define el escalón de comisión)")
+                effects.append(f"Cierre registrado: venta n.º {len(closed) + 1} del mes")
         if truthy(sale["incluye_setup"]):
             add_task(_task(f"TSK-{sale_id}-SETUP", f"Instalación SAVA Setup · {company}",
                            "Instalación en el negocio, carga del inventario y capacitación de hasta 10 personas.",

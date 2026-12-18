@@ -235,11 +235,14 @@ def _open_period(ctx, period):
         st.caption("Administración → Parámetros → «Cargar parámetros base».")
         return
     s = result["resumen"]
-    kpi_row([("Ventas (pago único)", cop(s["ventas_pago_unico_cop"]), None), ("CEO 60 %", cop(s["ceo_60_cop"]), None),
-             ("Bolsa 40 %", cop(s["bolsa_40_cop"]), None), ("Reserva", cop(s["reserva_cop"]), None)])
-    kpi_row([("Honorarios", cop(s["honorarios_cop"]), None), ("Comisiones", cop(s["comision_cop"]), None),
-             ("Bono de equipo", cop(s["bono_equipo_cop"]), None), ("Queda al CEO", cop(s["queda_ceo_cop"]), None)])
-    st.caption(f"SAVA Care del mes (no comisiona): {cop(s['ingreso_care_cop'])}")
+    kpi_row([("Recibido en el mes", cop(s["recaudo_total_cop"]), None), ("Pago al equipo", cop(s["equipo_cop"]), None),
+             ("Reserva de nómina", cop(s["reserva_cop"]), None), ("SAVA (25 %)", cop(s["sava_cop"]), None)])
+    kpi_row([("Honorarios", cop(s["honorarios_cop"]), None), ("Comisiones (10 %)", cop(s["comision_cop"]), None),
+             ("Bono de equipo (5 % c/u + NFC)", cop(s["bono_equipo_cop"]), None), ("Joseph (75 %)", cop(s["joseph_cop"]), None)])
+    st.caption(f"SAVA Care del mes: {cop(s['ingreso_care_cop'])} (solo el primer mes, cobrado con la venta, comisiona). "
+               "Reparto: primero el equipo, luego la reserva de un mes de honorarios y del resto 25 % SAVA y 75 % Joseph.")
+    if s["falta_cop"]:
+        st.warning(f"Lo recibido no alcanza para pagar al equipo: faltan {cop(s['falta_cop'])}, que salen de la reserva de nómina.")
     for warning in result["advertencias"]:
         st.warning(warning)
     rows = pd.DataFrame(result["filas"]).rename(columns={
@@ -384,6 +387,23 @@ def _price_list_update(ctx, params):
                 st.rerun()
 
 
+def _current_parameters_update(ctx, params):
+    """Esquema de pagos vigente (otrosí N.º 2): comisión 10 %, bono 5 % por contratista, reparto 25/75 y honorarios."""
+    changes = rules.parameter_changes(params)
+    if not changes:
+        st.caption(":material/check_circle: Comisiones, honorarios y reparto al día con el Plan de Empresa y el otrosí N.º 2.")
+        return
+    with st.container(border=True):
+        st.markdown(f"**Esquema de pagos vigente** · {len(changes)} {'cambio' if len(changes) == 1 else 'cambios'} por aplicar")
+        st.dataframe(pd.DataFrame([{"Parámetro": c["clave"], "Actual": c["actual"] or "—", "Nuevo": c["nuevo"] or "(se retira)"} for c in changes]),
+                     hide_index=True, use_container_width=True)
+        if st.button("Aplicar parámetros vigentes", type="primary", key="adm_current_params", icon=":material/payments:"):
+            if attempt(ctx, lambda: write_change(ctx.store, ctx.user, "0_Parametros", rules.apply_current_parameters, "aplicar parámetros vigentes",
+                                                 "parametros", ", ".join(c["clave"] for c in changes),
+                                                 check=lambda s, f: auth.check_leader(f)), ok="Parámetros actualizados"):
+                st.rerun()
+
+
 def admin_view(ctx):
     data, user = ctx.data, ctx.user
     params = data["0_Parametros"]
@@ -393,7 +413,7 @@ def admin_view(ctx):
         missing = rules.missing_parameters(params)
         if missing:
             st.warning(f"Faltan {len(missing)} parámetros comerciales.")
-            if st.button(f"Cargar parámetros base (v{rules.PARAMETERS_VERSION})"):
+            if st.button("Cargar parámetros base"):
                 def update(frame):
                     for key in missing:
                         value, description = rules.PARAMETER_DEFAULTS[key]
@@ -403,6 +423,7 @@ def admin_view(ctx):
                                                      f"{len(missing)} parámetros", check=lambda s, f: auth.check_leader(f)), ok="Parámetros cargados"):
                     st.rerun()
         _price_list_update(ctx, params)
+        _current_parameters_update(ctx, params)
         visible = params[~params["clave"].map(text).str.startswith(auth.GOAL_PREFIX)]
         if not visible.empty:
             _parameter_editor(ctx, visible)

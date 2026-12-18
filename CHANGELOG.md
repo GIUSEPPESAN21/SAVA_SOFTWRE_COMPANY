@@ -29,7 +29,7 @@
 - **Equipo**: desde el 9-dic-2026 los contratistas vigentes son Alejandro Arturo Celis (002) y Salomé Zapata Vásquez (005).
   La carga inicial (`seed.py`) usa sus metas de diciembre del Plan de Empresa v5.0 y la carpeta nueva de la empresa
   (`01 Empresa`, `02 Para clientes`, `03 Contratos`); ignora la copia «original del contratista» de un contrato.
-  En la base privada, Sebastián David Pérez Castro se da de baja desde Equipo (no se toca desde el código).
+  En la base privada, el contratista retirado se da de baja desde Equipo (no se toca desde el código).
 - La demostración usa la lista vigente (Care $90.000 por 6 meses y el par de NFC a $70.000).
 - Compatibilidad: un pago antiguo con el concepto «Entrada Flow» se sigue aceptando al leer el libro (no bloquea la app ni
   cambia una liquidación ya hecha), pero ya no se ofrece en ningún formulario.

@@ -5,7 +5,6 @@ import pandas as pd
 from streamlit.errors import StreamlitSecretNotFoundError
 from streamlit.testing.v1 import AppTest
 
-from sava_app import rules
 from sava_app.branding import BRAND_NAME, ICON_PATH, load_logo
 from sava_app.config import PROTECTED_BRANCHES, load_config
 from support import BRANCH, TOKEN
@@ -395,7 +394,7 @@ class FormSubmitTests(unittest.TestCase):
 
     def test_leader_loads_base_parameters_once_and_idempotently(self):
         app = self.open_section("lider", "Administración")
-        button_by_label(app, f"Cargar parámetros base (v{rules.PARAMETERS_VERSION})").click().run()
+        button_by_label(app, "Cargar parámetros base").click().run()
         self.assertFalse(app.exception, [e.value for e in app.exception])
         params = app.session_state["fake"].workbook()["0_Parametros"]
         keys = [str(k) for k in params["clave"]]
@@ -423,7 +422,7 @@ class FormSubmitTests(unittest.TestCase):
         for section, state in (("Mi día", {}), ("Ventas y clientes", {"sv_view": "Tablero comercial"}),
                                ("Ventas y clientes", {"sv_view": "Productos y precios"}), ("Mi cuenta", {"acct_view": "Mi pago"}),
                                ("Mi cuenta", {"acct_view": "Mis datos"}), ("Tareas y metas", {"tk_view": "Metas"})):
-            app = self.open_section("isabela", section, state)
+            app = self.open_section("valeria", section, state)
             self.assertFalse(app.exception, (section, state, [e.value for e in app.exception]))
 
     def test_leader_updates_price_list_to_the_current_plan_in_one_click(self):
@@ -438,7 +437,7 @@ class FormSubmitTests(unittest.TestCase):
 
 
 def render_december(user_key, section):
-    """Escenario del plan de diciembre (6 contratistas, 4 ventas, pagos) con la fecha fijada al 20/12/2026."""
+    """Escenario de diciembre con 6 contratistas de prueba, 4 ventas y pagos, con la fecha fijada al 20/12/2026."""
     from datetime import date
     import streamlit as st
     from unittest.mock import patch
@@ -452,7 +451,7 @@ def render_december(user_key, section):
     from test_master_features import december_store
 
     users = {"ceo": {"id": "USR-CEO", "nombre": "CEO", "email": "ceo@example.test", "rol": "Lider", "area": ""},
-             "isabela": {"id": "USR-C06", "nombre": "Isabela", "email": "isabela@example.test", "rol": "Empleado", "area": ""}}
+             "valeria": {"id": "USR-C06", "nombre": "Valeria", "email": "valeria@example.test", "rol": "Empleado", "area": ""}}
     if "fake" not in st.session_state:
         st.session_state["fake"] = december_store()[0]
     fake = st.session_state["fake"]
@@ -481,8 +480,8 @@ class DecemberScenarioTests(unittest.TestCase):
     def test_leader_command_center_and_payroll_show_the_plan_numbers(self):
         center = rendered_text(self.open_section("ceo", "Centro de mando"))
         self.assertIn("$ 6.850.000", center)           # ventas del mes = meta de diciembre
-        self.assertIn("$ 4.795.000", center)           # queda al CEO (60 % + reserva)
-        self.assertIn("Escalón superior", center)        # 4 cierres: ya vende al 13 % / 7 %
+        # 6 contratistas de prueba: equipo $3.760.000, reserva $1.020.000; Joseph 75 % de $2.070.000
+        self.assertIn("$ 1.552.500", center)
         payroll = self.open_section("ceo", "Liquidación")
         self.assertTrue(any(str(m.value) == "$ 685.000" for m in payroll.metric) or "$ 685.000" in rendered_text(payroll))
 
@@ -495,7 +494,7 @@ class DecemberScenarioTests(unittest.TestCase):
         shop = rendered_text(self.open_section("ceo", "Ventas y clientes", {"sv_view": "Productos y precios"}))
         for expected in ("SAVA Basic", "SAVA Stock · suscripción", "Combinaciones frecuentes", "SAVA NFC", "no emite factura electrónica"):
             self.assertIn(expected, shop)
-        employee = self.open_section("isabela", "Ventas y clientes", {"sv_view": "Productos y precios"})
+        employee = self.open_section("valeria", "Ventas y clientes", {"sv_view": "Productos y precios"})
         self.assertNotIn("Vender este plan", " ".join(b.label for b in employee.button))  # registrar dinero es solo de la dirección
 
     def test_leader_audit_verifies_chain_and_team_view_lists_everyone(self):
@@ -504,17 +503,17 @@ class DecemberScenarioTests(unittest.TestCase):
         self.assertFalse(audit.exception, [e.value for e in audit.exception])
         self.assertTrue(any("Cadena íntegra" in s.value for s in audit.success))
         team = rendered_text(self.open_section("ceo", "Equipo"))
-        self.assertIn("Isabela", team)
+        self.assertIn("Valeria", team)
         self.assertNotIn("$2b$", team)
 
     def test_goals_show_pace_and_what_is_left_per_business_day(self):
-        # Isabela: 15 contactos en diciembre y 0 reportados al domingo 20 -> atrasada; quedan 8 días hábiles (el 25 es festivo).
-        mine = rendered_text(self.open_section("isabela", "Mi día"))
+        # Valeria: 15 contactos en diciembre y 0 reportados al domingo 20 -> atrasada; quedan 8 días hábiles (el 25 es festivo).
+        mine = rendered_text(self.open_section("valeria", "Mi día"))
         self.assertIn("Atrasada", mine)
         self.assertIn("Faltan 15 · 2 por día hábil", mine)
         center = rendered_text(self.open_section("ceo", "Centro de mando", {"cc_view": "Ventas y metas"}))
         self.assertIn("1 atrasada", center)
-        self.assertIn("Isabela", center)
+        self.assertIn("Valeria", center)
 
     def test_leader_registers_payment_and_sale_balance_updates(self):
         from datetime import date
@@ -533,12 +532,12 @@ class DecemberScenarioTests(unittest.TestCase):
 
     def test_seller_sees_only_her_data_her_own_pay_and_cannot_register_payments(self):
         for section in ("Mi día", "Ventas y clientes", "Mi liquidación", "Tareas y metas", "Calendario"):
-            text_ = rendered_text(self.open_section("isabela", section))
-            for secret in ("Cliente V2", "Cliente V3", "Cliente V4", "723.583", "$ 4.795.000", "$ 685.000", "ceo@example.test"):
+            text_ = rendered_text(self.open_section("valeria", section))
+            for secret in ("Cliente V2", "Cliente V3", "Cliente V4", "912.500", "$ 1.552.500", "$ 685.000", "ceo@example.test"):
                 self.assertNotIn(secret, text_, f"{secret!r} visible en «{section}»")
-        mine = rendered_text(self.open_section("isabela", "Mi liquidación"))
-        self.assertIn("$ 298.583", mine)  # su total, igual que la tabla del plan comercial
-        sales = self.open_section("isabela", "Ventas y clientes")
+        mine = rendered_text(self.open_section("valeria", "Mi liquidación"))
+        self.assertIn("$ 607.500", mine)  # $170.000 + 10 % de $950.000 + 5 % de $6.850.000
+        sales = self.open_section("valeria", "Ventas y clientes")
         self.assertNotIn("Monto recibido (COP)", [i.label for i in sales.number_input])
 
     def test_seller_registers_prospect_in_her_own_name_and_cannot_close(self):
@@ -549,17 +548,17 @@ class DecemberScenarioTests(unittest.TestCase):
         from test_master_features import december_store
         fake, _ = december_store()
         store = make_store(fake)
-        isabela = {"id": "USR-C06", "nombre": "Isabela", "email": "isabela@example.test", "rol": "Empleado", "area": ""}
+        valeria = {"id": "USR-C06", "nombre": "Valeria", "email": "valeria@example.test", "rol": "Empleado", "area": ""}
         data = {"venta_id": "VTA-FN", "empresa_nombre": "Ferretería Nueva", "segmento": "Pyme (<=10 empleados)", "calificacion": [True, True, True, True],
                 "producto": "SAVA Stock (Suscripción)", "incluye_setup": False, "incluye_care": False, "vendedor_id": "USR-C06", "consentimiento": True}
-        pipeline.submit_prospect(store, isabela, data, today=date(2026, 12, 20))
+        pipeline.submit_prospect(store, valeria, data, today=date(2026, 12, 20))
         sales = fake.workbook()["2_Clientes_Ventas"]
         row = sales[sales["empresa_nombre"] == "Ferretería Nueva"].iloc[0]
         self.assertEqual(str(row["vendedor_id"]), "USR-C06")
         self.assertNotIn("cerrar", pipeline.available_actions(row, False))   # el cierre lo confirma un líder
         with self.assertRaises(AccessError):
-            pipeline.advance_sale(store, isabela, "VTA-FN", "cerrar", date(2026, 12, 20), {})
+            pipeline.advance_sale(store, valeria, "VTA-FN", "cerrar", date(2026, 12, 20), {})
 
     def test_my_data_without_encryption_key_explains_and_stores_nothing(self):
-        text_ = rendered_text(self.open_section("isabela", "Mis datos"))
+        text_ = rendered_text(self.open_section("valeria", "Mis datos"))
         self.assertIn("security.data_key", text_)
