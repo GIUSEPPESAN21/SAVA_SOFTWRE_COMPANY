@@ -2,7 +2,6 @@
 from dataclasses import dataclass, field
 from datetime import datetime
 
-import pandas as pd
 import streamlit as st
 
 from sava_app import auth
@@ -117,15 +116,6 @@ def sale_label(sales, sale_id):
     return f"{text(match.iloc[0]['empresa_nombre'])} · {sale_id}" if not match.empty else text(sale_id)
 
 
-def show_table(frame, columns, rename=None):
-    view = frame[columns].copy()
-    for column in view.columns:
-        view[column] = view[column].map(text)
-    if rename:
-        view = view.rename(columns=rename)
-    st.dataframe(view, hide_index=True)
-
-
 def active_users(users):
     return users[users["activo"].map(truthy)]
 
@@ -133,7 +123,3 @@ def active_users(users):
 def kpi_row(items):
     for column, (label, value, delta) in zip(st.columns(len(items), gap="small"), items):
         column.metric(label, value, delta)
-
-
-def empty_frame(columns):
-    return pd.DataFrame(columns=columns)

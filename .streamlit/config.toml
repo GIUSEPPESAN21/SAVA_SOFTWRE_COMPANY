@@ -1,19 +1,23 @@
-# Tema claro de SAVA SOFTWARE con los colores de la marca (Brochure 2026 y logo):
-# azul marino SAVA #1E3660 para la acción, fondo claro, tarjetas blancas y barra lateral grafito #18202A.
+# Tema de SAVA SOFTWARE con los colores de la página web (sava-web/assets/style.css):
+# azul #2563EB para la acción, tinta #0F172A, fondo #F6F8FB, tarjetas y barra lateral blancas.
 [theme]
 base = "light"
-primaryColor = "#1E3660"
-backgroundColor = "#F3F6FC"
-secondaryBackgroundColor = "#FFFFFF"
-textColor = "#0E1A33"
-borderColor = "#D5DDEC"
-font = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap"
+primaryColor = "#2563EB"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#F6F8FB"
+textColor = "#0F172A"
+borderColor = "#CBD5E1"
+linkColor = "#2563EB"
+baseRadius = "12px"
+buttonRadius = "10px"
+chartCategoricalColors = ["#2563EB", "#0F766E", "#B45309", "#7C3AED", "#475569"]
+font = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap"
 
 [theme.sidebar]
-backgroundColor = "#18202A"
-secondaryBackgroundColor = "#222C38"
-textColor = "#EAF0FC"
-borderColor = "#2E3A4A"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#F6F8FB"
+textColor = "#0F172A"
+borderColor = "#E2E8F0"
 
 [client]
 showErrorDetails = "none"

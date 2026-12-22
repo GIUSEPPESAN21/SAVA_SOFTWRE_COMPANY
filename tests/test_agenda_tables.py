@@ -166,8 +166,9 @@ class CalendarScreenTests(unittest.TestCase):
     def open(self, role, mode="Mes", cursor=DEC3):
         app = AppTest.from_function(render_calendar, args=(role,), default_timeout=40)
         app.session_state["cal_cursor"], app.session_state["cal_goto"], app.session_state["cal_mode"] = cursor, cursor, mode
+        app.session_state["ag_view"] = "Calendario"
         app.run()
-        app.sidebar.radio[0].set_value("Calendario").run()
+        app.sidebar.radio[0].set_value("Tareas y agenda").run()
         self.assertFalse(app.exception, [e.value for e in app.exception])
         return app
 

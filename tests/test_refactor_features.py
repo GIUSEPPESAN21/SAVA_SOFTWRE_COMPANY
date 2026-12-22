@@ -3,9 +3,8 @@ import re
 import unittest
 from datetime import date
 
-import pandas as pd
 
-from sava_app import actions, insights, monthly, pipeline, tables
+from sava_app import actions, insights, monthly, pipeline
 from sava_app.auth import AccessError, check_edit_task, check_leader
 from sava_app.data import DataError
 from sava_app.google_workspace import GoogleWorkspace
@@ -21,37 +20,6 @@ CEO = {"id": "USR-CEO", "nombre": "CEO", "email": "ceo@example.test", "rol": "Li
 VALERIA = {"id": "USR-C06", "nombre": "Valeria", "email": "valeria@example.test", "rol": "Empleado", "area": "Ventas"}
 PARAMS = {k: v for k, (v, _) in PARAMETER_DEFAULTS.items()}
 DEC20 = date(2026, 12, 20)
-
-
-class DiffRowsTests(unittest.TestCase):
-    def frame(self, **overrides):
-        data = {"id": ["a", "b", "c"], "Estado": ["Pendiente", "En curso", "Completada"], "Horas": [1.0, None, 3.0], "Nota": ["", "x", "y"]}
-        data.update(overrides)
-        return pd.DataFrame(data)
-
-    def test_only_changed_editable_cells_are_reported(self):
-        original = self.frame()
-        edited = original.copy()
-        edited.loc[0, "Estado"] = "Completada"
-        edited.loc[1, "Horas"] = 2.5
-        edited.loc[2, "id"] = "zzz"  # columna no editable: se ignora
-        self.assertEqual(tables.diff_rows(original, edited, "id", ["Estado", "Horas"]), {"a": {"Estado": "Completada"}, "b": {"Horas": 2.5}})
-
-    def test_nan_vs_empty_are_not_changes(self):
-        original = self.frame(Horas=[1.0, None, 3.0])
-        edited = original.copy()
-        edited.loc[1, "Horas"] = float("nan")
-        self.assertEqual(tables.diff_rows(original, edited, "id", ["Horas", "Nota"]), {})
-
-    def test_empty_tables_do_not_crash(self):
-        empty = pd.DataFrame({"id": [], "Estado": []})
-        self.assertEqual(tables.diff_rows(empty, empty.copy(), "id", ["Estado"]), {})
-
-    def test_emoji_labels_round_trip(self):
-        labelled = tables.with_emoji("Completada", tables.TASK_EMOJI)
-        self.assertNotEqual(labelled, "Completada")
-        self.assertEqual(tables.strip_emoji(labelled, tables.TASK_EMOJI), "Completada")
-        self.assertEqual(tables.strip_emoji("Algo sin emoji", tables.TASK_EMOJI), "Algo sin emoji")
 
 
 class InlineEditTests(unittest.TestCase):

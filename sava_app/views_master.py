@@ -6,11 +6,14 @@ import streamlit as st
 
 from sava_app import actions, auth, catalog, dialogs, editors, insights, monthly, payroll, personal, rules, tables, theme
 from sava_app.crypto import PERSONAL_FIELDS, CryptoError
-from sava_app.data import DataError, append_unique, replace_values, upsert_row, verify_log_chain, write_audit, write_change
+from sava_app.data import append_unique, upsert_row, verify_log_chain, write_audit, write_change
 from sava_app.schema import (
     SCHEMA_VERSION, META_INDICATORS, serialize_workbook, text, to_number, truthy,
 )
 from sava_app.ui import active_users, attempt, cop, form_key, kpi_row, page_actions, pending_id, person_name, today, view_switch
+
+
+NO_PERSON = "—"  # acciones del sistema o de una cuenta que ya no existe
 
 
 # --- Auditoría ----------------------------------------------------------------------------
@@ -37,7 +40,7 @@ def audit_view(ctx):
             log = log[log.apply(lambda r: n in (text(r["accion"]) + " " + text(r["detalle_cambio"])).lower(), axis=1)]
         log = log.assign(_t=log["timestamp_cot"].map(text)).sort_values("_t", ascending=False)
         view = log.head(500).copy()
-        view["Persona"] = view["usuario_id"].map(lambda v: names.get(text(v), text(v)))
+        view["Persona"] = view["usuario_id"].map(lambda v: names.get(text(v), NO_PERSON))
         st.write(f"{len(log)} registros (se muestran los 500 más recientes).")
         tables.rich_table([
             {"key": "t", "label": "Fecha (COT)", "kind": "muted"}, {"key": "persona", "label": "Persona", "kind": "person"},
@@ -56,9 +59,10 @@ def audit_view(ctx):
         if recent.empty:
             st.caption("Sin actividad reciente.")
         else:
+            recent = recent[recent["usuario_id"].map(text).isin(set(names))]  # solo personas que siguen en el programa
             activity = recent.groupby("usuario_id").size().rename("Acciones").reset_index()
-            activity["Persona"] = activity["usuario_id"].map(lambda v: names.get(text(v), text(v)))
-            top = int(activity["Acciones"].max()) or 1
+            activity["Persona"] = activity["usuario_id"].map(lambda v: names.get(text(v), NO_PERSON))
+            top = int(activity["Acciones"].max()) if len(activity) else 1
             tables.rich_table([{"key": "p", "label": "Persona", "kind": "person"}, {"key": "n", "label": "Acciones", "kind": "number"},
                                {"key": "w", "label": "Actividad", "kind": "progress"}],
                               [{"p": r["Persona"], "n": int(r["Acciones"]), "w": round(100 * r["Acciones"] / top)}
@@ -76,87 +80,47 @@ def team_view(ctx):
     users = ctx.data["1_Usuarios"]
     if page_actions(ctx, [(":material/person_add: Agregar persona", "tm_new", "primary")])[0]:
         dialogs.person_dialog(ctx)
-    view_tm_view = view_switch(["Personas", "Gestionar una persona"], "tm_view")
-    if view_tm_view == "Personas":
-        _people_table(ctx, users)
+    _people(ctx, users)
     people = {text(r["user_id"]): text(r["nombre_completo"]) for _, r in users.iterrows()}
     if not people:
         return
-    if view_tm_view == "Gestionar una persona":
-        target = st.selectbox("Persona", list(people), format_func=people.get, key="manage-target")
-        row = users[users["user_id"].map(text) == target].iloc[0]
-        st.caption(f"{text(row['rol'])} · {'activa' if truthy(row['activo']) else 'sin acceso'}")
-        _edit_person(ctx, row)
-        _confidential(ctx, target, people[target])
-        _offboarding(ctx, target, people, row)
+    theme.section("Datos confidenciales y salida del equipo")
+    target = st.selectbox("Persona", list(people), format_func=people.get, key="manage-target")
+    row = users[users["user_id"].map(text) == target].iloc[0]
+    _confidential(ctx, target, people[target])
+    _offboarding(ctx, target, people, row)
 
 
-PEOPLE_INLINE = {"Área": "area", "Contrato": "contrato_cps", "Honorarios/mes": "honorarios_mes_cop", "Horas base": "horas_mes_base"}
-
-
-def _people_table(ctx, users):
-    """Tabla del equipo con edición en línea de los datos laborales (solo dirección)."""
+def _people(ctx, users):
+    """El equipo en una sola lista; acceso, contrato y pago se editan en la misma ventana."""
     pending = int(users["correo"].map(lambda v: text(v).endswith("@sava.invalid")).sum())
     if pending:
         theme.alert_card("warning", f"{pending} {'persona sin correo' if pending == 1 else 'personas sin correo'} de Google: no pueden iniciar sesión",
-                         "Escribe su correo en la columna «Correo de acceso» de la tabla.")
+                         "Escribe su correo de acceso con el botón de editar.")
+
     def access(r):
         return "Sin acceso" if not truthy(r["activo"]) else ("Correo pendiente" if text(r["correo"]).endswith("@sava.invalid") else "Activo")
+
     rows = [{"id": text(r["user_id"]), "nombre": text(r["nombre_completo"]), "rol": text(r["rol"]), "area": text(r["area"]),
              "contrato": text(r["contrato_cps"]), "fee": to_number(r["honorarios_mes_cop"]), "horas": to_number(r["horas_mes_base"]),
-             "inicio": text(r["fecha_inicio"])[:10], "acceso": access(r), "correo": "" if text(r["correo"]).endswith("@sava.invalid") else text(r["correo"])} for _, r in users.iterrows()]
-    person = {"key": "nombre", "label": "Persona", "kind": "person", "w": 2.6}
-    access_cols = [person, {"key": "rol", "label": "Rol", "kind": "pill", "tones": {"Lider": "violet", "Empleado": "info"}, "w": 1.2},
-                   {"key": "correo", "label": "Correo de acceso", "w": 3.4, "edit": "text", "max_chars": 120, "placeholder": "correo@gmail.com"},
-                   {"key": "acceso", "label": "Acceso", "kind": "pill", "tones": {"Activo": "success", "Correo pendiente": "warning", "Sin acceso": "neutral"}, "w": 1.6}]
-    contract_cols = [person, {"key": "area", "label": "Área", "w": 2.6, "edit": "text", "max_chars": 80},
-                     {"key": "contrato", "label": "Contrato CPS", "w": 2, "edit": "text", "max_chars": 40},
-                     {"key": "fee", "label": "Honorarios/mes", "kind": "money", "w": 1.8, "edit": "money"},
-                     {"key": "horas", "label": "Horas base", "kind": "number", "suffix": " h", "w": 1.2, "edit": "number", "step": 1, "max": 300},
-                     {"key": "inicio", "label": "Inicio", "kind": "date", "w": 2.1, "edit": "date"}]
-    theme.section("Acceso", "correo con el que cada persona inicia sesión")
-    changes = tables.inline_table(rows, access_cols, "tm_acc")
-    theme.section("Contrato y pago", "datos del contrato de prestación de servicios")
-    for rid, cols in tables.inline_table(rows, contract_cols, "tm_con").items():
-        changes.setdefault(rid, {}).update(cols)
-    st.caption("Cambia el correo de acceso, el área, el contrato, los honorarios, las horas base o la fecha de inicio directamente en la tabla; se guarda solo.")
+             "inicio": text(r["fecha_inicio"])[:10], "acceso": access(r), "correo": "" if text(r["correo"]).endswith("@sava.invalid") else text(r["correo"])}
+            for _, r in users.iterrows()]
+    columns = [{"key": "nombre", "label": "Persona", "kind": "person", "w": 2.6},
+               {"key": "area", "label": "Área", "w": 2.2, "edit": "text", "max_chars": 80},
+               {"key": "fee", "label": "Honorarios/mes", "form_label": "Honorarios al mes (COP)", "kind": "money", "w": 1.5, "edit": "money"},
+               {"key": "acceso", "label": "Acceso", "kind": "pill", "tones": {"Activo": "success", "Correo pendiente": "warning", "Sin acceso": "neutral"}, "w": 1.4},
+               {"key": "correo", "label": "Correo de Google para entrar", "edit": "text", "max_chars": 120, "placeholder": "correo@gmail.com", "hidden": True},
+               {"key": "contrato", "label": "Contrato CPS", "edit": "text", "max_chars": 40, "hidden": True},
+               {"key": "horas", "label": "Horas base al mes", "edit": "number", "step": 1, "max": 300, "hidden": True},
+               {"key": "inicio", "label": "Fecha de inicio", "edit": "date", "hidden": True}]
+    changes = tables.data_list(rows, columns, "tm", title_key="nombre")
     if changes:
         fields = {"area": "area", "contrato": "contrato_cps", "fee": "honorarios_mes_cop", "horas": "horas_mes_base", "correo": "correo", "inicio": "fecha_inicio"}
-        mapped = {rid: {fields[c]: (text(value).strip().lower() if c == "correo" else value) for c, value in cols.items()} for rid, cols in changes.items()}
+        mapped = {rid: {fields[c]: (text(value).lower() if c == "correo" else value) for c, value in cols.items()} for rid, cols in changes.items()}
         if attempt(ctx, lambda: actions.apply_inline_changes(
                 ctx.store, ctx.user, "1_Usuarios", "user_id", mapped, lambda sheets, fresh, rid, cols: auth.check_edit_person(sheets, fresh, rid, cols),
-                "edición en línea de personas"), ok="Guardado"):
+                "editar persona"), ok="Guardado"):
             st.rerun()
-
-
-def _edit_person(ctx, row):
-    target = text(row["user_id"])
-    with st.expander("Editar datos laborales"):
-        with st.form(f"edit-{target}"):
-            area = st.text_input("Área", value=text(row["area"]))
-            contract = st.text_input("Contrato CPS", value=text(row["contrato_cps"]))
-            fee = st.number_input("Honorarios al mes (COP)", min_value=0.0, step=10000.0, value=float(to_number(row["honorarios_mes_cop"]) or 0.0))
-            hours = st.number_input("Horas/mes base", min_value=0.0, max_value=300.0, value=float(to_number(row["horas_mes_base"]) or 0.0))
-            current_email = text(row["correo"]).lower()
-            email = st.text_input("Correo de Google (para iniciar sesión)", value=current_email,
-                                  help="Mientras tenga un correo «pendiente-…@sava.invalid», esa persona no puede entrar a la app.")
-            if st.form_submit_button("Guardar cambios"):
-                new_email = email.strip().lower()
-                if "@" not in new_email or " " in new_email:
-                    st.error("Escribe un correo válido.")
-                    return
-                changes = {"area": area.strip()[:100], "contrato_cps": contract.strip()[:50], "honorarios_mes_cop": fee,
-                           "horas_mes_base": hours, "correo": new_email}
-
-                def update(frame):
-                    if new_email != current_email and frame["correo"].map(lambda v: text(v).lower()).eq(new_email).any():
-                        raise DataError("Ese correo ya está registrado en otra persona.")
-                    return replace_values(frame, "user_id", target, changes)
-
-                if attempt(ctx, lambda: write_change(
-                        ctx.store, ctx.user, "1_Usuarios", update, "editar persona", target, "Datos laborales y correo",
-                        check=lambda s, f: auth.check_leader(f)), ok="Cambios guardados"):
-                    st.rerun()
 
 
 def _confidential(ctx, target, name):
@@ -185,28 +149,43 @@ def _confidential(ctx, target, name):
 
 
 def _offboarding(ctx, target, people, row):
-    user = ctx.user
+    user, users = ctx.user, ctx.data["1_Usuarios"]
     if target == user["id"]:
-        st.caption("No puedes dar de baja ni eliminar tu propia cuenta.")
+        st.caption("No puedes quitar tu propia cuenta.")
         return
-    others = {k: v for k, v in people.items() if k not in (target,) and truthy(ctx.data["1_Usuarios"].loc[ctx.data["1_Usuarios"]["user_id"].map(text) == k, "activo"].iloc[0])}
-    with st.expander("Baja o eliminación"):
-        reassign = st.selectbox("Pasar sus tareas abiertas a", [""] + list(others), format_func=lambda v: others.get(v, "— (no tiene tareas abiertas) —"), key=f"reassign-{target}")
-        if truthy(row["activo"]):
-            confirmed = st.checkbox(f"Confirmo dar de baja a {people[target]}; conservará su historial.", key=f"baja-confirm-{target}")
-            if st.button("Dar de baja (sin acceso, conserva su historial)", key=f"baja-{target}", disabled=not confirmed):
-                if attempt(ctx, lambda: personal.deactivate_user(ctx.store, user, target, reassign), ok="Baja registrada"):
+    name = people[target]
+    others = {text(r["user_id"]): text(r["nombre_completo"]) for _, r in active_users(users).iterrows() if text(r["user_id"]) != target}
+    with st.expander("Quitar del equipo", icon=":material/person_remove:"):
+        pending = personal.open_work_count(ctx.data, target)
+        heir = ""
+        if pending:
+            heir = st.selectbox(f"Tiene {pending} {'pendiente' if pending == 1 else 'pendientes'} (tareas, clientes o reuniones). ¿Quién los recibe?", list(others),
+                                format_func=others.get, index=list(others).index(user["id"]) if user["id"] in others else 0, key=f"reassign-{target}")
+        left, right = st.columns(2, gap="large")
+        with left:
+            st.markdown("**Solo quitarle el acceso**")
+            st.caption("Sigue en el programa, pero no puede entrar. Se puede devolver.")
+            if truthy(row["activo"]):
+                if st.button("Quitar acceso", key=f"baja-{target}", use_container_width=True):
+                    if attempt(ctx, lambda: personal.deactivate_user(ctx.store, user, target, heir), ok="Ya no tiene acceso"):
+                        st.rerun()
+            elif st.button("Devolver acceso", key=f"react-{target}", use_container_width=True):
+                if attempt(ctx, lambda: personal.reactivate_user(ctx.store, user, target), ok="Acceso devuelto"):
                     st.rerun()
-        else:
-            if st.button("Reactivar cuenta", key=f"react-{target}"):
-                if attempt(ctx, lambda: personal.reactivate_user(ctx.store, user, target), ok="Cuenta reactivada"):
+        with right:
+            st.markdown("**Eliminar de todo el programa**")
+            st.caption("Borra su cuenta, metas, datos confidenciales e historial de liquidaciones. Lo que ya terminó queda a tu nombre, así los totales no cambian.")
+            paid = ctx.data["12_Liquidaciones"]
+            paid = paid[paid["user_id"].map(text) == target]
+            if len(paid):
+                st.download_button("Descargar sus liquidaciones (CSV)", paid.to_csv(index=False).encode("utf-8"), file_name=f"liquidaciones-{target}.csv",
+                                   mime="text/csv", key=f"paid-{target}")
+            sure = st.checkbox(f"Sí, eliminar a {name}. No se puede deshacer.", key=f"erase-confirm-{target}")
+            if st.button("Eliminar", key=f"erase-{target}", type="primary", disabled=not sure, use_container_width=True):
+                if attempt(ctx, lambda: personal.erase_user(ctx.store, user, target, heir), ok="Persona eliminada"):
+                    st.session_state.pop("manage-target", None)
                     st.rerun()
-        st.markdown("**Eliminación definitiva** (anonimiza la cuenta, borra sus datos confidenciales y metas; conserva pagos y liquidaciones).")
-        confirmation = st.text_input(f"Para confirmar escribe: ELIMINAR {target}", key=f"erase-confirm-{target}")
-        if st.button("Eliminar definitivamente", key=f"erase-{target}", type="primary"):
-            if attempt(ctx, lambda: personal.erase_user(ctx.store, user, target, reassign, confirmation), ok="Persona eliminada"):
-                st.rerun()
-        st.caption("El historial de Git del repo privado conserva versiones anteriores; borrarlas del todo requiere reescribir historia (procedimiento aparte).")
+        st.caption("La auditoría conserva solo el código de la persona y el repositorio privado guarda versiones anteriores del archivo.")
 
 
 # --- Liquidación y cierre mensual ----------------------------------------------------------
@@ -232,7 +211,7 @@ def _open_period(ctx, period):
         result = payroll.liquidate(data, period)
     except payroll.PayrollError as exc:
         st.warning(str(exc))
-        st.caption("Administración → Parámetros → «Cargar parámetros base».")
+        st.caption("Ajustes → Parámetros → «Cargar parámetros base».")
         return
     s = result["resumen"]
     kpi_row([("Recibido en el mes", cop(s["recaudo_total_cop"]), None), ("Pago al equipo", cop(s["equipo_cop"]), None),
@@ -350,7 +329,7 @@ def _param_text(key, value):
 
 
 def _parameter_editor(ctx, visible):
-    """Parámetros editables en la misma tabla, agrupados; precios con «$» y porcentajes con «%» (se guardan sin formato)."""
+    """Parámetros agrupados, con edición en una ventana; precios con «$» y porcentajes con «%» (se guardan sin formato)."""
     keys = visible["clave"].map(text)
     changes = {}
     for kind, title, note in PARAM_GROUPS:
@@ -361,9 +340,9 @@ def _parameter_editor(ctx, visible):
         rows = [{"id": text(r["clave"]), "p": (text(r["descripcion"]) or text(r["clave"])).rstrip("."), "v": text(r["valor"]), "k": text(r["clave"])}
                 for _, r in part.iterrows()]
         columns = [{"key": "p", "label": "Parámetro", "kind": "strong", "w": 4},
-                   {"key": "v", "label": "Valor", "w": 1.6, "edit": {"money": "money", "pct": "pct"}.get(kind, "text")},
-                   {"key": "k", "label": "Clave", "kind": "muted", "w": 2}]
-        changes.update(tables.inline_table(rows, columns, f"pm_{kind}", page_size=50))
+                   {"key": "v", "label": "Valor", "w": 1.4, "kind": "money" if kind == "money" else "number" if kind == "pct" else "text",
+                    "suffix": " %", "edit": {"money": "money", "pct": "pct"}.get(kind, "text")}]
+        changes.update(tables.data_list(rows, columns, f"pm_{kind}", page_size=50, title_key="p"))
     if changes:
         mapped = {rid: {"valor": _param_text(rid, cols["v"])} for rid, cols in changes.items()}
         if any(not value["valor"] for value in mapped.values()):
@@ -399,8 +378,8 @@ def _current_parameters_update(ctx, params):
         return
     with st.container(border=True):
         st.markdown(f"**Esquema de pagos vigente** · {len(changes)} {'cambio' if len(changes) == 1 else 'cambios'} por aplicar")
-        st.dataframe(pd.DataFrame([{"Parámetro": c["clave"], "Actual": c["actual"] or "—", "Nuevo": c["nuevo"] or "(se retira)"} for c in changes]),
-                     hide_index=True, use_container_width=True)
+        tables.rich_table([{"key": "clave", "label": "Parámetro", "kind": "strong"}, {"key": "actual", "label": "Hoy"}, {"key": "nuevo", "label": "Nuevo"}],
+                          [c | {"nuevo": c["nuevo"] or "se retira"} for c in changes])
         if st.button("Aplicar parámetros vigentes", type="primary", key="adm_current_params", icon=":material/payments:"):
             if attempt(ctx, lambda: write_change(ctx.store, ctx.user, "0_Parametros", rules.apply_current_parameters, "aplicar parámetros vigentes",
                                                  "parametros", ", ".join(c["clave"] for c in changes),

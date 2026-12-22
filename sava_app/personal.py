@@ -4,22 +4,20 @@
   ver y editar los de todos; cada persona solo puede completar/editar los suyos. Cada lectura por un
   Líder queda en la bitácora (``ver datos confidenciales``).
 * Baja: desactiva la cuenta (sin acceso), fecha de baja y traspaso de sus tareas abiertas.
-* Eliminación definitiva: anonimiza la cuenta (nombre, correo, contrato, área, honorarios), borra sus
-  datos confidenciales y metas, conserva IDs y registros financieros (liquidaciones, pagos, ventas) para
-  no romper la contabilidad. IMPORTANTE: el historial de Git del repositorio privado conserva versiones
-  anteriores; borrarlas del todo exige reescribir historia (procedimiento aparte, con respaldo).
+* Eliminación: la persona sale de todas las hojas. Lo que tenía abierto (tareas, prospectos, reuniones futuras, negocios
+  visitados) pasa a quien se indique; lo ya terminado queda a nombre de la dirección, así los totales no cambian y no se le
+  suman comisiones ni horas a otro contratista. Sus metas, datos confidenciales y liquidaciones pagadas se borran. No se puede
+  eliminar a alguien con una liquidación sin pagar. La bitácora conserva solo su código (borrar filas rompería la cadena de
+  hashes) y el historial de Git del repositorio privado conserva versiones anteriores.
 """
+import json
+
 from sava_app import auth
 from sava_app.crypto import CRYPTO_VERSION, decrypt_fields, encrypt_fields
 from sava_app.data import DataError, append_unique, cot_now, replace_values, write_audit, write_multi
-from sava_app.schema import SYSTEM_USER_ID, normalize_role, text, truthy, ROLE_LEADER
-
-ERASED_NAME = "Persona eliminada"
-
-
-def erased_email(user_id):
-    return f"eliminado-{user_id.lower()}@sava.invalid"
-
+from sava_app.schema import (
+    CLOSED_STAGES, OUTREACH_SHEET, ROLE_LEADER, SYSTEM_USER_ID, _FOREIGN_KEYS, normalize_role, text, truthy,
+)
 
 def check_personal_write(sheets, user, target_id):
     users = sheets["1_Usuarios"]
@@ -121,28 +119,85 @@ def reactivate_user(store, user, target_id):
     return write_multi(store, user, mutate, "reactivar cuenta", target_id, "Cuenta reactivada", modulo="1_Usuarios")
 
 
-def erase_user(store, user, target_id, reassign_to="", confirmation=""):
-    """Eliminación definitiva = anonimización irreversible. Exige escribir ``ELIMINAR <id>``."""
-    if confirmation.strip() != f"ELIMINAR {target_id}":
-        raise DataError(f"Para confirmar escribe exactamente: ELIMINAR {target_id}")
-    stamp = cot_now()[:10]
+def _open_work(sheets, target_id, today):
+    """Máscaras de lo que la persona tiene abierto, por hoja y columna: es lo que hay que entregarle a alguien."""
+    tasks, sales = sheets["3_Tareas"], sheets["2_Clientes_Ventas"]
+    events, outreach = sheets["6_Calendario_Eventos"], sheets[OUTREACH_SHEET]
+    live_sale = ~sales["etapa_embudo"].map(text).isin(CLOSED_STAGES + ("Perdido",)).astype(bool)
+    return {
+        ("3_Tareas", "asignado_a_id"): (tasks["asignado_a_id"].map(text) == target_id) & (tasks["estado"].map(text) != "Completada"),
+        ("2_Clientes_Ventas", "vendedor_id"): (sales["vendedor_id"].map(text) == target_id) & live_sale,
+        ("6_Calendario_Eventos", "responsable_id"): (events["responsable_id"].map(text) == target_id)
+        & (events["estado"].map(text) == "Programada") & (events["fecha_inicio_iso"].map(lambda v: text(v)[:10]) >= today),
+        (OUTREACH_SHEET, "responsable_id"): outreach["responsable_id"].map(text) == target_id,
+    }
 
+
+def open_work_count(sheets, target_id):
+    """Cuántas cosas abiertas tiene la persona (si es 0, no hace falta elegir quién las recibe)."""
+    return sum(int(mask.sum()) for mask in _open_work(sheets, target_id, cot_now()[:10]).values())
+
+
+def _assign(sheets, sheet, column, mask, user_id):
+    if mask.any():
+        frame = sheets[sheet].astype(object)
+        frame.loc[mask, column] = user_id
+        sheets[sheet] = frame
+
+
+def _without_seller(value, target_id):
+    """Plan de la meta de la empresa (JSON): las ventas de esa persona quedan sin asignar."""
+    try:
+        plan = json.loads(value)
+        items = plan["items"]
+    except (TypeError, ValueError, KeyError):
+        return value
+    if not any(item.get("vendedor_id") == target_id for item in items):
+        return value
+    plan["items"] = [item | {"vendedor_id": ""} if item.get("vendedor_id") == target_id else item for item in items]
+    return json.dumps(plan, ensure_ascii=False)
+
+
+def remove_person(sheets, target_id, heir_id, leader_id):
+    """Saca a ``target_id`` de todas las hojas (menos la bitácora). Función pura sobre ``sheets``."""
+    unpaid = sheets["12_Liquidaciones"]
+    if ((unpaid["user_id"].map(text) == target_id) & (unpaid["estado"].map(text) != "Pagada")).any():
+        raise DataError("Tiene una liquidación sin pagar. Márcala como pagada en Finanzas y vuelve a intentarlo.")
+    pending = _open_work(sheets, target_id, cot_now()[:10])
+    if any(mask.any() for mask in pending.values()):
+        users = sheets["1_Usuarios"]
+        receiver = users[(users["user_id"].map(text) == heir_id) & users["activo"].map(truthy)]
+        if not heir_id or heir_id == target_id or receiver.empty:
+            raise DataError("Elige a una persona activa para recibir su trabajo abierto.")
+        for (sheet, column), mask in pending.items():
+            _assign(sheets, sheet, column, mask, heir_id)
+    for sheet in ("9_Metas", "10_Personal_Confidencial", "12_Liquidaciones", "1_Usuarios"):
+        frame = sheets[sheet]
+        sheets[sheet] = frame[frame["user_id"].map(text) != target_id].reset_index(drop=True)
+    for sheet, column, parent, _ in _FOREIGN_KEYS:  # lo terminado y lo que registró queda a nombre de la dirección
+        if parent == "1_Usuarios":
+            _assign(sheets, sheet, column, sheets[sheet][column].map(text) == target_id, leader_id)
+    events = sheets["6_Calendario_Eventos"]
+    invited = events["participantes_ids"].map(lambda v: target_id in [g.strip() for g in text(v).split(",")]).astype(bool)
+    if invited.any():
+        events = events.astype(object)
+        events.loc[invited, "participantes_ids"] = events.loc[invited, "participantes_ids"].map(
+            lambda v: ",".join(g.strip() for g in text(v).split(",") if g.strip() and g.strip() != target_id))
+        sheets["6_Calendario_Eventos"] = events
+    params = sheets["0_Parametros"]
+    keys = params["clave"].map(text)
+    params = params[~keys.str.startswith(f"{auth.GOAL_PREFIX}{target_id}.")].reset_index(drop=True).astype(object)
+    plans = params["clave"].map(text).str.startswith("meta_empresa.")
+    if plans.any():
+        params.loc[plans, "valor"] = params.loc[plans, "valor"].map(lambda v: _without_seller(v, target_id))
+    sheets["0_Parametros"] = params
+
+
+def erase_user(store, user, target_id, reassign_to=""):
+    """Elimina a la persona de todo el programa, en un solo guardado. La interfaz pide confirmación antes."""
     def mutate(sheets, fresh_user):
         _check_target(sheets, fresh_user, target_id)
-        _reassign_open_tasks(sheets, target_id, reassign_to)
-        users = sheets["1_Usuarios"]
-        existing_baja = text(users[users["user_id"].map(text) == target_id].iloc[0]["fecha_baja"])
-        sheets["1_Usuarios"] = replace_values(users, "user_id", target_id, {
-            "nombre_completo": ERASED_NAME, "contrato_cps": "", "area": "", "correo": erased_email(target_id),
-            "password_hash": "", "horas_mes_base": "", "honorarios_mes_cop": "", "activo": False,
-            "fecha_baja": existing_baja or stamp,
-        })
-        personal = sheets["10_Personal_Confidencial"]
-        sheets["10_Personal_Confidencial"] = personal[personal["user_id"].map(text) != target_id].reset_index(drop=True)
-        goals = sheets["9_Metas"]
-        sheets["9_Metas"] = goals[goals["user_id"].map(text) != target_id].reset_index(drop=True)
-        params = sheets["0_Parametros"]
-        sheets["0_Parametros"] = params[~params["clave"].map(text).str.startswith(f"{auth.GOAL_PREFIX}{target_id}.")].reset_index(drop=True)
+        remove_person(sheets, target_id, reassign_to, fresh_user["id"])
 
-    return write_multi(store, user, mutate, "eliminar persona (anonimizar)", target_id,
-                       "Cuenta anonimizada; datos confidenciales y metas borrados", modulo="1_Usuarios")
+    return write_multi(store, user, mutate, "eliminar persona", target_id, "Cuenta eliminada de todas las hojas",
+                       modulo="1_Usuarios")

@@ -11,7 +11,7 @@ from sava_app.auth import AccessError
 from sava_app.data import DataError, append_unique, verify_log_chain, write_audit
 from sava_app.github_store import StoreError
 from sava_app.google_workspace import SCOPES, GoogleWorkspace
-from sava_app.schema import SHEET_SCHEMAS, load_workbook_bytes, serialize_workbook, text, validate_workbook
+from sava_app.schema import SHEET_SCHEMAS, load_workbook_bytes, purge_erased_accounts, serialize_workbook, text, validate_workbook
 from support import FakeGitHub, frame, make_store
 from test_payroll import add_payment, add_sale, base_workbook, SELLERS
 
@@ -265,20 +265,39 @@ class OffboardingTests(unittest.TestCase):
         personal.reactivate_user(self.store, LEADER_USER, "USR-C02")
         self.assertTrue(auth.resolve_user(self.fake.workbook()["1_Usuarios"], "alejandro@example.test")[0])
 
-    def test_erase_anonymizes_removes_confidential_and_keeps_financial_records(self):
-        with self.assertRaisesRegex(DataError, "ELIMINAR USR-C02"):
-            personal.erase_user(self.store, LEADER_USER, "USR-C02", "USR-C03", "borrar")
-        personal.erase_user(self.store, LEADER_USER, "USR-C02", "USR-C03", "ELIMINAR USR-C02")
+    def test_erase_removes_the_person_everywhere_and_keeps_the_totals(self):
+        before = self.fake.workbook()
+        with self.assertRaisesRegex(DataError, "persona activa"):  # tiene una tarea abierta y nadie la recibe
+            personal.erase_user(self.store, LEADER_USER, "USR-C02")
+        personal.erase_user(self.store, LEADER_USER, "USR-C02", "USR-C03")
         wb = self.fake.workbook()
-        user = wb["1_Usuarios"][wb["1_Usuarios"]["user_id"] == "USR-C02"].iloc[0]
-        self.assertEqual(text(user["nombre_completo"]), personal.ERASED_NAME)
-        self.assertEqual(text(user["correo"]), personal.erased_email("USR-C02"))
-        self.assertEqual((text(user["contrato_cps"]), text(user["area"]), bool(user["activo"])), ("", "", False))
-        self.assertEqual(len(wb["10_Personal_Confidencial"]), 0)
-        self.assertNotIn(b"alejandro", self.fake.files["data/sava_company.xlsx"].lower().replace(b"eliminado-usr-c02", b""))
-        self.assertIn("V4", [text(v) for v in wb["2_Clientes_Ventas"]["venta_id"]])  # su venta (registros financieros) sigue
+        for name, sheet in wb.items():
+            if name != "7_Log_Trazabilidad":  # la bitácora conserva solo el código
+                self.assertFalse(sheet.map(lambda v: "USR-C02" in text(v)).any().any(), name)
+        self.assertNotIn(b"alejandro", self.fake.files["data/sava_company.xlsx"].lower())
+        self.assertEqual(len(wb["1_Usuarios"]), len(before["1_Usuarios"]) - 1)
+        self.assertEqual(len(wb["2_Clientes_Ventas"]), len(before["2_Clientes_Ventas"]))  # ventas y pagos siguen
+        self.assertEqual([text(v) for v in wb["8_Pagos"]["monto_cop"]], [text(v) for v in before["8_Pagos"]["monto_cop"]])
+        self.assertEqual(text(wb["3_Tareas"].query("tarea_id == 'T-OPEN'").iloc[0]["asignado_a_id"]), "USR-C03")
         validate_workbook(wb)
         self.assertTrue(verify_log_chain(wb)[0])
+
+    def test_erase_waits_for_unpaid_liquidations(self):
+        sheets = {k: v.copy() for k, v in self.fake.workbook().items()}
+        sheets["12_Liquidaciones"] = append_unique(sheets["12_Liquidaciones"], "liq_id", {
+            "liq_id": "LIQ-1", "periodo": "2026-11", "user_id": "USR-C02", "estado": "Calculada"})
+        with self.assertRaisesRegex(DataError, "sin pagar"):
+            personal.remove_person(sheets, "USR-C02", "USR-C03", "USR-CEO")
+
+    def test_accounts_erased_by_an_older_version_disappear_on_load(self):
+        sheets = dict(self.fake.workbook())
+        ghost = {"user_id": "USR-OLD", "nombre_completo": "Persona eliminada", "rol": "Empleado", "correo": "eliminado-usr-old@sava.invalid", "activo": False}
+        sheets["1_Usuarios"] = append_unique(sheets["1_Usuarios"], "user_id", ghost)
+        self.assertNotIn("USR-OLD", [text(v) for v in purge_erased_accounts(sheets)["1_Usuarios"]["user_id"]])
+        tasks = sheets["3_Tareas"].astype(object)
+        tasks.loc[0, "asignado_a_id"] = "USR-OLD"
+        sheets["3_Tareas"] = tasks
+        self.assertIn("USR-OLD", [text(v) for v in purge_erased_accounts(sheets)["1_Usuarios"]["user_id"]])  # algo aún la usa: no se toca
 
     def test_cannot_remove_self_last_leader_or_act_as_employee(self):
         with self.assertRaisesRegex(AccessError, "propia cuenta"):
@@ -287,7 +306,7 @@ class OffboardingTests(unittest.TestCase):
         with self.assertRaises(AccessError):
             personal.deactivate_user(self.store, employee, "USR-C02", "USR-C03")
         with self.assertRaises(AccessError):
-            personal.erase_user(self.store, employee, "USR-C02", "USR-C03", "ELIMINAR USR-C02")
+            personal.erase_user(self.store, employee, "USR-C02", "USR-C03")
 
 
 class SellerScopeTests(unittest.TestCase):

@@ -218,7 +218,7 @@ def pre_checks(workbook, period):
     issues = []
     missing = missing_parameters(workbook["0_Parametros"])
     if missing:
-        issues.append(("error", f"Faltan {len(missing)} parámetros comerciales (Administración → Cargar parámetros base)."))
+        issues.append(("error", f"Faltan {len(missing)} parámetros comerciales (Ajustes → Cargar parámetros base)."))
     sales = workbook["2_Clientes_Ventas"]
     closed_here = sales[sales["fecha_cierre"].map(text).str.startswith(period)]
     for _, sale in closed_here.iterrows():

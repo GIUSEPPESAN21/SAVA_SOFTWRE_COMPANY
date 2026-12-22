@@ -1,14 +1,13 @@
-"""Tablas modernas: tabla rica en HTML (pastillas de estado, avatares, moneda COP, barras de progreso, fechas legibles),
-filtros tipo píldora y edición en línea opcional.
+"""Listas y tablas de la app: filas de lectura (pastillas de estado, avatares, moneda COP, avance, fechas legibles) con sus
+acciones a la derecha.
 
-``rich_table_html`` y ``diff_rows`` son puras y se prueban sin Streamlit. Todo texto de la hoja se escapa antes de ir al HTML.
-``editable_table`` edita en un formulario normal (sin cuadrícula ni modo «Editar en lote»).
+``rich_table`` solo muestra. ``data_list`` muestra y deja actuar: cada fila tiene «Editar», que abre un formulario corto en una
+ventana. ``sheet_grid`` es la única cuadrícula: se usa para editar documentos de Excel. Todo texto se escapa antes de ir al HTML.
 """
 import re
 from datetime import date, datetime
 from html import escape
 
-import pandas as pd
 import streamlit as st
 
 from sava_app import goals as goal_rules
@@ -19,23 +18,6 @@ STAGE_EMOJI = {
     "1. Prospecto nuevo": "🔵", "2. Contacto": "🟣", "3. Diagnóstico 30m": "🟡", "4. Demo 48h y Propuesta": "🟠",
     "5. Cierre": "🟢", "6. Instalación": "🛠️", "7. SAVA Care": "💙", "Perdido": "⚫",
 }
-TASK_EMOJI = {"Pendiente": "⚪", "En progreso": "🔵", "En revisión": "🟠", "Completada": "🟢"}
-PRIORITY_EMOJI = {"Urgente": "🔴", "Alta": "🟠", "Media": "🔵", "Baja": "⚪"}
-EVENT_EMOJI = {"Programada": "🗓️", "Realizada": "✅", "Cancelada": "✖️"}
-
-
-def with_emoji(value, mapping):
-    value = text(value)
-    return f"{mapping.get(value, '')} {value}".strip()
-
-
-def strip_emoji(value, mapping):
-    """Inversa de ``with_emoji``: devuelve el valor del contrato."""
-    value = text(value)
-    for known in mapping:
-        if value.endswith(known):
-            return known
-    return value
 
 
 # --- tabla rica (HTML) ------------------------------------------------------------------------------------
@@ -86,6 +68,10 @@ def _cell_html(column, value, row=None):
         return f'<div class="sv-stack"><span class="sv-title" title="{escape(title)}">{escape(title)}</span>{sub}</div>'
     if empty:
         return '<span class="muted">—</span>'
+    if kind == "whatsapp":  # value = enlace wa.me; el texto visible es el número
+        label = text(row.get(column.get("label_key", "telefono"))) or "Escribir"
+        return (f'<a class="sv-wa" href="{escape(text(value), quote=True)}" target="_blank" rel="noopener noreferrer">'
+                f'<span class="msi" aria-hidden="true">chat</span>{escape(label)}</a>')
     if kind == "due":
         cls = "due-late" if row.get("late") else ("due-today" if row.get("due_today") else "due-ok")
         return f'<span class="sv-due {cls}">{escape(date_text(value))}</span>'
@@ -168,7 +154,7 @@ def goal_table(goals, with_person=True):
         {"key": "avance", "label": "Avance", "kind": "progress", "tone": "info", "width": "15%"},
         {"key": "ritmo", "label": "Ritmo", "kind": "pill", "tones": goal_rules.STATUS_TONES, "width": "12%"},
         {"key": "paso", "label": "Para cumplir", "kind": "stack", "width": "28%"}]
-    rich_table(columns, rows, empty=("Aún no hay metas este mes", "Las define una persona líder en Administración → Metas del equipo."), icon="🎯")
+    rich_table(columns, rows, empty=("Aún no hay metas este mes", "Las define una persona líder en Ajustes → Metas del equipo."), icon="🎯")
 
 
 def liquidation_table(liq, users):
@@ -187,26 +173,6 @@ def liquidation_table(liq, users):
 
 
 # --- columnas (modo edición) -----------------------------------------------------------------------------
-
-def money_column(label, help=None):  # noqa: A002
-    """Moneda COP: formato localizado del navegador (1.350.000) y orden numérico real."""
-    try:
-        return st.column_config.NumberColumn(label, format="localized", help=help)
-    except Exception:  # Streamlit sin formatos predefinidos
-        return st.column_config.NumberColumn(label, format="%d", help=help)
-
-
-def progress_column(label, maximum=100):
-    return st.column_config.ProgressColumn(label, min_value=0, max_value=maximum, format="%d%%")
-
-
-def date_column(label, editable=False):
-    return st.column_config.DateColumn(label, format="DD/MM/YYYY") if editable else st.column_config.DateColumn(label, format="DD/MM/YYYY")
-
-
-def select_column(label, options, help=None):  # noqa: A002
-    return st.column_config.SelectboxColumn(label, options=list(options), help=help, required=True)
-
 
 def to_date(value):
     """str ISO/datetime -> date (o None); las celdas vacías no rompen la tabla."""
@@ -240,114 +206,6 @@ def pill_filter(label, options, key, default=None):
 
 
 # --- edición en línea -----------------------------------------------------------------------------------
-
-def _normalize(value):
-    if isinstance(value, (datetime, date)):
-        return value.isoformat()[:10]
-    if value is None or (isinstance(value, float) and value != value):
-        return ""
-    if isinstance(value, bool):
-        return value
-    if isinstance(value, float) and value.is_integer():
-        return int(value)
-    return value
-
-
-def diff_rows(original, edited, key, editable):
-    """Diferencias fila a fila: {id: {columna: nuevo}} solo en columnas editables. Alineación por posición (filas fijas)."""
-    changes = {}
-    for position in range(min(len(original), len(edited))):
-        row_id = text(original.iloc[position][key])
-        for column in editable:
-            before, after = _normalize(original.iloc[position][column]), _normalize(edited.iloc[position][column])
-            if before != after:
-                changes.setdefault(row_id, {})[column] = after
-    return changes
-
-
-def _row_label_column(view, key_column, config):
-    for column in view.columns:
-        if column != key_column and config.get(column, 0) is not None and view[column].map(lambda v: isinstance(v, str)).all():
-            return column
-    return key_column
-
-
-def _field(column, current, conf, key):
-    """Un campo de formulario a partir de la configuración de la columna (texto, número, fecha, lista o casilla)."""
-    tc = (conf or {}).get("type_config") or {}
-    kind, label = tc.get("type", "text"), (conf or {}).get("label") or column
-    missing = current is None or (not isinstance(current, (list, tuple)) and pd.isna(current))
-    if kind == "selectbox":
-        options = list(tc.get("options") or [])
-        return st.selectbox(label, options, index=options.index(current) if current in options else None, key=key, placeholder="Elige…")
-    if kind == "number":
-        step, low, high = tc.get("step"), tc.get("min_value"), tc.get("max_value")
-        integral = (step is None or float(step).is_integer()) and (missing or float(current).is_integer())
-        cast = int if integral else float
-        args = {"step": cast(step or 1), "format": "%d" if integral else "%g"}
-        args.update({k: cast(v) for k, v in (("min_value", low), ("max_value", high)) if v is not None})
-        return st.number_input(label, value=None if missing else cast(current), key=key, **args)
-    if kind == "date":
-        value = None if missing else (current.date() if isinstance(current, datetime) else current)
-        return st.date_input(label, value=value if isinstance(value, date) else None, key=key, format="DD/MM/YYYY")
-    if kind == "checkbox":
-        return st.checkbox(label, value=bool(current) and not missing, key=key)
-    return st.text_input(label, value="" if missing else str(current), max_chars=tc.get("max_chars"), key=key)
-
-
-def editable_table(frame, key_column, editable, config, state_key, order=None, height=None, all_rows=False):
-    """Edición en modo normal (sin cuadrícula): eliges una fila, cambias sus campos en un formulario y guardas.
-
-    Con ``all_rows`` muestra un formulario con todas las filas (p. ej. parámetros). Devuelve {id: {columna: nuevo}}
-    solo cuando la persona pulsa «Guardar cambios» y algo cambió.
-    """
-    columns = order or list(frame.columns)
-    view = frame[columns].reset_index(drop=True)
-    if view.empty:
-        return {}
-    label_column = _row_label_column(view, key_column, config)
-    labels = [text(v) or text(k) for v, k in zip(view[label_column], view[key_column])]
-    if all_rows:
-        positions = list(range(len(view)))
-    else:
-        pick = st.selectbox(":material/edit: Editar", list(range(len(view))), index=None, format_func=lambda i: labels[i],
-                            placeholder="Busca y elige una fila para editarla…", key=f"{state_key}_pick")
-        if pick is None:
-            return {}
-        positions = [pick]
-    new_values = {}
-    with st.form(f"{state_key}_form", border=not all_rows):
-        if all_rows:
-            grid = st.columns(2)
-            for n, position in enumerate(positions):
-                row_id = text(view.iloc[position][key_column])
-                with grid[n % 2]:
-                    for column in editable:
-                        conf = dict(config.get(column) or {}, label=labels[position])
-                        new_values[(position, column)] = _field(column, view.iloc[position][column], conf, f"{state_key}_{row_id}_{column}")
-        else:
-            position = positions[0]
-            row_id = text(view.iloc[position][key_column])
-            grid = st.columns(min(3, len(editable)))
-            for n, column in enumerate(editable):
-                with grid[n % len(grid)]:
-                    new_values[(position, column)] = _field(column, view.iloc[position][column], config.get(column), f"{state_key}_{row_id}_{column}")
-        submitted = st.form_submit_button(":material/save: Guardar cambios", type="primary")
-    if not submitted:
-        return {}
-    changes = {}
-    for (position, column), after in new_values.items():
-        if _normalize(view.iloc[position][column]) != _normalize(after):
-            changes.setdefault(text(view.iloc[position][key_column]), {})[column] = after
-    if not changes:
-        st.info("No hay cambios para guardar.")
-    return changes
-
-
-def save_bar(changes, label="Guardar cambios"):  # noqa: ARG001
-    """Compatibilidad: el formulario ya trae su propio botón de guardar; True si hay cambios confirmados."""
-    return bool(changes)
-
 
 def _num(value):
     raw = re.sub(r"[^\d,.\-]", "", text(value))
@@ -411,13 +269,10 @@ def _mark_cell(state_key, key):
     st.session_state.setdefault("_inline_dirty", {}).setdefault(state_key, set()).add(key)
 
 
-def inline_table(rows, columns, state_key, row_key="id", can_edit=None, page_size=25, empty=("No hay datos todavía", ""), icon="inventory_2"):
-    """Tabla visual que se edita en el mismo lugar (sin modo aparte): cada celda editable es un campo sin borde y se guarda
-    apenas cambia.
+def sheet_grid(rows, columns, state_key, row_key="id", can_edit=None, page_size=25, empty=("No hay datos todavía", ""), icon="inventory_2"):
+    """Cuadrícula para editar documentos de Excel dentro de la app: cada celda es un campo y se guarda apenas cambia.
 
-    ``columns``: specs de ``rich_table`` (key, label, kind…) más ``w`` (ancho relativo) y, si se edita, ``edit``
-    («text», «money», «pct», «number», «date», «select» con ``options``). ``can_edit(row)`` devuelve True, False o el
-    conjunto de claves de columna que esa persona puede cambiar en esa fila. Devuelve {id: {columna: nuevo}} una sola vez.
+    Devuelve {id: {columna: nuevo}} una sola vez. Los datos del programa no usan esto, usan ``data_list``.
     """
     if not rows:
         theme.empty_state(empty[0], empty[1], icon)
@@ -474,13 +329,171 @@ def inline_table(rows, columns, state_key, row_key="id", can_edit=None, page_siz
     return changes
 
 
-def show_dataframe(frame, config=None, height=None):
-    options = {"height": height} if height else {}
-    st.dataframe(frame, hide_index=True, column_config=config or {}, **options)
+# --- lista de datos con formulario de edición -------------------------------------------------------------------
+
+PENDING = "_list_pending"
 
 
-def as_frame(rows, columns):
-    return pd.DataFrame(rows, columns=columns)
+def _allowed(can_edit, row, column):
+    """True si esa persona puede cambiar esa columna en esa fila."""
+    allowed = can_edit(row) if can_edit else True
+    return bool(column.get("edit")) and (allowed is True or (isinstance(allowed, (set, frozenset)) and column["key"] in allowed))
+
+
+def _form_field(column, value, key):
+    """Campo del formulario según ``edit``: text, area, money, pct, number, date, select o check."""
+    kind, label = column["edit"], column.get("form_label") or column["label"]
+    if kind == "select":
+        options, current = list(column["options"]), text(value)
+        return st.selectbox(label, options, index=options.index(current) if current in options else None, format_func=column.get("format", str),
+                            placeholder="Elige…", key=key)
+    if kind == "date":
+        return st.date_input(label, value=to_date(value.isoformat() if isinstance(value, date) else value), format="DD/MM/YYYY", key=key)
+    if kind == "number":
+        step = float(column.get("step", 1))
+        return st.number_input(label, value=_cmp("number", value), min_value=float(column.get("min", 0)), max_value=float(column.get("max", 1e9)),
+                               step=step, format="%.1f" if step < 1 else "%.0f", key=key)
+    if kind == "check":
+        return st.checkbox(label, value=bool(value), key=key)
+    if kind == "area":
+        return st.text_area(label, value=text(value), max_chars=column.get("max_chars", 2000), height=100, key=key)
+    return st.text_input(label, value=_display(kind, value), max_chars=column.get("max_chars", 250), placeholder=column.get("placeholder", ""), key=key)
+
+
+def _clean(kind, value):
+    if kind in ("money", "pct"):
+        return _num(value)
+    if kind == "date":
+        return value.isoformat()[:10] if hasattr(value, "isoformat") else ""
+    return value.strip() if isinstance(value, str) else value
+
+
+def changed_fields(row, columns, values):
+    """{columna: nuevo} solo con lo que cambió de verdad; un número vacío no borra un valor existente."""
+    changes = {}
+    for column in columns:
+        key, kind = column["key"], column["edit"]
+        if key not in values:
+            continue
+        new, old = _clean(kind, values[key]), row.get(key)
+        if kind == "check":
+            if bool(new) != bool(old):
+                changes[key] = bool(new)
+        elif _cmp(kind, new) != _cmp(kind, old) and not (kind in ("money", "pct", "number") and new is None and old not in (None, "")):
+            changes[key] = new
+    return changes
+
+
+def take_pending(state_key):
+    """Lo que se guardó en ``edit_dialog`` y aún no se ha procesado."""
+    return st.session_state.get(PENDING, {}).pop(state_key, {})
+
+
+def _send(state_key, row_id, changes):
+    st.session_state.setdefault(PENDING, {}).setdefault(state_key, {})[row_id] = changes
+    st.rerun()
+
+
+@st.dialog("Editar", width="large")
+def edit_dialog(state_key, row_id, row, columns, can_delete, title):
+    """Formulario de una fila. Lo guardado lo recoge ``data_list`` en la siguiente pasada."""
+    st.markdown(f'<div class="sv-form-title">{escape(title)}</div>', unsafe_allow_html=True)
+    values, wide = {}, [c for c in columns if c["edit"] == "area" or c.get("wide")]
+    for column in [c for c in columns if c.get("wide") and c["edit"] != "area"]:
+        values[column["key"]] = _form_field(column, row.get(column["key"]), f"ed_{state_key}_{row_id}_{column['key']}")
+    short = [c for c in columns if c not in wide]
+    slots = st.columns(2, gap="medium")
+    for n, column in enumerate(short):
+        with slots[n % 2]:
+            values[column["key"]] = _form_field(column, row.get(column["key"]), f"ed_{state_key}_{row_id}_{column['key']}")
+    for column in [c for c in columns if c["edit"] == "area"]:
+        values[column["key"]] = _form_field(column, row.get(column["key"]), f"ed_{state_key}_{row_id}_{column['key']}")
+    with st.container(horizontal=True, horizontal_alignment="distribute"):
+        if columns and st.button("Guardar", type="primary", icon=":material/check:", key=f"ed_{state_key}_save"):
+            changes = changed_fields(row, columns, values)
+            if changes:
+                _send(state_key, row_id, changes)
+            else:
+                st.rerun()
+        if can_delete:
+            with st.popover("Eliminar", icon=":material/delete:"):
+                st.write("Se borra definitivamente y queda registrado en la auditoría.")
+                if st.button("Sí, eliminar", key=f"ed_{state_key}_delete", type="primary"):
+                    _send(state_key, row_id, {"__delete__": True})
+
+
+def _row_html(columns, row, template):
+    cells = []
+    for n, column in enumerate(columns):
+        shown = row.get(column.get("display", column["key"]))
+        empty = shown is None or shown == "" or (isinstance(shown, float) and shown != shown)
+        label = f'<span class="dt-lab">{escape(column["label"])}</span>' if n and column.get("kind") in (None, "text", "muted", "number", "money", "date", "due", "progress") else ""
+        cells.append(f'<div{" class=dt-empty" if empty and n else ""}>{label}{_cell_html(column, shown, row)}</div>')
+    return f'<div class="dt-row {_row_class(row)}" style="grid-template-columns:{template}">{"".join(cells)}</div>'
+
+
+def data_list(rows, columns, state_key, row_key="id", can_edit=None, page_size=20, empty=("No hay datos todavía", ""), icon="inventory_2",
+              title_key=None, check=None, link=None, head=True, open_row=""):
+    """Lista profesional: filas de lectura y, a la derecha, «Editar» (abre un formulario corto).
+
+    ``columns``: specs de ``rich_table`` (key, label, kind…) más ``w`` (ancho relativo), ``edit`` (tipo de campo del formulario),
+    ``hidden`` (solo aparece en el formulario) y ``form_label``; ``edit: "delete"`` permite eliminar. ``can_edit(row)`` devuelve True,
+    False o el conjunto de claves que esa persona puede cambiar. ``check(row)`` devuelve la ayuda del botón ✓ de un clic (o None).
+    ``link(row)`` devuelve los argumentos de ``st.link_button`` (o None). Con ``open_row`` el lápiz no abre este formulario: se
+    devuelve {"__open__": True} y quien llama abre el suyo.
+    Devuelve {id: {columna: nuevo}} una sola vez; {"__delete__": True} al eliminar y {"__check__": True} al pulsar ✓.
+    """
+    pending = take_pending(state_key)
+    if not rows:
+        theme.empty_state(empty[0], empty[1], icon)
+        return {}
+    shown = [c for c in columns if not c.get("hidden") and c.get("edit") != "delete"]
+    forms = [c for c in columns if c.get("edit") and c["edit"] != "delete"]
+    remove = next((c for c in columns if c.get("edit") == "delete"), None)
+    limit = st.session_state.get(f"{state_key}__limit", page_size)
+    template = " ".join(f"minmax(0,{c.get('w', 1)}fr)" for c in shown)
+    actions = {text(r[row_key]): ([c for c in forms if _allowed(can_edit, r, c)], bool(remove and _allowed(can_edit, r, remove))) for r in rows[:limit]}
+    editable = bool(open_row) or any(fields or drop for fields, drop in actions.values())
+    pad = f"padding-right:{(48 if editable else 0) + (150 if link else 0) + 14}px;" + (f"padding-left:{14 + 48}px;" if check else "")
+    changes = {row_id: cols for row_id, cols in pending.items() if row_id in {text(r[row_key]) for r in rows}}
+    with st.container(key=f"dt-{state_key}"):
+        if head:
+            st.markdown(f'<div class="dt-head" style="grid-template-columns:{template};{pad}">' + "".join(f"<span>{escape(c['label'])}</span>" for c in shown)
+                        + "</div>", unsafe_allow_html=True)
+        for row in rows[:limit]:
+            row_id = text(row[row_key])
+            fields, can_delete = actions[row_id]
+            with st.container(key=f"dr-{state_key}-{row_id}", horizontal=True, vertical_alignment="center"):
+                if check:
+                    tip = check(row)
+                    if st.button("", icon=":material/check:" if tip else ":material/check_circle:", key=f"ck_{state_key}_{row_id}", help=tip or None,
+                                 disabled=not tip, type="secondary" if tip else "tertiary"):
+                        changes[row_id] = {"__check__": True}
+                st.markdown(_row_html(shown, row, template), unsafe_allow_html=True)
+                if link:
+                    spec = link(row)
+                    with st.container(key=f"wago-{state_key}-{row_id}" if spec else f"nolink-{state_key}-{row_id}", width=150):
+                        if spec:
+                            st.link_button(**spec, use_container_width=True)
+                        else:  # reserva el ancho para que las columnas queden alineadas con el encabezado
+                            st.markdown("&nbsp;")
+                if open_row:
+                    if st.button("", icon=":material/edit:", key=f"ed_{state_key}_{row_id}", help=open_row, type="tertiary"):
+                        changes[row_id] = {"__open__": True}
+                elif fields or can_delete:
+                    if st.button("", icon=":material/edit:", key=f"ed_{state_key}_{row_id}", help="Editar", type="tertiary"):
+                        edit_dialog(state_key, row_id, row, fields, can_delete, text(row.get(title_key or shown[0].get("display", shown[0]["key"]))))
+        if len(rows) > limit and st.button(f"Ver más ({len(rows) - limit} restantes)", key=f"{state_key}__more", type="tertiary", use_container_width=True):
+            st.session_state[f"{state_key}__limit"] = limit + page_size
+            st.rerun()
+    return changes
+
+
+def split_changes(changes):
+    """(editados, eliminados, marcados con ✓) a partir de lo que devuelve ``data_list``."""
+    removed = [i for i, cols in changes.items() if cols.get("__delete__")]
+    checked = [i for i, cols in changes.items() if cols.get("__check__")]
+    return {i: cols for i, cols in changes.items() if i not in removed and i not in checked}, removed, checked
 
 
 def goal_status_html(goals):

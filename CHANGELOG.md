@@ -1,5 +1,17 @@
 # Cambios
 
+## 2026-12-22 · Programa más sencillo
+
+- **Tareas y agenda** une Tareas, Calendario y Metas. Una línea crea la actividad: con hora es reunión, sin hora es tarea. Lo
+  pendiente se agrupa por fecha y se marca como hecho con un clic.
+- **Listas en lugar de cuadrículas** en ventas, tareas, equipo, metas y parámetros: cada fila se edita con el lápiz, en un
+  formulario corto. La cuadrícula queda solo para editar documentos de Excel. Se retira «Editar en lote».
+- **Ventas** queda en Clientes, Tablero, WhatsApp, Dinero y Precios. Propuestas y pagos ya no son vistas aparte.
+- **WhatsApp con un clic**: el número abre el chat con el mensaje escrito y registra el envío; se puede deshacer.
+- **Eliminar a una persona** la saca de todas las hojas en un solo guardado. Las cuentas que habían quedado como «Persona
+  eliminada» desaparecen al abrir el libro. La bitácora conserva solo el código.
+- **Colores de la web de SAVA**, contenido centrado y un mensaje de motivación por día: 20 por trimestre, cuatro juegos.
+
 ## 2026-12-22 · WhatsApp para los negocios visitados
 
 - **Ventas → WhatsApp**: registro de negocios visitados (uno a uno o pegando una lista), mensaje por actividad que abre con

@@ -113,7 +113,7 @@ def month_alerts(workbook, parameters, today=None):
     closed = {text(p) for p in workbook["11_Cierres_Mensuales"]["periodo"]}
     has_activity = (not workbook["8_Pagos"].empty) or (not workbook["3_Tareas"].empty)
     if has_activity and previous not in closed and today.day >= 1:
-        alerts.append(("info", f"El mes {previous} está listo para cerrarse (Liquidación → Cierre mensual)."))
+        alerts.append(("info", f"El mes {previous} está listo para cerrarse (Finanzas → Cierre mensual)."))
     pending = workbook["12_Liquidaciones"]
     pending = pending[pending["estado"].map(text) == "Calculada"]
     if not pending.empty:
@@ -181,7 +181,7 @@ def bottlenecks(workbook, today=None, stuck_days=10):
             overdue[text(task["asignado_a_id"])] = overdue.get(text(task["asignado_a_id"]), 0) + 1
     names = {text(u["user_id"]): text(u["nombre_completo"]) for _, u in workbook["1_Usuarios"].iterrows()}
     for user_id, count in sorted(overdue.items(), key=lambda kv: -kv[1]):
-        alerts.append(("error" if count >= 3 else "warning", f"{names.get(user_id, user_id)} tiene {count} {'tarea vencida' if count == 1 else 'tareas vencidas'}", "Revisa el tablero Kanban."))
+        alerts.append(("error" if count >= 3 else "warning", f"{names.get(user_id, user_id)} tiene {count} {'tarea vencida' if count == 1 else 'tareas vencidas'}", "Revísalas en Tareas y agenda."))
     return alerts
 
 

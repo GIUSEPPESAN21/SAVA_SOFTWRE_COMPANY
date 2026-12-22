@@ -28,7 +28,7 @@ from sava_app.schema import (
     is_safe_repo_path,
     load_workbook_bytes,
     serialize_workbook,
-    upgrade_to_current,
+    purge_erased_accounts, upgrade_to_current,
     validate_workbook,
 )
 
@@ -236,7 +236,7 @@ class GitHubWorkbookStore:
             raw = load_workbook_bytes(content)
             upgraded, changed = upgrade_to_current(raw)
             legacy = {"v1": SCHEMA_VERSION_V1, "v2": SCHEMA_VERSION_V2}[detect_version(raw)] if changed else ""
-            return WorkbookData(upgraded, sha, legacy=legacy, etag=meta.get("etag"))
+            return WorkbookData(purge_erased_accounts(upgraded), sha, legacy=legacy, etag=meta.get("etag"))
         except ValueError as exc:
             raise StoreError(f"El workbook remoto está dañado o tiene un formato no válido: {exc}", schema=True) from None
 

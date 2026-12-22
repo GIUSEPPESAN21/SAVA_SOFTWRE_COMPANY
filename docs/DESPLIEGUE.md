@@ -50,15 +50,15 @@ Atajo: <https://share.streamlit.io/deploy?repository=GIUSEPPESAN21/SAVA_SOFTWRE_
 
 1. Abre la URL con el correo definido en `app.admin_email`. Verás «Registro del administrador» → **Registrar mi cuenta como líder**.
 2. El primer guardado **migra el workbook de v1 a v2** automáticamente y lo deja en la bitácora (actor `SISTEMA`).
-3. **Administración → Parámetros → Cargar parámetros base** (precios, comisiones, tope).
+3. **Ajustes → Parámetros → Cargar parámetros base** (precios, comisiones, tope).
 4. **Equipo → Agregar persona** (nombre, correo OIDC, honorarios, contrato). Cada persona entra con su correo de Google verificado.
-5. **Administración → Diagnóstico**: debe mostrar cifrado ✅ y la rama/archivo correctos.
+5. **Ajustes → Diagnóstico**: debe mostrar cifrado ✅ y la rama/archivo correctos.
 
 ## 6. Cierre mensual automático (opcional)
 
 1. Copia `docs/workflows/cierre-mensual.yml` a `.github/workflows/cierre-mensual.yml` del **repo privado**, en su rama por defecto (`main`).
 2. En el repo privado: *Settings → Secrets and variables → Actions → Variables* → `SAVA_DB_BRANCH` = la rama de datos.
-3. Activa el cierre automático en **Administración → Parámetros** (`cierre.automatico = true`). Por defecto está en `false` (lo cierras tú en **Liquidación → Cierre mensual**).
+3. Activa el cierre automático en **Ajustes → Parámetros** (`cierre.automatico = true`). Por defecto está en `false` (lo cierras tú en **Finanzas → Cierre mensual**).
 4. Probar sin esperar al día 1: *Actions → Cierre mensual SAVA → Run workflow* (campo `periodo` opcional).
 
 ## 7. Google Workspace (opcional)
@@ -73,4 +73,4 @@ Activa antes Google Docs, Sheets y Calendar API. Pega el `refresh_token` en `[go
 
 - Crear el token, el cliente OIDC y el cliente de Google (requieren tu sesión en esos servicios).
 - Renovar el token de GitHub antes de su vencimiento.
-- Una copia de seguridad periódica del workbook y de `documentos/`/`archivo/` fuera de GitHub (Administración → Respaldo).
+- Una copia de seguridad periódica del workbook y de `documentos/`/`archivo/` fuera de GitHub (Ajustes → Respaldo).
