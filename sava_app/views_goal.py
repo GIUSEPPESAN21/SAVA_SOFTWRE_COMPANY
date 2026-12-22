@@ -4,7 +4,7 @@ La lógica (precios, comisiones, reserva y reparto) está en ``company_goal``; a
 """
 import streamlit as st
 
-from sava_app import auth, company_goal as cg, payroll, rules, tables, theme
+from sava_app import auth, company_goal as cg, editors, payroll, rules, tables, theme
 from sava_app.data import append_unique, write_change
 from sava_app.schema import ROLE_EMPLOYEE, normalize_role, text, truthy
 from sava_app.ui import attempt, cop, form_key, kpi_row, period_label, today
@@ -146,3 +146,45 @@ def _store(ctx, period, new_plan, detail, clear=None):
         if clear:
             st.session_state[f"_gen_{clear}"] = st.session_state.get(f"_gen_{clear}", 0) + 1
         st.rerun()
+
+
+# --- Metas -------------------------------------------------------------------------------------------------------------------
+
+def goals_view(ctx):
+    company_goal_view(ctx)
+    theme.section("Metas del mes", "«Cierres» y «Ventas (COP)» se calculan solas")
+    _monthly_goals(ctx)
+    theme.section("Mis objetivos personales", "texto libre, solo tú y la dirección")
+    _personal_goals(ctx)
+
+
+def _monthly_goals(ctx):
+    goals = ctx.live.get("metas", [])
+    if not goals:
+        st.caption("Aún no hay metas definidas para este mes (la dirección las define en Ajustes → Metas del equipo).")
+        return
+    editors.goals_editor(ctx, goals, "goals_month", with_person=auth.is_leader(ctx.user))
+
+
+def _personal_goals(ctx):
+    """Objetivos personales en texto libre (filas ``meta_personal.<user_id>.<nn>`` en 0_Parametros)."""
+    user, params = ctx.user, ctx.data["0_Parametros"]
+    prefix = f"{auth.GOAL_PREFIX}{user['id']}."
+    mine = params[params["clave"].map(text).str.startswith(prefix)].sort_values("clave")
+    current = [text(value) for value in mine["valor"]]
+    with st.form("personal-goals"):
+        goals = st.text_area("Objetivos (uno por línea)", value="\n".join(current), height=100)
+        if st.form_submit_button("Guardar objetivos"):
+            lines = [line.strip()[:250] for line in goals.splitlines() if line.strip()][:20]
+
+            def update(frame):
+                kept = frame[~frame["clave"].map(text).str.startswith(prefix)]
+                for number, goal in enumerate(lines, start=1):
+                    kept = append_unique(kept, "clave", {"clave": f"{prefix}{number:02d}", "valor": goal,
+                                                         "descripcion": "Objetivo personal (visible solo para su dueño y las personas líderes)."})
+                return kept.reset_index(drop=True)
+
+            if attempt(ctx, lambda: write_change(
+                ctx.store, user, "0_Parametros", update, "actualizar metas", user["id"], f"{len(lines)} objetivos",
+                check=lambda sheets, fresh: auth.check_own_goals(fresh, user["id"])), ok="Objetivos guardados"):
+                st.rerun()
