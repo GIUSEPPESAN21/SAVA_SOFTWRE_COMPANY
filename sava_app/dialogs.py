@@ -363,7 +363,7 @@ def advance_dialog(ctx, sale_id, action):
     sales = ctx.data["2_Clientes_Ventas"]
     sale = sales[sales["venta_id"].map(text) == sale_id].iloc[0]
     meta = pipeline.ACTIONS[action]
-    theme.info_card(meta["label"], f"{text(sale['empresa_nombre'])} · hoy: {text(sale['etapa_embudo'])}", accent="#2563EB")
+    theme.info_card(meta["label"], f"{text(sale['empresa_nombre'])} · hoy: {text(sale['etapa_embudo'])}", accent="#1D4ED8")
     parameters, options = _parameters(ctx), {}
     people = _people(ctx)
     seller = text(sale["vendedor_id"]) or ctx.user["id"]
