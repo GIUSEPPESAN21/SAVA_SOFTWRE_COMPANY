@@ -18,11 +18,13 @@ Pruébala ya con datos ficticios: `python -m streamlit run demo_app.py` (no se c
 
 ## Lo más usado (dirección)
 
-- **Nueva venta** (barra lateral): cliente opcional → plan del catálogo → dinero recibido, en un paso. Sirve también para
+- **Nueva venta** (Inicio o Ventas): cliente opcional → plan del catálogo → dinero recibido, en un paso. Sirve también para
   registrar una venta o un pago **sin cliente**.
-- **Ventas → Caja y dinero**: lo recibido hoy, en la semana, en el mes y en el año; lo que falta por cobrar; por concepto,
+- **Tareas y agenda**: escribe qué hay que hacer, para quién y cuándo. Con hora queda como reunión; sin hora, como tarea.
+- **Ventas → Clientes** y **Ventas → WhatsApp**: el número abre WhatsApp con el mensaje escrito.
+- **Ventas → Dinero**: lo recibido hoy, en la semana, en el mes y en el año; lo que falta por cobrar; por concepto,
   medio de pago y producto.
-- **Ventas → Productos y precios**: planes, combinaciones y lista oficial (Plan de Empresa 2026 v5.0), sacados de `0_Parametros`.
+- **Ventas → Precios**: planes, combinaciones y lista oficial (Plan de Empresa 2026 v5.0), sacados de `0_Parametros`.
 - **Ajustes → Parámetros y precios → Actualizar lista de precios**: pone la lista oficial en un clic. Ver [`CHANGELOG.md`](CHANGELOG.md).
 
 ## Qué hace, por perfil
@@ -30,10 +32,10 @@ Pruébala ya con datos ficticios: `python -m streamlit run demo_app.py` (no se c
 | | Líder (perfil maestro) | Colaborador/a |
 | --- | --- | --- |
 | Inicio | **Centro de mando**: ventas vs. meta, cierres, MRR de SAVA Care, escalón de comisión, embudo, alertas | **Mi día**: tareas vencidas/de hoy, metas, mi pago estimado, insignias y racha |
-| Tareas | Todas; asigna; autoriza horas extra | Las suyas |
+| Tareas y agenda | Todas; asigna; autoriza horas extra; reuniones y metas | Las suyas y las reuniones que puede ver |
 | Ventas | Todas; cierra; registra **pagos**; asigna vendedor | Registra prospectos **a su nombre** hasta la etapa 4; ve su detalle completo y solo lo básico del resto |
 | Liquidación | Honorarios, comisiones, bono, reserva y CEO 60/40; cierre mensual | **Mi liquidación** (solo la suya) |
-| Equipo | Alta, edición, **baja**, **eliminación (anonimización)**, datos confidenciales cifrados | Completa/edita **sus** datos confidenciales |
+| Equipo | Alta, edición, **baja**, **eliminación de todo el programa**, datos confidenciales cifrados | Completa/edita **sus** datos confidenciales |
 | Auditoría | Bitácora filtrable/descargable, actividad por persona, **verificación de la cadena de hashes** | — |
 | Reuniones | Todas | Equipo, las suyas, las de sus ventas y las privadas a las que fue invitada/o |
 
@@ -41,13 +43,13 @@ La app filtra los datos **en el servidor antes de renderizar** y re-autoriza cad
 
 Extras: buscador global, propuesta comercial en Word con tus precios y condiciones (sin factura DIAN, Care obligatorio, licencia sin código fuente), `.ics` de reuniones, avisos de tope anual y de mes por cerrar.
 
-**Interfaz (tema claro con los colores de SAVA):** barra lateral azul marino, tarjetas blancas, pastillas de estado y **tablas ricas** en HTML (avatares, moneda COP, barras de progreso, fechas legibles; todo texto de la hoja se escapa). Cada tabla tiene el interruptor «Editar en lote» para la edición en línea. El **Calendario** tiene vistas Mes, Semana y Agenda con reuniones, vencimientos de tareas y cierres de venta, filtros por tipo, franja de días y agenda del día seleccionado; respeta la privacidad de las reuniones. El módulo `agenda.py` es lógica pura y se prueba sin Streamlit.
+**Interfaz (tema claro con los colores de la web de SAVA):** barra lateral blanca, contenido centrado, tarjetas y listas con pastillas de estado, avatares y moneda COP (todo texto de la hoja se escapa). Cada fila se edita con el lápiz, en un formulario corto (`tables.data_list`). Arriba a la derecha sale un mensaje de motivación por día (`motivation.py`: 20 mensajes por trimestre, cuatro juegos). El **Calendario**, dentro de Tareas y agenda, tiene vistas Mes, Semana y Agenda con reuniones, vencimientos de tareas y cierres de venta, filtros por tipo, franja de días y agenda del día seleccionado; respeta la privacidad de las reuniones. El módulo `agenda.py` es lógica pura y se prueba sin Streamlit.
 
 ## Flujo de punta a punta (embudo → comisión → cierre)
 
 Prospecto → Diagnóstico → Demo y propuesta → Cierre → Instalación (SAVA Setup) → Mensualidad (SAVA Care). Cada paso es un botón del **Tablero comercial** (*Pasar a Diagnóstico*, *Generar propuesta*, *Cerrar venta*, *Programar Setup*, *Activar SAVA Care*, *Perdida*) que abre un modal con los datos ya puestos desde el historial del cliente y confirma en **un solo commit** (`pipeline.advance_sale`): cambia la etapa, crea las reuniones y tareas que siguen (diagnóstico de 30 min, demo de 48 h, instalación con las horas de Setup como hora extra autorizada, seguimiento de Care a los 7 días) y numera el cierre del mes. Los IDs son deterministas, así que repetir un clic no duplica nada. Las comisiones, el bono de equipo, la reserva y el reparto 60/40 **no se guardan aparte**: `payroll.liquidate` los recalcula siempre desde las ventas y los pagos registrados, así que cualquier cambio se refleja en el equipo, en los indicadores del CEO y en el cierre mensual sin pasos manuales.
 
-Automatizaciones: el asistente de **Nuevo prospecto** (3 pasos) cotiza en vivo con la lista oficial de `0_Parametros` (precio, Care obligatorio con SAVA Basic y la suscripción, cuotas, horas de Setup) y un empleado no puede rebajar el precio; el pago sugiere la siguiente cuota; una venta nunca se guarda en $0 si falta la lista de precios. Las tablas (ventas, tareas, parámetros, equipo) se editan en línea y se guardan juntas con autorización por fila contra el libro fresco. El **cierre mensual asistido** revisa antes de cerrar (parámetros faltantes, ventas sin vendedor, saldos por cobrar, tareas abiertas), muestra un resumen ejecutivo y bloquea el cierre si hay errores. Con Google conectado, la propuesta se crea como Google Doc vinculada al cliente (y, si se configura `sales_spreadsheet_id` en `[google]`, se agrega una fila a la hoja de ventas).
+Automatizaciones: el asistente de **Nuevo prospecto** (3 pasos) cotiza en vivo con la lista oficial de `0_Parametros` (precio, Care obligatorio con SAVA Basic y la suscripción, cuotas, horas de Setup) y un empleado no puede rebajar el precio; el pago sugiere la siguiente cuota; una venta nunca se guarda en $0 si falta la lista de precios. Los cambios de ventas, tareas, parámetros y equipo se guardan con autorización por fila contra el libro fresco. El **cierre mensual asistido** revisa antes de cerrar (parámetros faltantes, ventas sin vendedor, saldos por cobrar, tareas abiertas), muestra un resumen ejecutivo y bloquea el cierre si hay errores. Con Google conectado, la propuesta se crea como Google Doc vinculada al cliente (y, si se configura `sales_spreadsheet_id` en `[google]`, se agrega una fila a la hoja de ventas).
 
 ## Arquitectura (para quien mantenga el código)
 
@@ -87,12 +89,12 @@ Antes de operar se validan hojas, encabezados, obligatorios, IDs, unicidad, clav
 
 - **Cifrado de datos del personal** (cédula, dirección, celular, medio de pago, ARL…): Fernet (AES + HMAC) con la clave `security.data_key` en Secrets. Quien vea el Excel o el repo **sin la clave** ve solo texto cifrado. Cada consulta de un líder a datos de otra persona queda en la bitácora. **Si pierdes la clave, esos datos no se recuperan**: guarda copia fuera de la nube. Admite rotación (`previous_data_keys`). Límite: el servidor descifra en memoria para mostrar datos a quien está autorizado; esto protege ante fugas del repositorio, no ante un servidor comprometido.
 - **Bitácora con cadena de hashes**: editar o borrar filas **se detecta** («Auditoría → Verificar cadena»). **No es inmutable**: quien tenga permiso de escritura en el repo privado podría recalcular toda la cadena; Git conserva además el historial.
-- **Baja** (sin acceso, con traspaso de tareas) y **eliminación definitiva** (anonimiza nombre, correo, contrato y área; borra datos confidenciales y metas; **conserva** pagos y liquidaciones). El historial de Git del repo privado conserva versiones anteriores: borrarlas del todo exige reescribir historia (procedimiento aparte, con respaldo). Define por escrito la retención conforme a la Ley 1581 de 2012.
+- **Baja** (sin acceso, con traspaso de tareas) y **eliminación** (borra cuenta, metas, datos confidenciales y liquidaciones pagadas; su trabajo abierto pasa a quien elijas y lo terminado queda a nombre de la dirección, para que los totales no cambien). Con una liquidación sin pagar no deja eliminar. La bitácora conserva solo el código de la persona. El historial de Git del repo privado conserva versiones anteriores: borrarlas del todo exige reescribir historia (procedimiento aparte, con respaldo). Define por escrito la retención conforme a la Ley 1581 de 2012.
 - `password_hash` nunca se lee ni se muestra. Secrets ausentes/parciales/malformados → pantalla de configuración con nombres de claves, nunca valores ni traceback. `main`/`master` de datos se rechazan salvo `allow_default_branch = true`.
 
 ## Cierre mensual
 
-*Liquidación → Cierre mensual* (o `python -m sava_app.cli close --period AAAA-MM`, o la Action programada): archiva el detalle del mes en `archivo/AAAA-MM.xlsx` (tareas completadas, reuniones terminadas, bitácora, pagos, metas y ventas «Perdido» antiguas) y deja en el libro activo lo esencial: parámetros, usuarios, datos cifrados, **clientes y ventas vivas**, tareas abiertas, reuniones futuras, liquidaciones y un resumen compacto por mes. Primero sube el archivo, lo **relee y verifica**, y solo borra si los datos no cambiaron entretanto (si cambiaron, aborta sin borrar); registro y purga van en **un** commit. Los archivos de `documentos/` no se tocan. Automático el día 1 con GitHub Actions ([`docs/workflows/cierre-mensual.yml`](docs/workflows/cierre-mensual.yml)) solo si `cierre.automatico = true` (por defecto `false`).
+*Finanzas → Cierre mensual* (o `python -m sava_app.cli close --period AAAA-MM`, o la Action programada): archiva el detalle del mes en `archivo/AAAA-MM.xlsx` (tareas completadas, reuniones terminadas, bitácora, pagos, metas y ventas «Perdido» antiguas) y deja en el libro activo lo esencial: parámetros, usuarios, datos cifrados, **clientes y ventas vivas**, tareas abiertas, reuniones futuras, liquidaciones y un resumen compacto por mes. Primero sube el archivo, lo **relee y verifica**, y solo borra si los datos no cambiaron entretanto (si cambiaron, aborta sin borrar); registro y purga van en **un** commit. Los archivos de `documentos/` no se tocan. Automático el día 1 con GitHub Actions ([`docs/workflows/cierre-mensual.yml`](docs/workflows/cierre-mensual.yml)) solo si `cierre.automatico = true` (por defecto `false`).
 
 ## Persistencia (GitHub Contents API)
 
@@ -115,7 +117,7 @@ Más de 230 pruebas offline (GitHub falso con ramas/`sha`/409/422/429/timeouts/b
 
 ## Qué falta / límites
 
-- Tras actualizar: el parámetro `setup.horas_estimadas` (12 h) es nuevo; en el libro real aparece como «falta» hasta pulsar *Administración → Cargar parámetros base* (no pisa lo existente).
+- Tras actualizar: el parámetro `setup.horas_estimadas` (12 h) es nuevo; en el libro real aparece como «falta» hasta pulsar *Ajustes → Cargar parámetros base* (no pisa lo existente).
 - Verificar con tu configuración real: token de permisos mínimos, OIDC, Google OAuth y una restauración desde respaldo.
 - Word: solo texto de párrafos (el `.docx` original se conserva intacto). Sin Gmail ni envío de correos. Sin integración con facturadores (Alegra/Siigo).
 - El slug `SAVA_SOFTWRE_COMPANY` conserva su typo (renombrarlo es una decisión aparte).

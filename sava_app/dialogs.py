@@ -130,8 +130,27 @@ def prospect_wizard(ctx):
 
 # --- Tarea, reunión, pago y persona ---------------------------------------------------------------------------
 
+@st.dialog("Nueva tarea o reunión", width="large")
+def activity_dialog(ctx, day=None):
+    """Una sola puerta para crear: tarea (con fecha límite) o reunión (con hora)."""
+    kind = st.segmented_control("Tipo", ["Tarea", "Reunión"], default="Tarea", key="ac_kind", label_visibility="collapsed")
+    if kind == "Reunión":
+        _event_form(ctx, day=day)
+    else:
+        _task_form(ctx)
+
+
 @st.dialog("Nueva tarea", width="large")
 def task_dialog(ctx, sale_id=""):
+    _task_form(ctx, sale_id)
+
+
+@st.dialog("Agendar reunión", width="large")
+def event_dialog(ctx, sale_id="", day=None):
+    _event_form(ctx, sale_id, day)
+
+
+def _task_form(ctx, sale_id=""):
     people = _people(ctx, only_self=not auth.is_leader(ctx.user))
     sales = ctx.data["2_Clientes_Ventas"]
     sale_ids = [""] + [text(v) for v in sales["venta_id"]]
@@ -139,7 +158,7 @@ def task_dialog(ctx, sale_id=""):
     left, right = st.columns(2, gap="medium")
     assignee = left.selectbox("Responsable", list(people), format_func=people.get, index=list(people).index(ctx.user["id"]) if ctx.user["id"] in people else 0, key="tk_who")
     priority = right.selectbox("Prioridad", PRIORITIES, index=1, key="tk_prio")
-    due = left.date_input("Fecha límite", value=today() + timedelta(days=3), key="tk_due")
+    due = left.date_input("Fecha límite", value=today() + timedelta(days=3), key="tk_due", format="DD/MM/YYYY")
     hours = right.number_input("Horas estimadas", min_value=0.0, max_value=500.0, step=0.5, key="tk_hours")
     sale = st.selectbox("Venta relacionada (opcional)", sale_ids, index=sale_ids.index(sale_id) if sale_id in sale_ids else 0,
                         format_func=lambda v: sale_label(sales, v), key="tk_sale")
@@ -151,8 +170,7 @@ def task_dialog(ctx, sale_id=""):
             _close(ctx)
 
 
-@st.dialog("Agendar reunión", width="large")
-def event_dialog(ctx, sale_id="", day=None):
+def _event_form(ctx, sale_id="", day=None):
     people, directory = _people(ctx, only_self=not auth.is_leader(ctx.user)), _people(ctx)
     sales = ctx.data["2_Clientes_Ventas"]
     sale_ids = [""] + [text(v) for v in sales["venta_id"]]
@@ -165,7 +183,7 @@ def event_dialog(ctx, sale_id="", day=None):
     left, right = st.columns(2)
     owner = left.selectbox("Responsable", list(people), format_func=people.get, index=list(people).index(ctx.user["id"]) if ctx.user["id"] in people else 0, key="ev_owner")
     modality = right.selectbox("Modalidad", EVENT_MODALITIES, key="ev_mod")
-    day = left.date_input("Fecha", value=day or pipeline.default_meeting_start(today(), days=1).date(), key="ev_day")
+    day = left.date_input("Fecha", value=day or pipeline.default_meeting_start(today(), days=1).date(), key="ev_day", format="DD/MM/YYYY")
     start_time = right.time_input("Hora de inicio", value=time(10, 0), step=timedelta(minutes=15), key="ev_time")
     st.caption(f"Duración sugerida: {minutes} min (se calcula sola según el tipo).")
     place = st.text_input("Lugar o enlace", key="ev_place")
@@ -198,7 +216,7 @@ def payment_dialog(ctx, sale_id=""):
     left, right = st.columns(2)
     concept = left.selectbox("Concepto", PAYMENT_CONCEPTS, index=PAYMENT_CONCEPTS.index(suggestion["concepto"]), key=f"pay_c_{sale_id}")
     amount = right.number_input("Monto recibido (COP)", min_value=0.0, step=10000.0, value=float(suggestion["monto"]), key=f"pay_a_{sale_id}_{installments}")
-    paid_on = left.date_input("Fecha de pago", value=today(), key="pay_date")
+    paid_on = left.date_input("Fecha de pago", value=today(), key="pay_date", format="DD/MM/YYYY")
     method = right.selectbox("Medio de pago", catalog.PAYMENT_METHODS, index=0, key="pay_method")
     notes = st.text_input("Notas (soporte, cuota…)", key="pay_notes")
     if st.button("Registrar pago", type="primary", key="pay_save"):
@@ -299,7 +317,7 @@ def sale_dialog(ctx, plan_key=None):
     received = int(left.number_input("Monto recibido hoy (COP)", min_value=0, step=10000, value=int(first),
                                      key=f"sd_amount_{plan}_{first}", help="Pon 0 si aún no ha pagado: la venta queda por cobrar."))
     method = right.selectbox("Medio de pago", catalog.PAYMENT_METHODS, index=0, key="sd_method")
-    paid_on = left.date_input("Fecha", value=today(), key="sd_date")
+    paid_on = left.date_input("Fecha", value=today(), key="sd_date", format="DD/MM/YYYY")
     people = _people(ctx)
     seller = right.selectbox("Vendió", list(people), format_func=people.get,
                              index=list(people).index(ctx.user["id"]) if ctx.user["id"] in people else 0, key="sd_seller",
@@ -328,7 +346,7 @@ def person_dialog(ctx):
     role = left.selectbox("Rol", ROLES, index=1, key="pp_role")
     area = right.text_input("Área", key="pp_area")
     contract = left.text_input("Contrato CPS", placeholder="SAVA-CPS-2026-007", key="pp_contract")
-    start = right.date_input("Fecha de inicio", value=today(), key="pp_start")
+    start = right.date_input("Fecha de inicio", value=today(), key="pp_start", format="DD/MM/YYYY")
     fee = left.number_input("Honorarios al mes (COP)", min_value=0.0, step=10000.0, value=float(to_number(parameters.get("contratista.honorarios_mes_cop")) or 130000.0), key="pp_fee")
     hours = right.number_input("Horas/mes base", min_value=0.0, max_value=300.0, value=float(to_number(parameters.get("contratista.horas_mes_base")) or 10.0), key="pp_hours")
     if st.button("Agregar persona", type="primary", key="pp_save"):
@@ -345,12 +363,12 @@ def advance_dialog(ctx, sale_id, action):
     sales = ctx.data["2_Clientes_Ventas"]
     sale = sales[sales["venta_id"].map(text) == sale_id].iloc[0]
     meta = pipeline.ACTIONS[action]
-    theme.info_card(meta["label"], f"{text(sale['empresa_nombre'])} · hoy: {text(sale['etapa_embudo'])}", accent="#2F6BFF")
+    theme.info_card(meta["label"], f"{text(sale['empresa_nombre'])} · hoy: {text(sale['etapa_embudo'])}", accent="#2563EB")
     parameters, options = _parameters(ctx), {}
     people = _people(ctx)
     seller = text(sale["vendedor_id"]) or ctx.user["id"]
     if action == "diagnostico":
-        day = st.date_input("Fecha del diagnóstico", value=pipeline.default_meeting_start(today()).date(), key="ad_day")
+        day = st.date_input("Fecha del diagnóstico", value=pipeline.default_meeting_start(today()).date(), key="ad_day", format="DD/MM/YYYY")
         options["when"] = datetime.combine(day, st.time_input("Hora", value=time(10, 0), step=timedelta(minutes=15), key="ad_time"))
         st.caption("Se agenda una reunión de 30 min a nombre del vendedor.")
     elif action == "propuesta":
@@ -372,12 +390,12 @@ def advance_dialog(ctx, sale_id, action):
             (st.error if level == "error" else st.warning)(message)
         if truthy(sale["incluye_setup"]):
             options["installer_id"] = st.selectbox("Instalador (Setup)", list(people), format_func=people.get, index=list(people).index(seller) if seller in people else 0, key="ad_inst")
-            options["setup_date"] = st.date_input("Fecha límite de la instalación", value=today() + timedelta(days=7), key="ad_setup")
+            options["setup_date"] = st.date_input("Fecha límite de la instalación", value=today() + timedelta(days=7), key="ad_setup", format="DD/MM/YYYY")
             st.caption(f"Se crea la tarea de instalación ({rules.setup_hours(parameters):.0f} h, hora extra autorizada) y el seguimiento a los 7 días.")
         st.caption("Luego registra el pago recibido: la comisión se calcula sobre lo cobrado.")
     elif action == "instalar":
         options["installer_id"] = st.selectbox("Instalador", list(people), format_func=people.get, index=list(people).index(seller) if seller in people else 0, key="ad_inst2")
-        day = st.date_input("Fecha de la instalación", value=pipeline.default_meeting_start(today(), days=2).date(), key="ad_iday")
+        day = st.date_input("Fecha de la instalación", value=pipeline.default_meeting_start(today(), days=2).date(), key="ad_iday", format="DD/MM/YYYY")
         options["when"] = datetime.combine(day, st.time_input("Hora", value=time(9, 0), step=timedelta(minutes=30), key="ad_itime"))
     confirmed = True
     if action == "perdida":

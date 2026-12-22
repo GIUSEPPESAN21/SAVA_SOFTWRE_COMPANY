@@ -27,7 +27,7 @@ _HEADINGS = (("### ", "Heading 3"), ("## ", "Heading 2"), ("# ", "Heading 1"), (
 # --- Metas ---------------------------------------------------------------------------------------------------------
 
 def goals_editor(ctx, goals, state_key, with_person=True):
-    """Metas del mes editables en la tabla: la dirección cambia objetivos (de todo el equipo y los suyos) y cada persona
+    """Metas del mes: la dirección cambia objetivos (de todo el equipo y los suyos) y cada persona
     reporta su avance en las metas manuales. Lo automático (ventas, cierres) se calcula solo."""
     leader, me = auth.is_leader(ctx.user), ctx.user["id"]
     rows = [{"id": g["meta_id"], "persona": g.get("Persona", ""), "indicador": g["Indicador"], "objetivo": g["Objetivo"],
@@ -48,8 +48,8 @@ def goals_editor(ctx, goals, state_key, with_person=True):
         {"key": "ritmo", "label": "Ritmo", "kind": "pill", "tones": goal_rules.STATUS_TONES, "w": 1.2},
         {"key": "paso", "label": "Para cumplir", "kind": "stack", "w": 2.4}] + (
         [{"key": "_del", "label": "", "w": 0.8, "edit": "delete"}] if leader else [])
-    changes = tables.inline_table(rows, columns, state_key, can_edit=can_edit,
-                                  empty=("Aún no hay metas este mes", "La dirección las define en Administración → Metas del equipo."), icon="flag")
+    changes = tables.data_list(rows, columns, state_key, can_edit=can_edit, title_key="indicador",
+                                  empty=("Aún no hay metas este mes", "La dirección las define en Ajustes → Metas del equipo."), icon="flag")
     removed = [rid for rid, cols in changes.items() if cols.get("__delete__")]
     if removed:
         labels = {r["id"]: f"{r['persona']} · {r['indicador']}" for r in rows}

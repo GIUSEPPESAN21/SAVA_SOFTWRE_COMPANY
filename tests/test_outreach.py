@@ -3,7 +3,7 @@ import io
 import json
 import unittest
 import urllib.error
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from unittest import mock
 from urllib.parse import parse_qs, urlparse
 
@@ -16,7 +16,7 @@ from sava_app.config import load_config
 from sava_app.data import DataError, append_unique, verify_log_chain
 from sava_app.schema import CONTRACT_V2, COT, OUTREACH_SHEET, OUTREACH_STATES, serialize_workbook, text, validate_workbook
 from support import EMP1, EMP2, LEADER, FakeGitHub, make_store, sample_workbook
-from test_startup_and_views import render_section, rendered_text
+from test_startup_and_views import render_section
 
 TUESDAY = datetime(2026, 12, 22, 10, 0, tzinfo=COT)
 CONFIG = {"api_key": "CLAVE-FALSA"}
@@ -303,23 +303,48 @@ class ViewTests(Base):
         wa.add_businesses(self.store, EMP1, [business(respuestas=[True] * 4), business(2)])
         self.send()
         for role in ("lider", "empleado"):
-            for view in ("Para escribir hoy", "Esperando respuesta", "Todos los negocios", "Resultados"):
+            for view in ("Por enviar", "Respuestas", "Negocios"):
                 self.open(view, role)
 
-    def test_mark_sent_from_the_screen(self):
+    def test_one_click_opens_whatsapp_with_the_message_and_records_it(self):
         wa.add_businesses(self.store, LEADER, [business()])
-        app = self.open("Para escribir hoy")
-        self.assertIn("Estuve en Ferretería Prueba 1", app.text_area[0].value)
-        with mock.patch("sava_app.views_outreach._now", return_value=TUESDAY):
-            app.button(key="wa_sent_PRW-1").click().run()
-        self.assertFalse(app.exception, [e.value for e in app.exception])
-        self.assertEqual(text(self.row()["estado"]), "Enviado")
+        app = self.open("Por enviar")
+        [button] = [b for b in app.get("link_button") if b.proto.label == "Enviar por WhatsApp"]
+        self.assertTrue(button.proto.url.startswith("https://wa.me/57300"))
+        self.assertIn("Prueba", button.proto.url)
+        self.assertFalse(button.proto.disabled)
+        # AppTest no pulsa enlaces: se ejecuta la misma función que Streamlit llama al hacer clic
+        from sava_app import views_outreach
+        ctx = mock.Mock(store=self.store, user=LEADER)
+        with mock.patch.object(views_outreach, "_now", return_value=TUESDAY), mock.patch.object(views_outreach, "attempt", lambda _ctx, operation, ok=None: operation()):
+            views_outreach._register(ctx, "PRW-1", wa.template_message(self.row(), "Ana"), 0)
+        self.assertEqual((text(self.row()["estado"]), int(self.row()["mensajes_enviados"])), ("Enviado", 1))
+
+    def test_a_send_that_did_not_happen_can_be_corrected_the_same_day(self):
+        wa.add_businesses(self.store, LEADER, [business()])
+        self.send()
+        with self.assertRaisesRegex(DataError, "registrado hoy"):
+            wa.undo_sent(self.store, LEADER, "PRW-1", TUESDAY.date() + timedelta(days=1))
+        wa.undo_sent(self.store, LEADER, "PRW-1", TUESDAY.date())
+        self.assertEqual((text(self.row()["estado"]), int(self.row()["mensajes_enviados"])), ("Por escribir", 0))
+        self.assertTrue(wa.is_due(self.row(), TUESDAY.date()))
 
     def test_outside_hours_the_buttons_are_disabled(self):
         wa.add_businesses(self.store, LEADER, [business()])
-        app = self.open("Para escribir hoy", now=datetime(2026, 12, 27, 10, tzinfo=COT))
-        self.assertTrue(app.button(key="wa_sent_PRW-1").disabled)
-        self.assertIn("Ley 2300", rendered_text(app) + " ".join(i.value for i in app.info))
+        app = self.open("Por enviar", now=datetime(2026, 12, 27, 10, tzinfo=COT))
+        [button] = [b for b in app.get("link_button") if b.proto.label == "Enviar por WhatsApp"]
+        self.assertTrue(button.proto.disabled)
+        self.assertIn("Ley 2300", " ".join(i.value for i in app.info))
+
+    def test_client_link_needs_consent_a_valid_phone_and_no_opt_out(self):
+        sale = {"etapa_embudo": "4. Demo 48h y Propuesta", "empresa_nombre": "Tienda Prueba", "contacto_nombre": "Rosa Prueba", "telefono": "300 000 0009",
+                "autorizacion_datos_1581": True}
+        link = wa.client_link(sale, "Ana Prueba")
+        self.assertTrue(link.startswith("https://wa.me/573000000009?text=Hola%2C%20Rosa."))
+        self.assertIn("propuesta", link)
+        for change in ({"autorizacion_datos_1581": False}, {"telefono": ""}, {"telefono": "123"}, {"etapa_embudo": "Perdido"}):
+            self.assertEqual(wa.client_link(sale | change, "Ana"), "")
+        self.assertEqual(wa.client_link(sale, "Ana", blocked={"3000000009"}), "")
 
     def test_states_have_a_tone(self):
         from sava_app.views_outreach import STATE_TONES

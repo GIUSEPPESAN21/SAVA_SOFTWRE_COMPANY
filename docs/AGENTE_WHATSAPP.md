@@ -17,9 +17,11 @@ Con la tarifa de la tabla, 30 mensajes por la API costarían US$0,375 (30 × 0,0
 ## Uso
 
 1. **Agregar negocio** o **Pegar lista**: `Negocio; teléfono; actividad; ciudad; ¿autorizó? (sí/no); nota`.
-2. **Para escribir hoy**: revisa o edita el mensaje, pulsa **Abrir WhatsApp**, envíalo y vuelve a pulsar **Ya lo envié**.
-3. **Esperando respuesta**: marca qué contestó. Si le interesa, **Pasar al embudo** crea el prospecto con precio de lista.
-4. **Resultados**: contactados, respuestas, interesados y ventas por actividad.
+2. **Por enviar**: pulsa **Enviar por WhatsApp**. Se abre el chat con el mensaje escrito y la app lo registra como enviado; en WhatsApp solo
+   falta tocar enviar. Si no lo enviaste, **No alcancé a enviarlo** lo devuelve a la lista.
+3. **Respuestas**: marca qué contestó. Si le interesa, **Pasar al embudo** crea el prospecto con precio de lista.
+4. **Negocios**: la lista completa y los resultados (contactados, respuestas, interesados y ventas por actividad).
+5. En **Ventas → Clientes**, el número de cada cliente también abre WhatsApp con un saludo listo.
 
 El enlace abre el WhatsApp que tenga ese equipo: usa el celular o navegador donde está el WhatsApp Business de SAVA.
 
@@ -45,4 +47,4 @@ envía solo la actividad, la calificación y la nota de la visita, sin los nombr
 - **Salida:** todo mensaje dice cómo pedir que no escriban más. «No escribir más» es definitivo.
 - **Contenido:** sin precios, porcentajes ni factura electrónica.
 
-La app no comprueba que el mensaje haya salido: cuenta lo que la persona marca. Esto es información general; confírmalo con un abogado.
+La app no puede comprobar que el mensaje haya salido: cuenta como enviado al abrir WhatsApp. Esto es información general; confírmalo con un abogado.

@@ -226,6 +226,43 @@ def template_message(row, sender, step=None):
             "Lo vemos en un diagnóstico gratis de 30 minutos en tu local.\n\n¿Qué día te queda mejor esta semana o la próxima?\n\n" + OPT_OUT)
 
 
+_CLIENT_MESSAGES = (
+    (("1. Prospecto nuevo", "2. Contacto"), "Quería saber qué pensaste de lo que hablamos para {b}. ¿Te queda bien que te visite 30 minutos esta semana o la próxima?"),
+    (("3. Diagnóstico 30m",), "Te escribo por el diagnóstico de 30 minutos en {b}. ¿Seguimos con lo acordado o prefieres otro día?"),
+    (("4. Demo 48h y Propuesta",), "¿Pudiste ver la propuesta para {b}? Si te quedó alguna duda, la resolvemos por aquí."),
+    (("5. Cierre", "6. Instalación"), "Te escribo para coordinar la instalación en {b}. ¿Qué día te queda mejor?"),
+    (("7. SAVA Care",), "¿Cómo va todo con el programa en {b}? Si necesitas ayuda, cuéntame por aquí."),
+)
+
+
+def client_message(sale, sender):
+    """Mensaje preestablecido para un cliente del embudo, según su etapa. Vacío si no se le debe escribir."""
+    stage = text(sale["etapa_embudo"])
+    body = next((message for stages, message in _CLIENT_MESSAGES if stage in stages), "")
+    if not body:
+        return ""
+    contact = _first_name(sale.get("contacto_nombre"))
+    hello = f"Hola, {contact}." if contact else "Hola."
+    return f"{hello} Soy {_first_name(sender)}, de SAVA Software.\n\n{body.format(b=text(sale['empresa_nombre']))}"
+
+
+def client_link(sale, sender, blocked=()):
+    """Enlace wa.me de un cliente, o vacío si no hay teléfono válido, no autorizó sus datos o pidió que no le escriban."""
+    if not truthy(sale["autorizacion_datos_1581"]):
+        return ""
+    try:
+        phone = normalize_phone(sale["telefono"])
+    except DataError:
+        return ""
+    message = client_message(sale, sender)
+    return whatsapp_link(phone, message) if phone and message and phone not in blocked else ""
+
+
+def blocked_phones(frame):
+    """Teléfonos de quienes pidieron que no les escriban."""
+    return {text(r["telefono"]) for _, r in frame.iterrows() if text(r["estado"]) == "No contactar" and text(r["telefono"])}
+
+
 def message_issues(message):
     """Motivos por los que un mensaje NO puede salir (vacío = listo). Vale para plantilla, IA y texto editado a mano."""
     body = text(message)
@@ -456,6 +493,25 @@ def mark_sent(store, user, prospect_id, message, sent_before, now=None):
             "mensaje": "", "mensaje_origen": "", "analisis": text(row["analisis"])})
 
     return write_multi(store, user, mutate, "enviar WhatsApp", prospect_id, f"Mensaje {sent_before + 1}, enviado a mano", modulo=OUTREACH_SHEET)
+
+
+def can_undo(row, today):
+    """El envío se registra al abrir WhatsApp; si no se mandó, se puede corregir ese mismo día."""
+    return text(row["estado"]) == "Enviado" and _day(row["ultimo_envio"]) == today
+
+
+def undo_sent(store, user, prospect_id, today):
+    """«No lo envié»: quita el último envío registrado hoy y el negocio vuelve a la lista de hoy."""
+    def mutate(sheets, fresh_user):
+        row = auth.check_outreach(sheets, fresh_user, prospect_id)
+        if not can_undo(row, today):
+            raise DataError("Solo se corrige un envío registrado hoy.")
+        sent = max(0, int(to_number(row["mensajes_enviados"]) or 0) - 1)
+        sheets[OUTREACH_SHEET] = replace_values(sheets[OUTREACH_SHEET], KEY, prospect_id, {
+            "estado": "Enviado" if sent else "Por escribir", "mensajes_enviados": sent, "ultimo_envio": "",
+            "proximo_contacto": today.isoformat() if sent else ""})
+
+    return write_multi(store, user, mutate, "corregir envío de WhatsApp", prospect_id, "No se envió", modulo=OUTREACH_SHEET)
 
 
 def set_state(store, user, prospect_id, state):

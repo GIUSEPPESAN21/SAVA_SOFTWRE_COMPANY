@@ -220,7 +220,8 @@ _FOREIGN_KEYS = (
     ("5_Workspace_Google", "creado_por_id", "1_Usuarios", "user_id"),
     ("6_Calendario_Eventos", "venta_id", "2_Clientes_Ventas", "venta_id"),
     ("6_Calendario_Eventos", "responsable_id", "1_Usuarios", "user_id"),
-    ("7_Log_Trazabilidad", "usuario_id", "1_Usuarios", "user_id"),
+    # 7_Log_Trazabilidad.usuario_id no lleva FK: la bitácora conserva el código de quien ya no está en el equipo
+    # (borrar esas filas rompería la cadena de hashes).
 )
 _ID_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
 _GOOGLE_FILE_ID = re.compile(r"[A-Za-z0-9_-]{5,200}")
@@ -507,6 +508,29 @@ def upgrade_to_current(workbook):
         else:
             upgraded[name] = pd.DataFrame(columns=columns)
     return upgraded, True
+
+
+ERASED_PREFIX, ERASED_DOMAIN = "eliminado-", "@sava.invalid"
+
+
+def purge_erased_accounts(workbook):
+    """Quita de ``1_Usuarios`` las cuentas que una versión anterior dejó como «Persona eliminada».
+
+    Solo salen las que ninguna otra hoja usa (la bitácora no cuenta: guarda códigos, no nombres). El libro remoto se limpia
+    en el siguiente guardado.
+    """
+    users = workbook["1_Usuarios"]
+    emails = users["correo"].map(lambda v: text(v).lower())
+    erased = {text(uid) for uid, email in zip(users["user_id"], emails)
+              if email.startswith(ERASED_PREFIX) and email.endswith(ERASED_DOMAIN)}
+    for child, column, parent, _ in _FOREIGN_KEYS:
+        if parent == "1_Usuarios" and erased:
+            erased -= {text(v) for v in workbook[child][column]}
+    if not erased:
+        return workbook
+    cleaned = dict(workbook)
+    cleaned["1_Usuarios"] = users[~users["user_id"].map(text).isin(erased)].reset_index(drop=True)
+    return cleaned
 
 
 def validate_workbook(workbook):

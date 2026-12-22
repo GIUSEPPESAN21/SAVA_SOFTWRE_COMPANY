@@ -1,18 +1,18 @@
-"""Ventas y clientes: embudo con acciones de un clic, tabla editable en línea, propuestas y pagos."""
+"""Ventas y clientes: lista de clientes con WhatsApp a un clic, tablero, dinero y precios."""
 import re
+from datetime import datetime
 
 import streamlit as st
 
-from sava_app import actions, auth, catalog, dialogs, editors, integrations, ledger, pipeline, rules, tables, theme
+from sava_app import actions, auth, catalog, dialogs, editors, integrations, ledger, outreach, pipeline, rules, tables, theme
 from sava_app.proposals import build_proposal, proposal_lines
-from sava_app.schema import CLOSED_STAGES, PAYMENT_CONCEPTS, SALE_STAGES, text, to_number
+from sava_app.schema import CLOSED_STAGES, COT, OUTREACH_SHEET, PAYMENT_CONCEPTS, SALE_STAGES, text, to_number
 from sava_app.views_outreach import outreach_view
 from sava_app.ui import attempt, cop, kpi_row, page_actions, period_label, view_switch, person_name, sale_label, today
 
 STAGE_COLOR = {"1. Prospecto nuevo": "#8B5CF6", "2. Contacto": "#6EA0FF", "3. Diagnóstico 30m": "#F59E0B", "4. Demo 48h y Propuesta": "#F97316",
-               "5. Cierre": "#22C55E", "6. Instalación": "#14B8A6", "7. SAVA Care": "#2F6BFF", "Perdido": "#64748B"}
+               "5. Cierre": "#22C55E", "6. Instalación": "#14B8A6", "7. SAVA Care": "#2563EB", "Perdido": "#64748B"}
 NUMBER_PREFIX = r"^[0-9]+[.]\s*"
-INLINE_FIELDS = {"Decisor": "contacto_nombre", "Teléfono": "telefono", "Forma de pago": "forma_pago"}
 
 
 def sales_view(ctx):
@@ -21,35 +21,24 @@ def sales_view(ctx):
     if not leader and len(sales):  # perfil personal: en Ventas solo aparecen SUS ventas
         me = ctx.user["id"]
         sales = sales[[me in (text(r["vendedor_id"]), text(r["covendedor_id"])) for _, r in sales.iterrows()]]
-    # la dirección ve dos accesos (vender y cobrar); el equipo, «Nuevo prospecto». El prospecto de la dirección vive en el tablero.
-    specs = ([(":material/point_of_sale: Nueva venta", "sv_sale", "primary"), (":material/payments: Registrar pago", "sv_pay", "secondary")]
-             if leader else [(":material/person_add: Nuevo prospecto", "sv_new", "primary")])
+    specs = ([(":material/point_of_sale: Nueva venta", "sv_sale", "primary")] if leader else []) + [
+        (":material/person_add: Nuevo prospecto", "sv_new", "secondary" if leader else "primary")]
     clicks = dict(zip([key for _, key, _ in specs], page_actions(ctx, specs)))
     if clicks.get("sv_sale"):
         dialogs.sale_dialog(ctx)
     if clicks.get("sv_new"):
         dialogs.prospect_wizard(ctx)
-    if clicks.get("sv_pay"):
-        dialogs.payment_dialog(ctx)
-    views = (["Caja y dinero"] if leader else []) + ["Tablero comercial", "WhatsApp", "Tabla", "Productos y precios", "Propuestas"] + \
-        (["Pagos recibidos"] if leader else [])
-    view = view_switch(views, "sv_view")
-    if view == "Caja y dinero":
-        money_view(ctx)
-    if view == "Tablero comercial":
-        if leader and st.button(":material/person_add: Nuevo prospecto", key="sv_new_board"):
-            dialogs.prospect_wizard(ctx)
+    view = view_switch(["Clientes", "Tablero", "WhatsApp"] + (["Dinero"] if leader else []) + ["Precios"], "sv_view")
+    if view == "Clientes":
+        _clients(ctx, sales)
+    elif view == "Tablero":
         _board(ctx, sales)
-    if view == "WhatsApp":
+    elif view == "WhatsApp":
         outreach_view(ctx)
-    if view == "Tabla":
-        _table(ctx, sales)
-    if view == "Productos y precios":
+    elif view == "Dinero":
+        money_view(ctx)
+    else:
         catalog_view(ctx)
-    if view == "Propuestas":
-        _proposals(ctx, sales)
-    if leader and view == "Pagos recibidos":
-        _payments(ctx)
     st.caption("SAVA complementa el facturador del cliente (Alegra, Siigo u otro): no emite factura electrónica ante la DIAN. "
                "Para que una comisión cuente, la venta debe estar a nombre del vendedor antes del cierre.")
 
@@ -58,6 +47,9 @@ def sales_view(ctx):
 
 def money_view(ctx):
     """Cuánto ha entrado (hoy, semana, mes, año), qué falta por cobrar y de dónde vino el dinero del mes."""
+    with st.container(horizontal=True, horizontal_alignment="center"):
+        if st.button("Registrar pago", key="sv_pay", type="primary", icon=":material/payments:"):
+            dialogs.payment_dialog(ctx)
     summary = ledger.money_summary(ctx.data, today())
     kpi_row([("Recibido hoy", cop(summary["hoy"]), None), ("Esta semana", cop(summary["semana"]), None),
              ("Este mes", cop(summary["mes"]), f"{summary['pagos_mes']} pagos · {summary['ventas_mes']} ventas cerradas"),
@@ -68,7 +60,7 @@ def money_view(ctx):
         theme.section("Dinero recibido por mes", "Últimos 12 meses, en pesos")
         import pandas as pd
         chart = pd.DataFrame({"Mes": [period_label(i["periodo"]) for i in series], "Recibido (COP)": [i["monto"] for i in series]})
-        st.bar_chart(chart, x="Mes", y="Recibido (COP)", color=theme.BRAND["navy"], height=260, sort=False)
+        st.bar_chart(chart, x="Mes", y="Recibido (COP)", color=theme.BRAND["blue"], height=260, sort=False)
     left, mid, right = st.columns(3)
     for column, title, data in ((left, "Por concepto", summary["por_concepto_mes"]), (mid, "Por medio de pago", summary["por_medio_mes"]),
                                 (right, "Por producto", summary["por_producto_mes"])):
@@ -81,12 +73,8 @@ def money_view(ctx):
             tables.rich_table([{"key": "k", "label": title.replace("Por ", "").capitalize(), "kind": "strong"},
                                {"key": "v", "label": "Monto", "kind": "money"}, {"key": "p", "label": "%", "kind": "progress"}],
                               [{"k": k, "v": v, "p": round(100 * v / total)} for k, v in data.items()])
-    theme.section("Últimos pagos")
-    rows = sorted(ledger.payments_table(ctx.data), key=lambda r: (r["fecha"], r["pago_id"]), reverse=True)[:15]
-    tables.rich_table([{"key": "fecha", "label": "Fecha", "kind": "date"}, {"key": "cliente", "label": "Cliente o venta", "kind": "strong"},
-                       {"key": "concepto", "label": "Concepto"}, {"key": "medio", "label": "Medio"}, {"key": "monto", "label": "Monto", "kind": "money"}],
-                      [r | {"fecha": r["fecha"].isoformat()} for r in rows],
-                      empty=("Aún no hay pagos", "Usa «Nueva venta» para registrar una venta y el dinero recibido."), icon="payments")
+    theme.section("Pagos recibidos", "los más recientes primero")
+    _payments(ctx)
 
 
 # --- Catálogo: productos, planes y precios vigentes --------------------------------------------------------------
@@ -195,30 +183,33 @@ def _card(ctx, sale, leader, color, compact=False):
                     dialogs.advance_dialog(ctx, sale_id, action)
 
 
-# --- Tabla con filtros y edición en línea -----------------------------------------------------------------------
+# --- Clientes ---------------------------------------------------------------------------------------------------
 
 def _stage_label(stage):
     """«4. Demo 48h y Propuesta» -> «🟠 Demo 48h y Propuesta» (emoji de la etapa, sin el número)."""
     return f"{tables.STAGE_EMOJI.get(stage, '')} {re.sub(NUMBER_PREFIX, '', stage)}".strip()
 
 
-def _table(ctx, sales):
+def _clients(ctx, sales):
+    """Todos los clientes y prospectos: buscar, escribirles por WhatsApp con un clic y editar en una ventana."""
     data = ctx.data
     if sales.empty:
-        st.info("Aún no hay ventas.")
+        theme.empty_state("Aún no hay clientes", "Crea el primero con «Nuevo prospecto».", "storefront")
         return
     # etiquetas cortas (sin el «4. ») para que las 8 etapas quepan en una sola fila de filtros
     labels = {_stage_label(stage): stage for stage in SALE_STAGES}
-    bar = st.columns([4, 1], vertical_alignment="center")
-    needle = bar[0].text_input("Buscar empresa o decisor", key="sv_search", placeholder="Buscar empresa o decisor…", label_visibility="collapsed").strip().lower()
-    with bar[1].popover("Filtros", icon=":material/filter_list:", use_container_width=True):
-        stage_filter = tables.pill_filter("Etapa", list(labels), key="sv_filter_stage")
+    with st.container(horizontal=True, horizontal_alignment="center", key="sv-filters"):
+        needle = st.text_input("Buscar", key="sv_search", placeholder="Buscar negocio o contacto…", label_visibility="collapsed", width=320).strip().lower()
+        with st.popover("Filtrar por etapa", icon=":material/filter_list:"):
+            stage_filter = tables.pill_filter("Etapa", list(labels), key="sv_filter_stage")
+        if st.button("Hacer una propuesta", key="sv_proposal", icon=":material/description:"):
+            proposal_dialog(ctx, sales)
     view = sales.copy()
     if stage_filter:
         wanted = {labels[label] for label in stage_filter if label in labels}
         view = view[view["etapa_embudo"].map(text).isin(wanted)]
-    if needle:
-        view = view[[needle in (text(r["empresa_nombre"]) + " " + text(r["contacto_nombre"])).lower() for _, r in view.iterrows()]] if len(view) else view
+    if needle and len(view):
+        view = view[[needle in (text(r["empresa_nombre"]) + " " + text(r["contacto_nombre"])).lower() for _, r in view.iterrows()]]
 
     def collected_pct(row):
         value = to_number(row["valor_unico_cop"])
@@ -227,27 +218,36 @@ def _table(ctx, sales):
         return None
 
     leader, me = auth.is_leader(ctx.user), ctx.user["id"]
+    blocked, open_now = outreach.blocked_phones(data[OUTREACH_SHEET]), outreach.can_write_now(datetime.now(COT))
     rows = [{"id": text(r["venta_id"]), "empresa": text(r["empresa_nombre"]), "producto": text(r["producto"]), "etapa": text(r["etapa_embudo"]),
              "valor": to_number(r["valor_unico_cop"]), "cobro": collected_pct(r),
              "vendedor": person_name(data["1_Usuarios"], r["vendedor_id"]) if text(r["vendedor_id"]) else "",
-             "decisor": text(r["contacto_nombre"]), "telefono": text(r["telefono"]), "pago": text(r["forma_pago"]), "cierre": text(r["fecha_cierre"]),
-             "vendedor_id": text(r["vendedor_id"]),
+             "decisor": text(r["contacto_nombre"]), "telefono": text(r["telefono"]), "pago": text(r["forma_pago"]),
+             "wa": outreach.client_link(r, ctx.user["nombre"], blocked), "vendedor_id": text(r["vendedor_id"]),
              "owners": (text(r["vendedor_id"]), text(r["covendedor_id"])), "closed": text(r["etapa_embudo"]) in CLOSED_STAGES} for _, r in view.iterrows()]
     sellers = {text(r["user_id"]): text(r["nombre_completo"]) for _, r in data["1_Usuarios"].iterrows() if text(r["nombre_completo"])}
     columns = [
-        {"key": "empresa", "label": "Cliente", "kind": "stack", "extra": "producto", "w": 2.4, "edit": "text", "max_chars": 150},
-        {"key": "etapa", "label": "Etapa", "kind": "pill", "tones": tables.STAGE_TONES, "strip_prefix": True, "w": 1.9},
-        {"key": "valor", "label": "Valor", "kind": "money", "w": 1.4, "edit": "money"},
-        {"key": "cobro", "label": "Cobrado", "kind": "progress", "tone": "success", "w": 1.3},
-        {"key": "vendedor_id", "display": "vendedor", "label": "Vendedor", "kind": "person", "w": 1.8, "edit": "select",
+        {"key": "empresa", "label": "Cliente", "form_label": "Negocio", "kind": "stack", "extra": "producto", "w": 2.6, "edit": "text", "max_chars": 150},
+        {"key": "etapa", "label": "Etapa", "kind": "pill", "tones": tables.STAGE_TONES, "strip_prefix": True, "w": 2.4},
+        {"key": "valor", "label": "Valor", "form_label": "Valor (COP)", "kind": "money", "w": 1.3, "edit": "money"},
+        {"key": "cobro", "label": "Cobrado", "kind": "progress", "tone": "success", "w": 1.1},
+        {"key": "vendedor_id", "display": "vendedor", "label": "Vendedor", "kind": "person", "w": 2, "edit": "select",
          "options": list(sellers), "format": lambda uid: sellers.get(uid, uid)},
-        {"key": "decisor", "label": "Decisor", "w": 1.7, "edit": "text", "max_chars": 120},
-        {"key": "telefono", "label": "Teléfono", "w": 1.4, "edit": "text", "max_chars": 40},
-        {"key": "pago", "label": "Forma de pago", "w": 1.4, "edit": "text", "max_chars": 80},
-        {"key": "cierre", "label": "Cierre", "kind": "date", "w": 1.2}] + ([{"key": "_del", "label": "", "w": 0.8, "edit": "delete"}] if leader else [])
-    changes = tables.inline_table(rows, columns, "sv", can_edit=lambda row: True if leader else ({"decisor", "telefono", "pago"} if me in row["owners"] and not row["closed"] else False),
-                                  empty=("No hay ventas con esos filtros", "Quita un filtro o crea un prospecto nuevo."), icon="search_off")
-    st.caption("Decisor, teléfono y forma de pago se cambian en la tabla. La etapa avanza con los botones del Tablero comercial.")
+        {"key": "decisor", "label": "Persona de contacto", "edit": "text", "max_chars": 120, "hidden": True},
+        {"key": "telefono", "label": "Teléfono / WhatsApp", "edit": "text", "max_chars": 40, "hidden": True},
+        {"key": "pago", "label": "Forma de pago", "edit": "text", "max_chars": 80, "hidden": True}] + (
+        [{"key": "_del", "label": "", "edit": "delete"}] if leader else [])
+
+    def whatsapp(row):
+        if not row["wa"]:
+            return None
+        allowed = row["closed"] or open_now  # a quien aún no compra se le escribe solo en el horario de la Ley 2300
+        return {"label": row["telefono"], "url": row["wa"], "icon": ":material/chat:", "key": f"cl_wa_{row['id']}", "disabled": not allowed,
+                "help": "Abre WhatsApp con el mensaje listo" if allowed else "Fuera del horario permitido (Ley 2300 de 2023)"}
+
+    changes = tables.data_list(rows, columns, "sv", title_key="empresa", link=whatsapp,
+                               can_edit=lambda row: True if leader else ({"decisor", "telefono", "pago"} if me in row["owners"] and not row["closed"] else False),
+                               empty=("No hay clientes con esos filtros", "Quita un filtro o crea un prospecto nuevo."), icon="search_off")
     removed = [rid for rid, cols in changes.items() if cols.get("__delete__")]
     if removed:
         names = {r["id"]: r["empresa"] for r in rows}
@@ -268,7 +268,8 @@ def _table(ctx, sales):
 
 # --- Propuestas --------------------------------------------------------------------------------------------------
 
-def _proposals(ctx, sales):
+@st.dialog("Hacer una propuesta", width="large")
+def proposal_dialog(ctx, sales):
     data, user = ctx.data, ctx.user
     mine = sales[[auth.is_leader(user) or user["id"] in (text(r["vendedor_id"]), text(r["covendedor_id"])) for _, r in sales.iterrows()]] if len(sales) else sales
     if mine.empty:
@@ -317,23 +318,22 @@ def _proposals(ctx, sales):
 # --- Pagos (solo dirección) -------------------------------------------------------------------------------------
 
 def _payments(ctx):
-    """Pagos recibidos: la dirección corrige fecha, concepto, monto y notas en la tabla, o elimina un pago (queda en la auditoría)."""
-    payments, sales, users = ctx.data["8_Pagos"], ctx.data["2_Clientes_Ventas"], ctx.data["1_Usuarios"]
+    """Pagos recibidos: la dirección corrige fecha, concepto, monto y notas, o elimina un pago (queda en la auditoría)."""
+    payments, sales = ctx.data["8_Pagos"], ctx.data["2_Clientes_Ventas"]
     if payments.empty:
         st.info("Aún no hay pagos registrados. Usa «Registrar pago» cuando el dinero entre a la cuenta del CEO.")
         return
     ordered = payments.assign(_d=payments["fecha_pago"].map(text)).sort_values("_d", ascending=False)
     rows = [{"id": text(r["pago_id"]), "fecha": text(r["fecha_pago"])[:10], "cliente": sale_label(sales, r["venta_id"]), "concepto": text(r["concepto"]),
-             "monto": to_number(r["monto_cop"]), "medio": ledger.payment_method(r["notas"]), "quien": person_name(users, r["registrado_por_id"]),
+             "monto": to_number(r["monto_cop"]), "medio": ledger.payment_method(r["notas"]),
              "notas": text(r["notas"])} for _, r in ordered.iterrows()]
     columns = [
-        {"key": "fecha", "label": "Fecha", "kind": "date", "w": 1.6, "edit": "date"}, {"key": "cliente", "label": "Cliente", "kind": "strong", "w": 2.6},
+        {"key": "cliente", "label": "Cliente", "kind": "strong", "w": 2.6}, {"key": "fecha", "label": "Fecha", "kind": "date", "w": 1.3, "edit": "date"},
         {"key": "concepto", "label": "Concepto", "w": 2.2, "edit": "select", "options": PAYMENT_CONCEPTS},
         {"key": "monto", "label": "Monto", "kind": "money", "w": 1.6, "edit": "money"}, {"key": "medio", "label": "Medio", "w": 1.3},
-        {"key": "quien", "label": "Registró", "kind": "person", "w": 2},
-        {"key": "notas", "label": "Notas", "w": 2, "edit": "text", "max_chars": 300}, {"key": "_del", "label": "", "w": 0.8, "edit": "delete"}]
-    changes = tables.inline_table(rows, columns, "pay", empty=("Aún no hay pagos", ""), icon="payments")
-    st.caption(f"Total registrado: {cop(sum(to_number(v) or 0.0 for v in payments['monto_cop']))} · Corrige un dato en la tabla y se guarda solo; "
+        {"key": "notas", "label": "Notas", "edit": "text", "max_chars": 300, "hidden": True}, {"key": "_del", "label": "", "w": 0.8, "edit": "delete"}]
+    changes = tables.data_list(rows, columns, "pay", title_key="cliente", empty=("Aún no hay pagos", ""), icon="payments")
+    st.caption(f"Total registrado: {cop(sum(to_number(v) or 0.0 for v in payments['monto_cop']))}. Al corregir un pago, "
                "las comisiones y la liquidación se recalculan.")
     removed = [rid for rid, cols in changes.items() if cols.get("__delete__")]
     if removed:

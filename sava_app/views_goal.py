@@ -2,13 +2,12 @@
 
 La lógica (precios, comisiones, reserva y reparto) está en ``company_goal``; aquí solo se pinta y se guarda.
 """
-import pandas as pd
 import streamlit as st
 
-from sava_app import auth, company_goal as cg, payroll, rules, theme
+from sava_app import auth, company_goal as cg, payroll, rules, tables, theme
 from sava_app.data import append_unique, write_change
 from sava_app.schema import ROLE_EMPLOYEE, normalize_role, text, truthy
-from sava_app.ui import attempt, cop, kpi_row, period_label, today
+from sava_app.ui import attempt, cop, form_key, kpi_row, period_label, today
 
 NO_SELLER = "— Joseph / sin asignar —"
 
@@ -103,37 +102,47 @@ def _checklist(ctx, period, plan, shown, closed, params, names, leader):
 
 
 def _editor(ctx, period, plan, team, names):
+    """La dirección arma la meta: honorarios del mes y una fila por venta esperada."""
     with st.expander("Editar la meta", icon=":material/edit:"):
-        options = {uid: names.get(uid, uid) for uid in team}
-        sellers = [NO_SELLER] + [options[uid] for uid in team]
-        by_name = {name: uid for uid, name in options.items()}
-        labels = {key: spec[0] for key, spec in cg.PRODUCTS.items()}
-        by_label = {label: key for key, label in labels.items()}
-        frame = pd.DataFrame([{"Producto": labels[i["producto"]], "Vende": options.get(i["vendedor_id"], NO_SELLER),
-                               "Cliente": i["cliente"], "Pagada": i["hecho"]} for i in plan["items"]],
-                             columns=["Producto", "Vende", "Cliente", "Pagada"])
-        with st.form(f"cgoal-edit-{period}"):
-            fee = st.number_input("Honorarios de cada contratista este mes (COP)", min_value=0, max_value=5_000_000, step=10_000,
-                                  value=int(plan["honorarios_cop"]))
-            edited = st.data_editor(frame, num_rows="dynamic", use_container_width=True, hide_index=True, column_config={
-                "Producto": st.column_config.SelectboxColumn(options=list(by_label), required=True),
-                "Vende": st.column_config.SelectboxColumn(options=sellers, required=True),
-                "Cliente": st.column_config.TextColumn(max_chars=120),
-                "Pagada": st.column_config.CheckboxColumn(default=False)})
-            st.caption("Agrega o quita filas para cambiar la meta. Si vende Joseph, no hay comisión pero el equipo recibe su bono.")
-            if st.form_submit_button("Guardar meta", type="primary"):
-                rows = [r for r in edited.to_dict("records") if text(r.get("Producto"))]
-                links = [i["venta_id"] for i in plan["items"]]  # cada fila conserva su prospecto (las filas nuevas no tienen)
-                new_plan = {"honorarios_cop": fee, "items": [
-                    {"id": str(n), "producto": by_label.get(text(r["Producto"]), ""), "vendedor_id": by_name.get(text(r.get("Vende")), ""),
-                     "cliente": text(r.get("Cliente")), "hecho": bool(r.get("Pagada")),
-                     "venta_id": links[n - 1] if n - 1 < len(links) else ""} for n, r in enumerate(rows, start=1)]}
-                try:
-                    cg.normalize(new_plan)
-                except cg.GoalError as exc:
-                    st.error(str(exc))
-                else:
-                    if _save(ctx, period, new_plan, f"{len(rows)} ventas en la meta"):
-                        for key in [k for k in st.session_state if str(k).startswith(f"cgoal_{period}_")]:
-                            del st.session_state[key]  # las casillas toman el plan nuevo
-                        st.rerun()
+        sellers = [""] + list(team)
+        products = list(cg.PRODUCTS)
+        with st.form(form_key("cgoal"), border=False):
+            slots = st.columns([2.4, 2, 2.4, 1.2], vertical_alignment="bottom", gap="small")
+            product = slots[0].selectbox("Venta esperada", products, format_func=lambda k: cg.PRODUCTS[k][0])
+            seller = slots[1].selectbox("Vende", sellers, format_func=lambda uid: names.get(uid, NO_SELLER))
+            client = slots[2].text_input("Cliente (opcional)", max_chars=120)
+            if slots[3].form_submit_button("Agregar", type="primary", icon=":material/add:", use_container_width=True):
+                used = {int(i["id"]) for i in plan["items"] if str(i["id"]).isdigit()}
+                item = {"id": str(max(used, default=0) + 1), "producto": product, "vendedor_id": seller, "cliente": client, "hecho": False, "venta_id": ""}
+                _store(ctx, period, plan | {"items": [*plan["items"], item]}, "venta agregada a la meta", clear="cgoal")
+        rows = [{"id": i["id"], "producto": i["producto"], "nombre": cg.PRODUCTS[i["producto"]][0], "vendedor_id": i["vendedor_id"],
+                 "vende": names.get(i["vendedor_id"], "Joseph / sin asignar"), "cliente": i["cliente"]} for i in plan["items"]]
+        columns = [{"key": "producto", "display": "nombre", "label": "Producto", "kind": "strong", "w": 2.4, "edit": "select", "options": products,
+                    "format": lambda k: cg.PRODUCTS[k][0]},
+                   {"key": "vendedor_id", "display": "vende", "label": "Vende", "w": 2, "edit": "select", "options": sellers,
+                    "format": lambda uid: names.get(uid, NO_SELLER)},
+                   {"key": "cliente", "label": "Cliente", "w": 2.4, "edit": "text", "max_chars": 120}, {"key": "_del", "label": "", "edit": "delete"}]
+        edited, removed, _ = tables.split_changes(tables.data_list(rows, columns, "cgoal", title_key="nombre", empty=("La meta está vacía", "Agrega la primera venta esperada."), icon="flag"))
+        if edited or removed:
+            items = [item | edited.get(item["id"], {}) for item in plan["items"] if item["id"] not in removed]
+            _store(ctx, period, plan | {"items": items}, f"{len(items)} ventas en la meta")
+        with st.form(f"cgoal-fee-{period}", border=False):
+            left, right = st.columns([3, 1], vertical_alignment="bottom")
+            fee = left.number_input("Honorarios de cada contratista este mes (COP)", min_value=0, max_value=5_000_000, step=10_000, value=int(plan["honorarios_cop"]))
+            if right.form_submit_button("Guardar honorarios", use_container_width=True):
+                _store(ctx, period, plan | {"honorarios_cop": fee}, "honorarios del mes")
+        st.caption("Si vende Joseph, no hay comisión pero el equipo recibe su bono.")
+
+
+def _store(ctx, period, new_plan, detail, clear=None):
+    try:
+        cg.normalize(new_plan)
+    except cg.GoalError as exc:
+        st.error(str(exc))
+        return
+    if _save(ctx, period, new_plan, detail):
+        for key in [k for k in st.session_state if str(k).startswith(f"cgoal_{period}_")]:
+            del st.session_state[key]  # las casillas toman el plan nuevo
+        if clear:
+            st.session_state[f"_gen_{clear}"] = st.session_state.get(f"_gen_{clear}", 0) + 1
+        st.rerun()

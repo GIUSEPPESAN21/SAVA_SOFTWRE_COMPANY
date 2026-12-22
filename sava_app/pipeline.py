@@ -217,7 +217,7 @@ def submit_prospect(store, user, data, today=None, diagnose=False, when=None):
         row = build_prospect_row(parameters, payload, today)
         if not (to_number(row["valor_unico_cop"]) or 0) and payload.get("producto") != "SAVA Care":
             # nunca guardar en silencio una venta en $0 porque falte la lista de precios
-            raise DataError(f"Falta el precio de lista de «{payload.get('producto')}» en Parámetros (Administración → Cargar parámetros base).")
+            raise DataError(f"Falta el precio de lista de «{payload.get('producto')}» en Parámetros (Ajustes → Cargar parámetros base).")
         errors = [m for level, m in rules.sale_issues(row, parameters, auth.is_leader(fresh_user)) if level == "error"]
         if errors:
             raise DataError(errors[0])
