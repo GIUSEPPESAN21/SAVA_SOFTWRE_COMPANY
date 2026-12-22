@@ -12,4 +12,4 @@ def test_pie_con_enlace_whatsapp_e_instagram():
     assert branding.LEMA in pie and "savasoftware.streamlit.app" in pie
     assert "https://wa.me/573222074527" in pie and "https://www.instagram.com/savasoftware" in pie
     assert pie.count('target="_blank" rel="noopener noreferrer"') == 3
-    assert "322 207 4527" in pie and "@savasoftware" in pie and "data:image/png;base64," in pie
+    assert pie.count("Da clic aquí</a>") == 2 and "data:image/png;base64," in pie

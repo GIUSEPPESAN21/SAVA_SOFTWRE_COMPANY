@@ -12,7 +12,7 @@ from html import escape
 
 import streamlit as st
 
-from sava_app.branding import CARD_BIRD_PATH, INSTAGRAM, LEMA, LOGO_WHITE_PATH, MARK_WHITE_PATH, TAGLINE, WEB, WHATSAPP, data_uri
+from sava_app.branding import CARD_LOGO_PATH, INSTAGRAM, LEMA, LOGO_WHITE_PATH, MARK_WHITE_PATH, TAGLINE, WEB, WHATSAPP, data_uri
 
 BRAND = {"blue": "#1D4ED8", "blue_dark": "#1E40AF", "soft": "#F1F4F9", "ink": "#0F172A", "dark": "#0D1117"}
 
@@ -200,10 +200,9 @@ hr { border-color:var(--line); }
 .sv-foot { position:relative; isolation:isolate; overflow:hidden; display:flex; align-items:center; justify-content:space-between; gap:1.6rem; max-width:900px; margin:3rem auto 0;
   padding:1.7rem 1.6rem 1.5rem; border-radius:22px; border:1px solid rgba(148,163,184,.28); background:var(--grafito); color:#fff; line-height:1.35; box-shadow:0 14px 34px rgba(13,17,23,.26); }
 .sv-foot::before { content:""; position:absolute; left:0; right:0; top:0; height:5px; background:linear-gradient(90deg,var(--green) 0 45%,var(--blue) 100%); }
-.sv-foot .fondo { position:absolute; z-index:-1; right:-30px; top:-10px; width:210px; opacity:.1; }
 .sv-foot .id { display:flex; align-items:center; gap:1.1rem; min-width:0; }
-.sv-foot .logo { flex:none; width:76px; height:76px; border-radius:20px; display:grid; place-items:center; background:var(--blue); box-shadow:0 0 0 2px #0D1117,0 0 0 4px var(--green); }
-.sv-foot .logo img { width:66%; }
+.sv-foot .logo { flex:none; width:168px; height:auto; }
+.sv-foot .txt { min-width:0; padding-left:1.1rem; border-left:1px solid rgba(255,255,255,.26); }
 .sv-foot b { display:block; font-size:1.6rem; font-weight:800; line-height:1.1; color:#fff; }
 .sv-foot .lema { display:block; margin-top:.3rem; font-size:.98rem; font-weight:600; color:#E2E8F0; }
 .sv-foot .web { font-size:.86rem; color:#CBD5E1 !important; text-decoration:none !important; }
@@ -212,7 +211,7 @@ hr { border-color:var(--line); }
 .sv-foot .btns small { display:block; font-size:.72rem; font-weight:700; }
 .sv-foot .btns a.wa { background:#25D366; color:#06301A !important; }
 .sv-foot .btns a.ig { background:linear-gradient(120deg,#6D28D9,#BE185D 60%,#C2410C); color:#fff !important; }
-@media (max-width:760px) { .sv-foot { flex-direction:column; align-items:stretch; max-width:420px; padding:1.5rem 1rem 1rem; gap:1rem; } .sv-foot .logo { width:64px; height:64px; }
+@media (max-width:760px) { .sv-foot { flex-direction:column; align-items:stretch; max-width:420px; padding:1.5rem 1rem 1rem; gap:1rem; } .sv-foot .id { flex-direction:column; align-items:flex-start; } .sv-foot .txt { padding-left:0; border-left:0; }
   .sv-foot b { font-size:1.35rem; } .sv-foot .btns { width:100%; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); } }
 .sv-empty { text-align:center; padding:34px 18px; border:1.5px dashed var(--line2); border-radius:var(--r-lg); background:var(--surface2); color:var(--muted); }
 .sv-empty .big { font-size:2rem; }
@@ -706,13 +705,11 @@ def footer():
 
 
 def footer_html():
-    """Tarjeta de SAVA: colibrí, nombre, lema, web y botones de WhatsApp e Instagram (misma de los programas de clientes)."""
-    ave = data_uri(CARD_BIRD_PATH)
-    celular = f"{WHATSAPP[2:5]} {WHATSAPP[5:8]} {WHATSAPP[8:]}"
+    """Tarjeta de SAVA: logo oficial en blanco, nombre, lema, web y botones de WhatsApp e Instagram (misma de los programas de clientes)."""
     return (
-        f'<div class="sv-foot"><img class="fondo" src="{ave}" alt=""><div class="id"><div class="logo"><img src="{ave}" alt="Logo de SAVA Software"></div>'
-        f'<div><b>SAVA Software</b><span class="lema">{escape(LEMA)}</span>'
+        f'<div class="sv-foot"><div class="id"><img class="logo" src="{data_uri(CARD_LOGO_PATH)}" alt="Logo de SAVA">'
+        f'<div class="txt"><b>SAVA Software</b><span class="lema">{escape(LEMA)}</span>'
         f'<a class="web" href="{WEB}" target="_blank" rel="noopener noreferrer">savasoftware.streamlit.app</a></div></div>'
-        f'<div class="btns"><a class="wa" href="https://wa.me/{WHATSAPP}" target="_blank" rel="noopener noreferrer"><small>WhatsApp</small>{celular}</a>'
-        f'<a class="ig" href="{INSTAGRAM}" target="_blank" rel="noopener noreferrer"><small>Instagram</small>@savasoftware</a></div></div>'
+        f'<div class="btns"><a class="wa" href="https://wa.me/{WHATSAPP}" target="_blank" rel="noopener noreferrer"><small>WhatsApp</small>Da clic aquí</a>'
+        f'<a class="ig" href="{INSTAGRAM}" target="_blank" rel="noopener noreferrer"><small>Instagram</small>Da clic aquí</a></div></div>'
     )
