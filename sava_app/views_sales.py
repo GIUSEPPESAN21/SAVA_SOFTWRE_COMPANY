@@ -11,7 +11,7 @@ from sava_app.views_outreach import outreach_view
 from sava_app.ui import attempt, cop, kpi_row, page_actions, period_label, view_switch, person_name, sale_label, today
 
 STAGE_COLOR = {"1. Prospecto nuevo": "#8B5CF6", "2. Contacto": "#6EA0FF", "3. Diagnóstico 30m": "#F59E0B", "4. Demo 48h y Propuesta": "#F97316",
-               "5. Cierre": "#22C55E", "6. Instalación": "#14B8A6", "7. SAVA Care": "#2563EB", "Perdido": "#64748B"}
+               "5. Cierre": "#22C55E", "6. Instalación": "#14B8A6", "7. SAVA Care": "#1D4ED8", "Perdido": "#64748B"}
 NUMBER_PREFIX = r"^[0-9]+[.]\s*"
 
 
