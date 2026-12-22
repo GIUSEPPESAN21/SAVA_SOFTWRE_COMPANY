@@ -3,7 +3,7 @@ from sava_app import branding, theme
 
 
 def test_lema_nuevo():
-    assert branding.LEMA == "SAVA lleva la tecnología a tu negocio para hacerlo crecer"
+    assert branding.LEMA == "SAVA Lleva La Tecnología A Tu Negocio Para Hacerlo Crecer"
     assert branding.TAGLINE == branding.LEMA
 
 
