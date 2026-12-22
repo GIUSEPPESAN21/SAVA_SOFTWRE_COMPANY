@@ -21,7 +21,7 @@ def load_logo():
 LOGO_WHITE_PATH = ASSET_DIRECTORY / "logo-sava-blanco.png"
 LOGO_DARK_PATH = ASSET_DIRECTORY / "logo-sava-oscuro.png"
 MARK_WHITE_PATH = ASSET_DIRECTORY / "colibri-blanco.png"
-CARD_BIRD_PATH = ASSET_DIRECTORY / "sava-colibri.png"
+CARD_LOGO_PATH = ASSET_DIRECTORY / "sava-logo-tarjeta.png"
 LEMA = "SAVA lleva la tecnología a tu negocio para hacerlo crecer"
 TAGLINE = LEMA
 WEB = "https://savasoftware.streamlit.app"
