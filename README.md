@@ -1,6 +1,6 @@
 # SAVA SOFTWARE · Espacio interno de trabajo
 
-Aplicación interna en español (Streamlit/Python), minimalista y con la marca de SAVA: **perfil maestro** para la dirección (auditoría, equipo, liquidación, cierre mensual), vista **Mi día** para cada colaborador, ventas con embudo y propuestas, tareas/Kanban, metas, calendario y documentos. Todo es determinista (sin IA generativa ni servicios de pago).
+Aplicación interna en español (Streamlit/Python), minimalista y con la marca de SAVA: **perfil maestro** para la dirección (auditoría, equipo, liquidación, cierre mensual), vista **Mi día** para cada colaborador, ventas con embudo y propuestas, tareas/Kanban, metas, calendario y documentos. Los cálculos son deterministas y no usa servicios de pago. La única IA es opcional: redacta borradores de WhatsApp con la capa gratuita de Gemini ([`docs/AGENTE_WHATSAPP.md`](docs/AGENTE_WHATSAPP.md)).
 
 > **Estado:** no está desplegada hasta que se completen los pasos de [`docs/DESPLIEGUE.md`](docs/DESPLIEGUE.md) (token, OIDC, secrets). **No se declara "lista para producción"** hasta verificar con tu configuración real: token fine-grained, OIDC con `email_verified`, y una restauración desde respaldo. Abajo se separa lo verificado de lo pendiente.
 
@@ -53,10 +53,10 @@ Automatizaciones: el asistente de **Nuevo prospecto** (3 pasos) cotiza en vivo c
 
 | Capa | Módulos | Regla |
 | --- | --- | --- |
-| Dominio (sin Streamlit) | `rules`, `payroll`, `pipeline`, `actions`, `monthly`, `insights` | Toda la lógica de negocio y las validaciones; se prueba directamente |
-| Datos y seguridad | `schema`, `data`, `auth`, `crypto`, `github_store` | Contrato v2, escrituras idempotentes, re-autorización, cifrado, sincronización |
+| Dominio (sin Streamlit) | `rules`, `payroll`, `pipeline`, `actions`, `monthly`, `insights`, `outreach` | Toda la lógica de negocio y las validaciones; se prueba directamente |
+| Datos y seguridad | `schema`, `data`, `auth`, `crypto`, `github_store` | Contrato v3, escrituras idempotentes, re-autorización, cifrado, sincronización |
 | Presentación | `views*`, `dialogs`, `tables`, `theme`, `ui` | Capa delgada: sin lógica de negocio duplicada |
-| Integraciones | `google_workspace`, `integrations` | Local primero, Google después; un fallo de Google nunca pierde lo guardado |
+| Integraciones | `google_workspace`, `integrations`, `outreach_ai` | Local primero, Google después; un fallo de Google nunca pierde lo guardado |
 
 ## Reglas de negocio (de tu Plan Comercial y los contratos CPS)
 
@@ -64,9 +64,9 @@ Los valores salen de `0_Parametros` (versión `2026.2`), no de la lógica. `sava
 
 **Verificación:** las pruebas reproducen al peso los escenarios de diciembre del Plan Comercial (Meta: comisiones $833.500, bono $441.500, reserva $685.000, queda al CEO $4.795.000; Positivo y Conservador). El total del bono se reparte **exacto** (los pesos sobrantes se asignan de forma determinista), por lo que cada persona puede diferir en $1 de la tabla del plan, que muestra valores redondeados. Es una ayuda de cálculo, **no asesoría tributaria ni laboral**: confirma con tu contador.
 
-## Datos: contrato `contrato-maestro-v2`
+## Datos: contrato `contrato-maestro-v3`
 
-13 hojas. Las 8 originales (`0_Parametros` … `7_Log_Trazabilidad`) conservan sus columnas y su orden **literalmente**; v2 solo **agrega columnas al final** y hojas nuevas al final. Un workbook v1 se reconoce y **se migra solo en el primer guardado** (idempotente, queda en la bitácora con actor `SISTEMA`; v1 sigue en el historial de Git).
+14 hojas. Las 8 originales (`0_Parametros` … `7_Log_Trazabilidad`) conservan sus columnas y su orden **literalmente**; v2 solo **agrega columnas al final** y hojas nuevas al final. v3 solo agrega la hoja `13_Prospeccion`. Un workbook v1 o v2 se reconoce y **se migra solo en el primer guardado** (idempotente, queda en la bitácora con actor `SISTEMA`; v1 sigue en el historial de Git).
 
 | Novedad v2 | Detalle |
 | --- | --- |
@@ -79,6 +79,7 @@ Los valores salen de `0_Parametros` (versión `2026.2`), no de la lógica. `sava
 | `10_Personal_Confidencial` | un JSON **cifrado** por persona |
 | `11_Cierres_Mensuales` | resumen compacto por mes + ancla de la cadena de hashes |
 | `12_Liquidaciones` | liquidación por persona y mes (Calculada/Pagada) |
+| `13_Prospeccion` (v3) | negocios visitados, autorización de datos, mensaje y respuesta por WhatsApp |
 
 Antes de operar se validan hojas, encabezados, obligatorios, IDs, unicidad, claves foráneas, vocabularios, números, fechas y rutas. El ID `SISTEMA` está reservado. Detalle en [`docs/migracion_propuesta.md`](docs/migracion_propuesta.md).
 

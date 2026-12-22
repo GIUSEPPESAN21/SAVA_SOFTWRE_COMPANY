@@ -23,7 +23,8 @@ def today_cot():
     return datetime.now(COT).date()
 
 
-SCHEMA_VERSION = "contrato-maestro-v2"
+SCHEMA_VERSION = "contrato-maestro-v3"
+SCHEMA_VERSION_V2 = "contrato-maestro-v2"
 SCHEMA_VERSION_V1 = "contrato-maestro-v1"
 
 # v1: contrato original del repositorio privado (se conserva literal para detectar y migrar).
@@ -87,8 +88,18 @@ V2_NEW_SHEETS = {
         "horas_extra_cop", "total_cop", "estado", "pagado_en", "notas",
     ],
 }
-SHEET_SCHEMAS = {name: columns + V2_ADDED_COLUMNS.get(name, []) for name, columns in CONTRACT_V1.items()}
-SHEET_SCHEMAS.update(V2_NEW_SHEETS)
+CONTRACT_V2 = {name: columns + V2_ADDED_COLUMNS.get(name, []) for name, columns in CONTRACT_V1.items()}
+CONTRACT_V2.update(V2_NEW_SHEETS)
+# v3 = v2 + una hoja nueva AL FINAL: negocios visitados a los que se les escribe por WhatsApp (ver docs/AGENTE_WHATSAPP.md).
+OUTREACH_SHEET = "13_Prospeccion"
+V3_NEW_SHEETS = {
+    OUTREACH_SHEET: [
+        "prospecto_id", "negocio_nombre", "contacto_nombre", "telefono", "ciudad", "giro", "observacion", "filtro_4",
+        "fecha_visita", "autorizacion_datos_1581", "autorizacion_medio", "autorizacion_fecha", "estado", "analisis", "mensaje",
+        "mensaje_origen", "mensajes_enviados", "ultimo_envio", "proximo_contacto", "responsable_id", "venta_id", "fecha_creacion",
+    ],
+}
+SHEET_SCHEMAS = {**CONTRACT_V2, **V3_NEW_SHEETS}
 SYSTEM_USER_ID = "SISTEMA"  # actor de tareas automáticas (cierre mensual por GitHub Actions)
 
 # Vocabularios controlados. Los de reuniones y roles provienen de la vista previa interactiva.
@@ -126,6 +137,7 @@ COMMISSIONABLE_CONCEPTS = ("Licencia", "Entrada suscripción", "Desarrollo a la 
 ONE_TIME_CONCEPTS = tuple(c for c in PAYMENT_CONCEPTS + LEGACY_PAYMENT_CONCEPTS if c != "SAVA Care")
 META_INDICATORS = ("Contactos", "Diagnósticos", "Propuestas", "Cierres", "Publicaciones", "Entregables", "Ventas (COP)")
 LIQUIDATION_STATES = ("Calculada", "Pagada")
+OUTREACH_STATES = ("Por escribir", "Enviado", "Respondió", "Interesado", "En el embudo", "Sin respuesta", "No contactar")
 SALE_PRODUCTS = ("SAVA Stock (Licencia)", "SAVA Stock (Suscripción)", "SAVA Setup", "SAVA Care", "SAVA Basic", "SAVA NFC")
 SEGMENTS = ("Pyme (<=10 empleados)", "Empresa (>10 empleados)")
 # Para contar los cierres del mes cuenta cada PROGRAMA vendido; Setup, NFC y Care solos no suman.
@@ -235,6 +247,11 @@ _ID_COLUMNS.update({
     "11_Cierres_Mensuales": ("cerrado_por_id",),
     "12_Liquidaciones": ("liq_id", "user_id"),
 })
+_REQUIRED[OUTREACH_SHEET] = ("prospecto_id", "negocio_nombre", "giro", "estado", "responsable_id")
+_UNIQUE[OUTREACH_SHEET] = ("prospecto_id", "telefono")
+_ID_COLUMNS[OUTREACH_SHEET] = ("prospecto_id", "responsable_id", "venta_id")
+_BOOLEAN_COLUMNS[OUTREACH_SHEET] = ("autorizacion_datos_1581",)
+_NUMBER_COLUMNS[OUTREACH_SHEET] = ("mensajes_enviados",)
 _NUMBER_COLUMNS["1_Usuarios"] = ("horas_mes_base", "honorarios_mes_cop")
 _NUMBER_COLUMNS.update({
     "8_Pagos": ("monto_cop",),
@@ -251,7 +268,10 @@ _DATE_COLUMNS.update({
     "10_Personal_Confidencial": ("actualizado_en",), "11_Cierres_Mensuales": ("cerrado_en",),
     "12_Liquidaciones": ("pagado_en",),
 })
+_DATE_COLUMNS[OUTREACH_SHEET] = ("fecha_visita", "autorizacion_fecha", "ultimo_envio", "proximo_contacto", "fecha_creacion")
 _FOREIGN_KEYS = _FOREIGN_KEYS + (
+    (OUTREACH_SHEET, "responsable_id", "1_Usuarios", "user_id"),
+    (OUTREACH_SHEET, "venta_id", "2_Clientes_Ventas", "venta_id"),
     ("2_Clientes_Ventas", "vendedor_id", "1_Usuarios", "user_id"),
     ("2_Clientes_Ventas", "covendedor_id", "1_Usuarios", "user_id"),
     ("8_Pagos", "venta_id", "2_Clientes_Ventas", "venta_id"),
@@ -458,8 +478,10 @@ def compare_headers(workbook, schemas=None):
 
 
 def detect_version(workbook):
-    """'v2', 'v1' o None según los encabezados exactos del workbook."""
+    """'v3', 'v2', 'v1' o None según los encabezados exactos del workbook."""
     if not compare_headers(workbook):
+        return "v3"
+    if not compare_headers(workbook, CONTRACT_V2):
         return "v2"
     if not compare_headers(workbook, CONTRACT_V1):
         return "v1"
@@ -467,12 +489,12 @@ def detect_version(workbook):
 
 
 def upgrade_to_current(workbook):
-    """v1 -> v2 sin perder datos: añade columnas al final (vacías) y hojas nuevas (vacías).
-    Idempotente: un workbook v2 se devuelve igual. Lanza ValueError si no es v1 ni v2."""
+    """v1 o v2 -> v3 sin perder datos: añade columnas al final (vacías) y hojas nuevas (vacías).
+    Idempotente: un workbook v3 se devuelve igual. Lanza ValueError si no es v1, v2 ni v3."""
     version = detect_version(workbook)
-    if version == "v2":
+    if version == "v3":
         return dict(workbook), False
-    if version != "v1":
+    if version not in ("v1", "v2"):
         raise ValueError("; ".join(compare_headers(workbook)))
     upgraded = {}
     for name, columns in SHEET_SCHEMAS.items():
@@ -621,6 +643,12 @@ def _validate_vocabularies(workbook):
             raise ValueError(f"9_Metas: indicador no reconocido para {text(row['meta_id'])}.")
         if not _PERIOD.fullmatch(text(row["periodo"])):
             raise ValueError(f"9_Metas: periodo debe ser AAAA-MM ({text(row['meta_id'])}).")
+    for _, row in workbook[OUTREACH_SHEET].iterrows():
+        prospect_id = text(row["prospecto_id"])
+        if text(row["estado"]) not in OUTREACH_STATES:
+            raise ValueError(f"{OUTREACH_SHEET}: estado no reconocido para {prospect_id}.")
+        if text(row["telefono"]) and not truthy(row["autorizacion_datos_1581"]):
+            raise ValueError(f"{OUTREACH_SHEET}: {prospect_id} tiene teléfono sin autorización de datos (Ley 1581).")
     for sheet, key in (("11_Cierres_Mensuales", "periodo"), ("12_Liquidaciones", "liq_id")):
         for _, row in workbook[sheet].iterrows():
             if not _PERIOD.fullmatch(text(row["periodo"])):

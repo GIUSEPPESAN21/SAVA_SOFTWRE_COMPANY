@@ -22,6 +22,8 @@ import urllib.request
 from sava_app.schema import (
     SCHEMA_VERSION,
     SCHEMA_VERSION_V1,
+    SCHEMA_VERSION_V2,
+    detect_version,
     frames_equal,
     is_safe_repo_path,
     load_workbook_bytes,
@@ -53,10 +55,10 @@ class StoreError(RuntimeError):
 
 
 class WorkbookData(dict):
-    def __init__(self, sheets, sha, legacy=False, etag=None):
+    def __init__(self, sheets, sha, legacy="", etag=None):
         super().__init__(sheets)
         self.sha = sha
-        self.legacy = legacy  # True si el archivo remoto está en v1 y se actualizó en memoria
+        self.legacy = legacy  # versión anterior ("contrato-maestro-v1"/"v2") si el archivo remoto se actualizó en memoria; "" si está al día
         self.etag = etag  # ETag de la respuesta de GitHub: permite preguntar «¿cambió?» sin volver a descargarlo
 
 
@@ -231,7 +233,9 @@ class GitHubWorkbookStore:
         except (KeyError, ValueError) as exc:
             raise StoreError(f"El archivo remoto está dañado o tiene un formato no válido ({type(exc).__name__}).") from None
         try:
-            upgraded, legacy = upgrade_to_current(load_workbook_bytes(content))
+            raw = load_workbook_bytes(content)
+            upgraded, changed = upgrade_to_current(raw)
+            legacy = {"v1": SCHEMA_VERSION_V1, "v2": SCHEMA_VERSION_V2}[detect_version(raw)] if changed else ""
             return WorkbookData(upgraded, sha, legacy=legacy, etag=meta.get("etag"))
         except ValueError as exc:
             raise StoreError(f"El workbook remoto está dañado o tiene un formato no válido: {exc}", schema=True) from None
@@ -261,9 +265,9 @@ class GitHubWorkbookStore:
             loaded = hint if hint is not None else self.load()
             baseline = {name: frame.copy() for name, frame in loaded.items()}
             sheets = {name: frame.copy() for name, frame in loaded.items()}
-            if loaded.legacy:  # el primer guardado persiste la migración v1 -> v2 y la deja en la bitácora
+            if loaded.legacy:  # el primer guardado persiste la migración a la versión vigente y la deja en la bitácora
                 from sava_app.data import migration_audit
-                migration_audit(sheets, SCHEMA_VERSION_V1, SCHEMA_VERSION)
+                migration_audit(sheets, loaded.legacy, SCHEMA_VERSION)
             sheets = mutator(sheets)
             try:
                 validate_workbook(sheets)

@@ -6,6 +6,7 @@ import streamlit as st
 from sava_app import actions, auth, catalog, dialogs, editors, integrations, ledger, pipeline, rules, tables, theme
 from sava_app.proposals import build_proposal, proposal_lines
 from sava_app.schema import CLOSED_STAGES, PAYMENT_CONCEPTS, SALE_STAGES, text, to_number
+from sava_app.views_outreach import outreach_view
 from sava_app.ui import attempt, cop, kpi_row, page_actions, period_label, view_switch, person_name, sale_label, today
 
 STAGE_COLOR = {"1. Prospecto nuevo": "#8B5CF6", "2. Contacto": "#6EA0FF", "3. Diagnóstico 30m": "#F59E0B", "4. Demo 48h y Propuesta": "#F97316",
@@ -30,7 +31,7 @@ def sales_view(ctx):
         dialogs.prospect_wizard(ctx)
     if clicks.get("sv_pay"):
         dialogs.payment_dialog(ctx)
-    views = (["Caja y dinero"] if leader else []) + ["Tablero comercial", "Tabla", "Productos y precios", "Propuestas"] + \
+    views = (["Caja y dinero"] if leader else []) + ["Tablero comercial", "WhatsApp", "Tabla", "Productos y precios", "Propuestas"] + \
         (["Pagos recibidos"] if leader else [])
     view = view_switch(views, "sv_view")
     if view == "Caja y dinero":
@@ -39,6 +40,8 @@ def sales_view(ctx):
         if leader and st.button(":material/person_add: Nuevo prospecto", key="sv_new_board"):
             dialogs.prospect_wizard(ctx)
         _board(ctx, sales)
+    if view == "WhatsApp":
+        outreach_view(ctx)
     if view == "Tabla":
         _table(ctx, sales)
     if view == "Productos y precios":
