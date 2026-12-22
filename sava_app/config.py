@@ -40,6 +40,10 @@ server_metadata_url = "https://accounts.google.com/.well-known/openid-configurat
 client_id = "CLIENT_ID_OAUTH"
 client_secret = "CLIENT_SECRET_OAUTH"
 refresh_token = "REFRESH_TOKEN"
+
+# Opcional (agente de WhatsApp con IA, nivel gratuito de Google AI Studio):
+[gemini]
+api_key = "CLAVE_DE_AI_STUDIO"
 """
 
 
@@ -54,6 +58,7 @@ class AppConfig:
     google_issue: str = ""  # por qué Google está desactivado (si estaba parcialmente configurado)
     data_key: str = ""  # vacío = datos confidenciales del personal desactivados
     previous_keys: tuple = ()  # claves anteriores (rotación): solo para descifrar
+    gemini: dict = field(default_factory=dict)  # vacío = los mensajes salen de las plantillas, sin IA
 
 
 def _read(secrets, section):
@@ -156,5 +161,11 @@ def load_config(secrets):
         else:
             missing = [key for key, value in values.items() if not value]
             google_issue = f"[google]: faltan o son inválidas {missing}; la integración de Google está desactivada."
+    gemini = {}
+    gemini_section, gemini_state = _read(secrets, "gemini")
+    if gemini_state == "ok":
+        key, model = _string(gemini_section, "api_key")[0], _string(gemini_section, "model")[0]
+        if key:
+            gemini = {"api_key": key, **({"model": model} if model else {})}
     return AppConfig(token, repository, branch, path, admin_email.lower(), google, google_issue,
-                     data_key, previous), []
+                     data_key, previous, gemini), []

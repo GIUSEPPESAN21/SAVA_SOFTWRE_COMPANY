@@ -27,3 +27,9 @@ Las columnas y el orden de las 8 hojas originales **no se tocan**: v2 solo agreg
 
 - Registro de **co-cerradores con porcentajes distintos** (hoy: partes iguales, como dice el contrato).
 - Cobro de SAVA Care como suscripciones con calendario de cuotas automático (hoy: cada pago se registra a mano).
+
+## v2 → v3: prospección por WhatsApp
+
+- Agrega **una hoja al final**, `13_Prospeccion`. Ninguna hoja ni columna anterior cambia.
+- El primer guardado la crea y deja la fila `migrar esquema` en la bitácora.
+- **Reversión:** el código anterior rechaza un libro v3. Si se revierte después del primer guardado, hay que restaurar también el commit anterior del Excel en la rama de datos.

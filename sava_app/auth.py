@@ -14,6 +14,7 @@ import pandas as pd
 from sava_app.schema import (
     CLIENT_EVENT_TYPES,
     DOC_TEMPLATE,
+    OUTREACH_SHEET,
     ROLE_LEADER,
     TEAM_EVENT_TYPES,
     filter_rows,
@@ -189,6 +190,8 @@ def scope_workbook(workbook, user):
     personal = personal[personal["user_id"].map(text) == uid].copy()
     liquidations = workbook["12_Liquidaciones"]
     liquidations = liquidations[liquidations["user_id"].map(text) == uid].copy()
+    outreach = workbook[OUTREACH_SHEET]
+    outreach = outreach[outreach["responsable_id"].map(text) == uid].copy()  # solo los negocios que visitó esa persona
     return {
         "0_Parametros": params,
         "1_Usuarios": directory,
@@ -203,6 +206,7 @@ def scope_workbook(workbook, user):
         "10_Personal_Confidencial": personal,
         "11_Cierres_Mensuales": pd.DataFrame(columns=workbook["11_Cierres_Mensuales"].columns),
         "12_Liquidaciones": liquidations,
+        OUTREACH_SHEET: outreach,
     }
 
 
@@ -358,6 +362,17 @@ def check_edit_sale(sheets, user, sale_id, changes):
     forbidden = {"vendedor_id", "covendedor_id", "monto_recaudado_cop", "fecha_cierre", "orden_cierre_mes", "valor_unico_cop", "valor_mensual_cop"}
     if forbidden & set(changes):
         raise AccessError("Ese dato solo lo modifica una persona líder.")
+
+
+def check_outreach(sheets, user, prospect_id):
+    """Fila fresca del negocio visitado; cada persona solo trabaja los suyos y la dirección, todos."""
+    rows = sheets[OUTREACH_SHEET]
+    match = rows[rows["prospecto_id"].map(text) == prospect_id]
+    if match.empty:
+        raise AccessError("Ese negocio ya no está en la lista.")
+    if not is_leader(user) and text(match.iloc[0]["responsable_id"]) != user["id"]:
+        raise AccessError("Solo puedes trabajar los negocios registrados a tu nombre.")
+    return match.iloc[0]
 
 
 def check_register_payment(user):

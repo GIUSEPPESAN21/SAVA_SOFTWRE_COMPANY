@@ -1,5 +1,16 @@
 # Cambios
 
+## 2026-12-22 · WhatsApp para los negocios visitados
+
+- **Ventas → WhatsApp**: registro de negocios visitados (uno a uno o pegando una lista), mensaje por actividad que abre con
+  SAVA NFC y sigue con inventario, y botón que abre WhatsApp con el texto escrito. La persona revisa y envía.
+- **IA opcional y gratuita**: con `[gemini] api_key` en Secrets, Gemini personaliza el borrador. No recibe nombre del negocio,
+  contacto ni teléfono. Sin clave o sin cupo se usa la plantilla.
+- **Reglas en el dominio**: sin autorización no se guarda el teléfono; horario de la Ley 2300; máximo dos mensajes sin
+  respuesta; «No escribir más» es definitivo; ningún mensaje lleva precios.
+- **Resultados** por actividad y paso al embudo con precio de lista y diagnóstico agendado.
+- El libro pasa a `contrato-maestro-v3` (hoja nueva `13_Prospeccion`) en el primer guardado.
+
 ## 2026-12-12 · Metas con ritmo, guardado más rápido y un arreglo de datos
 
 - **Metas con ritmo**: cada meta muestra si va *Cumplida*, *En ritmo*, *En riesgo*, *Atrasada* o *Por empezar*, cuánto

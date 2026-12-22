@@ -9,7 +9,7 @@ from sava_app import rules
 from sava_app.data import append_audit, new_id
 from sava_app.github_store import SaveResult, WorkbookData
 from sava_app.insights import current_period
-from sava_app.schema import SHEET_SCHEMAS, create_empty_workbook, load_workbook_bytes, validate_workbook
+from sava_app.schema import OUTREACH_SHEET, SHEET_SCHEMAS, create_empty_workbook, load_workbook_bytes, validate_workbook
 
 DEMO_TEAM = (
     ("USR-D01", "Colaboradora Demo 1", "Ventas a pymes (<=10)", "SAVA-CPS-DEMO-001"),
@@ -90,6 +90,17 @@ def build_demo_workbook(period=None):
         {"meta_id": "M-D2", "user_id": "USR-D01", "periodo": period, "indicador": "Cierres", "objetivo": 1},
         {"meta_id": "M-D3", "user_id": "USR-D03", "periodo": period, "indicador": "Publicaciones", "objetivo": 8, "logrado": 5},
         {"meta_id": "M-D4", "user_id": "USR-D02", "periodo": period, "indicador": "Ventas (COP)", "objetivo": 4000000}])
+    wb[OUTREACH_SHEET] = _frame(OUTREACH_SHEET, [
+        {"prospecto_id": f"PRW-D{n}", "negocio_nombre": name, "contacto_nombre": contact, "telefono": phone, "ciudad": city, "giro": trade,
+         "observacion": note, "filtro_4": answers, "fecha_visita": f"{period}-14", "autorizacion_datos_1581": bool(phone),
+         "autorizacion_medio": "De palabra, en la visita" if phone else "", "autorizacion_fecha": f"{period}-14" if phone else "", "estado": state,
+         "mensajes_enviados": sent, "ultimo_envio": f"{period}-15T10:00:00-05:00" if sent else "", "responsable_id": owner, "fecha_creacion": f"{period}-14"}
+        for n, (name, contact, phone, city, trade, note, answers, state, sent, owner) in enumerate((
+            ("Ferretería Ficticia", "Contacto Demo", "3000000101", "Buga", "Ferretería", "Dicta la llave y anota ventas en cuaderno.", "SSSS", "Por escribir", 0, "USR-D00"),
+            ("Barbería Ficticia", "", "3000000102", "Tuluá", "Barbería y belleza", "Agenda las citas de memoria.", "NSS-", "Por escribir", 0, "USR-D01"),
+            ("Cafetería Ficticia", "", "3000000103", "Buga", "Cafetería y panadería", "", "", "Respondió", 1, "USR-D00"),
+            ("Droguería Ficticia", "", "3000000104", "Buga", "Droguería", "", "SSS-", "Interesado", 1, "USR-D01"),
+            ("Papelería Ficticia", "", "", "Buga", "Papelería y miscelánea", "Falta pedir autorización.", "", "Por escribir", 0, "USR-D00")), start=1)])
     for index in range(1, 5):  # algo de bitácora para la auditoría
         append_audit_demo(wb, index, period)
     validate_workbook(wb)

@@ -63,7 +63,7 @@ def run(argv, store=None, out=print):
             workbook = store.load()
             validate_workbook(workbook)
             ok, verified, message = verify_log_chain(workbook)
-            out(f"Contrato v2 válido. Bitácora: {message} Filas verificadas: {verified}. Migración pendiente: {workbook.legacy}.")
+            out(f"Contrato válido. Bitácora: {message} Filas verificadas: {verified}. Migración pendiente: {workbook.legacy or 'no'}.")
             return 0 if ok else 2
         elif args.command == "close":
             return _close(store, args.period, args.dry_run, out)

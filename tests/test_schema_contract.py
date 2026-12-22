@@ -5,7 +5,7 @@ from pathlib import Path
 import pandas as pd
 
 from sava_app.schema import (
-    CONTRACT_V1, SHEET_SCHEMAS, V2_ADDED_COLUMNS, V2_NEW_SHEETS, compare_headers, create_empty_workbook,
+    CONTRACT_V1, CONTRACT_V2, OUTREACH_SHEET, SHEET_SCHEMAS, V2_ADDED_COLUMNS, V2_NEW_SHEETS, V3_NEW_SHEETS, compare_headers, create_empty_workbook,
     detect_version, is_safe_repo_path, load_workbook_bytes, serialize_workbook, upgrade_to_current,
     validate_workbook, workbook_warnings,
 )
@@ -45,24 +45,35 @@ class ContractTests(unittest.TestCase):
         for sheet, columns in MASTER_CONTRACT.items():
             self.assertEqual(SHEET_SCHEMAS[sheet][:len(columns)], columns, sheet)
             self.assertEqual(SHEET_SCHEMAS[sheet][len(columns):], V2_ADDED_COLUMNS.get(sheet, []), sheet)
-        self.assertEqual(list(SHEET_SCHEMAS)[8:], list(V2_NEW_SHEETS))
+        self.assertEqual(list(SHEET_SCHEMAS)[8:], list(V2_NEW_SHEETS) + list(V3_NEW_SHEETS))
 
     def test_vendedor_id_exists_only_from_v2_at_the_end(self):
         self.assertNotIn("vendedor_id", CONTRACT_V1["2_Clientes_Ventas"])
         self.assertEqual(SHEET_SCHEMAS["2_Clientes_Ventas"][-2:], ["vendedor_id", "covendedor_id"])
 
-    def test_v1_workbook_upgrades_to_v2_without_losing_data_and_is_idempotent(self):
+    def test_v1_workbook_upgrades_to_current_without_losing_data_and_is_idempotent(self):
         v1 = {n: pd.DataFrame(columns=c) for n, c in CONTRACT_V1.items()}
         v1["0_Parametros"] = pd.DataFrame([{"clave": "k", "valor": "v", "descripcion": "d"}])
         self.assertEqual(detect_version(v1), "v1")
         upgraded, changed = upgrade_to_current(v1)
         self.assertTrue(changed)
-        self.assertEqual(detect_version(upgraded), "v2")
+        self.assertEqual(detect_version(upgraded), "v3")
         validate_workbook(upgraded)
         self.assertEqual(upgraded["0_Parametros"].loc[0, "valor"], "v")
         again, changed_again = upgrade_to_current(upgraded)
         self.assertFalse(changed_again)
         self.assertEqual(list(again), list(SHEET_SCHEMAS))
+
+    def test_v2_workbook_gains_only_the_outreach_sheet_and_keeps_every_row(self):
+        v2 = {n: f for n, f in sample_workbook().items() if n in CONTRACT_V2}
+        self.assertEqual(detect_version(v2), "v2")
+        upgraded, changed = upgrade_to_current(v2)
+        self.assertTrue(changed)
+        validate_workbook(upgraded)
+        self.assertEqual(set(upgraded) - set(v2), {OUTREACH_SHEET})
+        self.assertEqual(len(upgraded[OUTREACH_SHEET]), 0)
+        for name, frame in v2.items():
+            self.assertEqual(len(upgraded[name]), len(frame), name)
 
     def test_unknown_layouts_are_not_upgraded(self):
         with self.assertRaises(ValueError):
@@ -83,7 +94,7 @@ class ContractTests(unittest.TestCase):
         fixture = Path(__file__).parent / "fixtures" / "contrato_headers_workbook_real.json"
         real = json.loads(fixture.read_text(encoding="utf-8"))
         self.assertEqual(real, MASTER_CONTRACT)
-        # El workbook real (v1) se reconoce y se actualiza a v2 sin pérdida.
+        # El workbook real (v1) se reconoce y se actualiza a la versión vigente sin pérdida.
         frames = {name: pd.DataFrame(columns=columns) for name, columns in real.items()}
         self.assertEqual(detect_version(frames), "v1")
         upgraded, changed = upgrade_to_current(frames)
