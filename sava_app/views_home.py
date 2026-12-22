@@ -7,7 +7,7 @@ import streamlit as st
 from sava_app import editors, agenda, auth, dialogs, insights, ledger, rules, tables, theme
 from sava_app import goals as goal_rules
 from sava_app.schema import COT, text, to_number
-from sava_app.ui import view_switch, cop, kpi_row, long_date, person_name, today
+from sava_app.ui import view_switch, cop, kpi_row, long_date, today
 
 
 def greeting(user):
@@ -20,7 +20,7 @@ def quick_actions(ctx):
     """Lo que más se hace, a un clic."""
     leader = auth.is_leader(ctx.user)
     specs = [(":material/point_of_sale: Nueva venta", "qa_sale", dialogs.sale_dialog)] if leader else []
-    specs += [(":material/person_add: Nuevo prospecto", "qa_prospect", dialogs.prospect_wizard), (":material/add_task: Nueva tarea o reunión", "qa_task", dialogs.activity_dialog)]
+    specs += [(":material/person_add: Nuevo prospecto", "qa_prospect", dialogs.prospect_wizard)]
     specs += [(":material/payments: Registrar pago", "qa_pay", dialogs.payment_dialog)] if leader else []
     slots = st.container(key="quickacts").columns(len(specs), gap="small")
     for n, (slot, (label, key, dialog)) in enumerate(zip(slots, specs)):
@@ -33,19 +33,6 @@ def _funnel(ctx):
     rows = [(stage, reached, pct, theme.TONES[tables.STAGE_TONES.get(stage, "info")][3]) for stage, reached, pct in insights.conversion(counts)]
     st.markdown(theme.funnel_html(rows), unsafe_allow_html=True)
     st.caption("Cuántas ventas llegaron a cada etapa (o más lejos) y qué porcentaje pasó desde la etapa anterior.")
-
-
-def _team(ctx, parameters):
-    """Una sola tabla del equipo: tareas, avance y horas del mes."""
-    data = ctx.data
-    hours = {r["Persona"]: r for r in rules.hours_usage(data["3_Tareas"], data["1_Usuarios"], parameters, today().strftime("%Y-%m"))}
-    rows = []
-    for r in rules.personal_progress(data["3_Tareas"], data["1_Usuarios"]):
-        used = hours.get(r["Persona"], {})
-        rows.append(r | {"horas": f"{used.get('Horas del mes', 0):g} de {used.get('Horas base', 0):g} h" if used.get("Horas base") else f"{used.get('Horas del mes', 0):g} h"})
-    tables.rich_table([{"key": "Persona", "label": "Persona", "kind": "person"}, {"key": "Tareas", "label": "Tareas", "kind": "number"},
-                       {"key": "Abiertas", "label": "Abiertas", "kind": "number"}, {"key": "Avance promedio", "label": "Avance", "kind": "progress"},
-                       {"key": "horas", "label": "Horas del mes"}], rows, empty=("Aún no hay tareas asignadas", ""), icon="task_alt")
 
 
 def command_center(ctx):
@@ -103,8 +90,6 @@ def command_center(ctx):
     theme.section("Metas del equipo")
     _goal_focus(live.get("metas", []))
     editors.goals_editor(ctx, live.get("metas", []), "goals_home")
-    theme.section("Equipo")
-    _team(ctx, parameters)
 
 
 def _goal_focus(goals, mine=False):
@@ -123,14 +108,8 @@ def my_day(ctx):
     data, user, live = ctx.data, ctx.user, ctx.live
     theme.hero(greeting(user), (long_date(today()), user.get("area") or "Equipo SAVA"))
     quick_actions(ctx)
-    overdue, due_today, upcoming = insights.tasks_due(data["3_Tareas"], user["id"], today())
     own_row = (live.get("liquidacion") or {}).get("filas", [])
-    kpi_row([
-        ("Vencidas", len(overdue), None), ("Para hoy", len(due_today), None), ("Próximos 7 días", len(upcoming), None),
-        ("Mi pago estimado del mes", cop(own_row[0]["total_cop"]) if own_row else "—", None),
-    ])
-    if overdue:
-        theme.alert_card("error" if len(overdue) >= 3 else "warning", f"Tienes {len(overdue)} {'tarea vencida' if len(overdue) == 1 else 'tareas vencidas'}", "Márcalas o cámbiales la fecha en Tareas y agenda.")
+    kpi_row([("Mi pago estimado del mes", cop(own_row[0]["total_cop"]) if own_row else "—", None)])
     theme.alert_card("info", "Tu comisión: 10 % de cada programa o Setup que vendas, más 5 % de bono por todo lo que venda el equipo "
                      "y tu parte del 50 % de cada SAVA NFC. El detalle está en Mi cuenta.")
     badges = insights.achievements(data, user["id"], live["periodo"], today())
@@ -138,18 +117,6 @@ def my_day(ctx):
         st.markdown("  ".join(f"**{insights.BADGES[k][0]}** ({v})" for k, v in badges.items()))
     left, right = st.columns([3, 2])
     with left:
-        for label, rows in (("Vencidas", overdue), ("Para hoy", due_today), ("Próximos 7 días", upcoming)):
-            if rows:
-                theme.section(label, f"{len(rows)} {'tarea' if len(rows) == 1 else 'tareas'}")
-                tables.rich_table([{"key": "t", "label": "Tarea", "kind": "stack", "width": "46%"},
-                                   {"key": "v", "label": "Vence", "kind": "due", "width": "16%"},
-                                   {"key": "p", "label": "Prioridad", "kind": "pill", "tones": theme.PRIORITY_TONES, "width": "18%"},
-                                   {"key": "e", "label": "Etapa", "kind": "pill", "tones": theme.STATE_TONES, "width": "20%"}],
-                                  [{"t": text(t["titulo"]), "v": text(t["fecha_limite"]), "p": text(t["prioridad"]), "e": text(t["estado"]),
-                                    "estado": text(t["estado"]), "late": label == "Vencidas", "due_today": label == "Para hoy"} for t in rows])
-        if not (overdue or due_today or upcoming):
-            theme.section("Mis tareas", "próximos 7 días")
-            theme.empty_state("Sin tareas pendientes", "Disfruta el día o crea una tarea con «Nueva tarea o reunión».", "task_alt")
         goals = live.get("metas", [])
         if goals:
             theme.section("Mis metas del mes", "ritmo calculado con los días hábiles que quedan")
@@ -160,13 +127,13 @@ def my_day(ctx):
 
 
 def _upcoming(ctx, days=7, title="Próximos eventos"):
-    """Agenda compacta de los próximos días: reuniones, vencimientos de tareas y cierres que la persona puede ver."""
+    """Agenda compacta de los próximos días: lo registrado en Ventas que la persona puede ver."""
     theme.section(title)
     start = today()
     items = agenda.collect_items(ctx.data, start, start + timedelta(days=days), today=start)
-    st.markdown(agenda.agenda_html(items[:8], start, "No hay reuniones ni vencimientos próximos."), unsafe_allow_html=True)
+    st.markdown(agenda.agenda_html(items[:8], start, "No hay nada en los próximos días."), unsafe_allow_html=True)
     if len(items) > 8:
-        st.caption(f"+{len(items) - 8} más en Tareas y agenda.")
+        st.caption(f"+{len(items) - 8} más en Calendario.")
 
 
 def search_results(ctx, query):
@@ -180,7 +147,6 @@ def search_results(ctx, query):
         rows = [r for _, r in frame.iterrows() if any(needle in text(r[c]).lower() for c in columns)]
         if rows:
             found[label] = rows
-    hits(data["3_Tareas"], ["titulo", "descripcion"], "Tareas")
     hits(data["2_Clientes_Ventas"], ["empresa_nombre", "ciudad"] + (["contacto_nombre"] if auth.is_leader(ctx.user) else []), "Ventas")
     hits(data["4_Documentos_Venta"], ["nombre_archivo", "tipo_documento"], "Documentos")
     hits(data["6_Calendario_Eventos"], ["titulo"], "Reuniones")
@@ -195,9 +161,7 @@ def render_search(ctx, query):
         for label, rows in results.items():
             st.markdown(f"**{label}**")
             for row in rows[:8]:
-                if label == "Tareas":
-                    st.write(f"• {text(row['titulo'])} — {text(row['estado'])} · {person_name(ctx.data['1_Usuarios'], row['asignado_a_id'])}")
-                elif label == "Ventas":
+                if label == "Ventas":
                     st.write(f"• {text(row['empresa_nombre'])} — {text(row['etapa_embudo'])}")
                 elif label == "Documentos":
                     st.write(f"• {text(row['nombre_archivo'])} ({text(row['tipo_documento'])})")

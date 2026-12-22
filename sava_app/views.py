@@ -1,6 +1,6 @@
 """Shell de la aplicación: navegación por rol, documentos y datos propios.
 
-Las secciones grandes viven en ``views_home`` (inicio y buscador), ``views_sales`` (ventas), ``views_agenda`` (tareas y reuniones) y
+Las secciones grandes viven en ``views_home`` (inicio y buscador), ``views_sales`` (ventas), ``views_calendar`` (calendario) y
 ``views_master`` (perfil maestro: auditoría, equipo, liquidación, administración).
 """
 import re
@@ -21,15 +21,15 @@ from sava_app.schema import (
 from sava_app.ui import (
     Context, attempt, authorize_fresh, cop, form_key, kpi_row, pending_id, view_switch, sale_label, today,
 )
-from sava_app.views_agenda import agenda_view
+from sava_app.views_calendar import calendar_view
 from sava_app.views_home import command_center, my_day, render_search
 from sava_app.views_master import admin_view, audit_view, payroll_view, team_view
 from sava_app.views_sales import sales_view
 
 __all__ = ["Context", "render_app"]
 
-SECTIONS_EMPLOYEE = ["Mi día", "Ventas y clientes", "Tareas y agenda", "Documentos", "Mi cuenta"]
-SECTIONS_LEADER = ["Centro de mando", "Ventas y clientes", "Tareas y agenda", "Documentos", "Liquidación", "Equipo", "Administración"]
+SECTIONS_EMPLOYEE = ["Mi día", "Ventas y clientes", "Calendario", "Documentos", "Mi cuenta"]
+SECTIONS_LEADER = ["Centro de mando", "Ventas y clientes", "Calendario", "Documentos", "Liquidación", "Equipo", "Administración"]
 # nombre corto en el menú y en el encabezado (la clave interna no cambia)
 SHORT = {"Centro de mando": "Inicio", "Mi día": "Inicio", "Ventas y clientes": "Ventas",
          "Liquidación": "Finanzas", "Administración": "Ajustes"}
@@ -41,7 +41,7 @@ EDITABLE_EXTENSIONS = (".txt", ".md")
 NAV = {
     "Centro de mando": ("space_dashboard", "🧭", "Dirección", "Todo el negocio de un vistazo"),
     "Mi día": ("today", "☀️", "Mi espacio", "Lo que importa hoy"),
-    "Tareas y agenda": ("task_alt", "✅", "Trabajo", "Tareas, reuniones, calendario y metas"),
+    "Calendario": ("calendar_month", "📅", "Trabajo", "Todo lo de Ventas, por mes, semana o día"),
     "Ventas y clientes": ("storefront", "🤝", "Comercial", "Clientes, WhatsApp y dinero"),
     "Documentos": ("folder_open", "📁", "Archivos", "Word y Excel con editor dentro de la app"),
     "Liquidación": ("payments", "💰", "Finanzas", "Honorarios, comisiones y reparto"),
@@ -86,7 +86,7 @@ def render_app(ctx, refresh):
     if query.strip():
         render_search(ctx, query)
     {
-        "Centro de mando": command_center, "Mi día": my_day, "Tareas y agenda": agenda_view,
+        "Centro de mando": command_center, "Mi día": my_day, "Calendario": calendar_view,
         "Ventas y clientes": sales_view, "Documentos": documents_view,
         "Liquidación": payroll_view, "Mi liquidación": my_payroll_view, "Equipo": team_view,
         "Auditoría": audit_view, "Administración": admin_view, "Mis datos": my_data_view, "Mi cuenta": my_account_view,

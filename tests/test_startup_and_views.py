@@ -211,7 +211,7 @@ def rendered_text(app):
 
 # Secciones que ahora viven dentro de otra (menú más corto): sección -> (sección nueva, vista elegida)
 MOVED = {"Auditoría": ("Administración", {"adm_view": "Auditoría"}), "Mis datos": ("Mi cuenta", {"acct_view": "Mis datos"}),
-         "Mi liquidación": ("Mi cuenta", {"acct_view": "Mi pago"}), "Calendario": ("Tareas y agenda", {"ag_view": "Calendario"})}
+         "Mi liquidación": ("Mi cuenta", {"acct_view": "Mi pago"})}
 
 
 def resolve_section(section, views):
@@ -220,8 +220,8 @@ def resolve_section(section, views):
 
 
 class ViewSmokeTests(unittest.TestCase):
-    SECTIONS_EMPLOYEE = ("Mi día", "Ventas y clientes", "Tareas y agenda", "Documentos", "Mi cuenta")
-    SECTIONS_LEADER = ("Centro de mando", "Ventas y clientes", "Tareas y agenda", "Documentos", "Liquidación", "Equipo", "Administración")
+    SECTIONS_EMPLOYEE = ("Mi día", "Ventas y clientes", "Calendario", "Documentos", "Mi cuenta")
+    SECTIONS_LEADER = ("Centro de mando", "Ventas y clientes", "Calendario", "Documentos", "Liquidación", "Equipo", "Administración")
 
     def open_section(self, role, section, views=None):
         section, views = resolve_section(section, views)
@@ -258,10 +258,6 @@ class ViewSmokeTests(unittest.TestCase):
         self.assertNotIn("$2b$12$hashdeprueba", admin)
         self.assertIn("password_hash", admin)  # aviso de diagnóstico: la columna tiene un valor heredado
 
-    def test_calendar_states_its_real_limits(self):
-        text = rendered_text(self.open_section("empleado", "Calendario"))
-        self.assertIn("la app no envía correos", text)
-        self.assertIn("Privada Interna", text)
 
 
 if __name__ == "__main__":
@@ -303,7 +299,7 @@ class FormSubmitTests(unittest.TestCase):
         self.assertNotIn("Sin actividad reciente", rendered_text(app))
 
     def test_employee_saves_only_own_goals_and_audit_is_written(self):
-        app = self.open_section("empleado", "Tareas y agenda", {"ag_view": "Metas"})
+        app = self.open_section("empleado", "Ventas y clientes", {"sv_view": "Metas"})
         [area] = [item for item in app.text_area if item.label.startswith("Objetivos")]
         area.set_value("Cerrar 2 ventas\nTerminar demo")
         button_by_label(app, "Guardar objetivos").click().run()
@@ -388,24 +384,6 @@ class FormSubmitTests(unittest.TestCase):
         self.assertIn(":material/person_add: Nuevo prospecto", labels)
         money = self.open_section("lider", "Ventas y clientes", {"sv_view": "Dinero"})
         self.assertIn("Registrar pago", [item.label for item in money.button])
-        calendar = self.open_section("lider", "Calendario")
-        self.assertIn(":material/add: Nueva con detalle", [item.label for item in calendar.button])
-
-    def test_employee_moves_own_card_and_cannot_see_authorize_extra_hours(self):
-        app = self.open_section("empleado", "Tareas y agenda", {"ag_view": "Tablero"})
-        self.assertNotIn("Hora extra autorizada", [item.label for item in app.checkbox])
-        self.assertEqual([b.key for b in app.button if str(b.key).startswith("kb-next-")], ["kb-next-TSK-1"])  # solo su tarjeta
-        for _ in range(3):  # Pendiente -> En progreso -> En revisión -> Completada
-            if app.button(key="kb-next-TSK-1").label == "Completar":
-                break
-            app.button(key="kb-next-TSK-1").click().run()
-        app.button(key="kb-next-TSK-1").click().run()
-        self.assertFalse(app.exception, [e.value for e in app.exception])
-        tasks = app.session_state["fake"].workbook()["3_Tareas"]
-        row = tasks[tasks["tarea_id"] == "TSK-1"].iloc[0]
-        self.assertEqual(row["estado"], "Completada")
-        self.assertTrue(str(row["fecha_completada"]))
-        self.assertEqual(tasks[tasks["tarea_id"] == "TSK-2"].iloc[0]["estado"], "Pendiente")
 
     def test_leader_loads_base_parameters_once_and_idempotently(self):
         app = self.open_section("lider", "Administración")
@@ -421,8 +399,8 @@ class FormSubmitTests(unittest.TestCase):
         """Recorre todas las pestañas de cada sección (dirección y equipo): ninguna puede romper la app."""
         tabs = {
             "Centro de mando": {"cc_view": ("Hoy", "Avance del mes")},
-            "Ventas y clientes": {"sv_view": ("Clientes", "Tablero", "WhatsApp", "Dinero", "Precios")},
-            "Tareas y agenda": {"ag_view": ("Por hacer", "Calendario", "Tablero", "Metas")},
+            "Ventas y clientes": {"sv_view": ("Clientes", "Tablero", "WhatsApp", "Dinero", "Metas", "Precios")},
+            "Calendario": {"cal_mode": ("Mes", "Semana", "Día")},
             "Equipo": {},
             "Administración": {"adm_view": ("Parámetros y precios", "Metas del equipo", "Diagnóstico y respaldo", "Auditoría"),
                                "aud_view": ("Bitácora", "Actividad por persona", "Integridad")},
@@ -435,7 +413,7 @@ class FormSubmitTests(unittest.TestCase):
                 self.assertFalse(app.exception, (section, state, [e.value for e in app.exception]))
         for section, state in (("Mi día", {}), ("Ventas y clientes", {"sv_view": "Tablero"}),
                                ("Ventas y clientes", {"sv_view": "Precios"}), ("Mi cuenta", {"acct_view": "Mi pago"}),
-                               ("Mi cuenta", {"acct_view": "Mis datos"}), ("Tareas y agenda", {"ag_view": "Metas"})):
+                               ("Mi cuenta", {"acct_view": "Mis datos"}), ("Ventas y clientes", {"sv_view": "Metas"})):
             app = self.open_section("valeria", section, state)
             self.assertFalse(app.exception, (section, state, [e.value for e in app.exception]))
 
@@ -455,7 +433,7 @@ def render_december(user_key, section):
     from datetime import date
     import streamlit as st
     from unittest.mock import patch
-    from sava_app import ui, views, views_agenda, views_home, views_master, views_sales
+    from sava_app import ui, views, views_calendar, views_goal, views_home, views_master, views_sales
     from sava_app.auth import is_leader, scope_workbook
     from sava_app.config import AppConfig
     from sava_app.insights import compute_live
@@ -476,7 +454,7 @@ def render_december(user_key, section):
                       warnings=workbook_warnings(raw) if is_leader(user) else [], live=compute_live(raw, user, fixed))
     with patch.object(ui, "today", return_value=fixed), patch.object(views, "today", return_value=fixed), \
             patch.object(views_home, "today", return_value=fixed), patch.object(views_master, "today", return_value=fixed), \
-            patch.object(views_sales, "today", return_value=fixed), patch.object(views_agenda, "today", return_value=fixed):
+            patch.object(views_sales, "today", return_value=fixed), patch.object(views_calendar, "today", return_value=fixed), patch.object(views_goal, "today", return_value=fixed):
         views.render_app(context, lambda: None)
 
 
@@ -545,7 +523,7 @@ class DecemberScenarioTests(unittest.TestCase):
         self.assertGreaterEqual(float(sale["monto_recaudado_cop"]), 100000.0)
 
     def test_seller_sees_only_her_data_her_own_pay_and_cannot_register_payments(self):
-        for section in ("Mi día", "Ventas y clientes", "Mi liquidación", "Tareas y agenda", "Calendario"):
+        for section in ("Mi día", "Ventas y clientes", "Mi liquidación", "Calendario"):
             text_ = rendered_text(self.open_section("valeria", section))
             for secret in ("Cliente V2", "Cliente V3", "Cliente V4", "912.500", "$ 1.552.500", "$ 685.000", "ceo@example.test"):
                 self.assertNotIn(secret, text_, f"{secret!r} visible en «{section}»")

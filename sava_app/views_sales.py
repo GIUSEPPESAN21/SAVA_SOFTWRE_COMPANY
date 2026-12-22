@@ -7,6 +7,7 @@ import streamlit as st
 from sava_app import actions, auth, catalog, dialogs, editors, integrations, ledger, outreach, pipeline, rules, tables, theme
 from sava_app.proposals import build_proposal, proposal_lines
 from sava_app.schema import CLOSED_STAGES, COT, OUTREACH_SHEET, PAYMENT_CONCEPTS, SALE_STAGES, text, to_number
+from sava_app.views_goal import goals_view
 from sava_app.views_outreach import outreach_view
 from sava_app.ui import attempt, cop, kpi_row, page_actions, period_label, view_switch, person_name, sale_label, today
 
@@ -28,7 +29,7 @@ def sales_view(ctx):
         dialogs.sale_dialog(ctx)
     if clicks.get("sv_new"):
         dialogs.prospect_wizard(ctx)
-    view = view_switch(["Clientes", "Tablero", "WhatsApp"] + (["Dinero"] if leader else []) + ["Precios"], "sv_view")
+    view = view_switch(["Clientes", "Tablero", "WhatsApp"] + (["Dinero"] if leader else []) + ["Metas", "Precios"], "sv_view")
     if view == "Clientes":
         _clients(ctx, sales)
     elif view == "Tablero":
@@ -37,6 +38,8 @@ def sales_view(ctx):
         outreach_view(ctx)
     elif view == "Dinero":
         money_view(ctx)
+    elif view == "Metas":
+        goals_view(ctx)
     else:
         catalog_view(ctx)
     st.caption("SAVA complementa el facturador del cliente (Alegra, Siigo u otro): no emite factura electrónica ante la DIAN. "

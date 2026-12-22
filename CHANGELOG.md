@@ -1,5 +1,13 @@
 # Cambios
 
+## 2026-12-22 · Solo Ventas y Calendario
+
+- Se retira el panel **Tareas y agenda**. Ya no se crean ni se editan tareas o reuniones a mano: los pendientes y las reuniones
+  nacen de las acciones de cada venta.
+- **Calendario** queda junto a Ventas, solo de consulta, por mes, semana o día: ventas nuevas, pendientes, reuniones, cierres y pagos.
+- **Metas** pasa a Ventas → Metas.
+- Sin panel de tareas ya no se registran horas reales para pagar horas extra.
+
 ## 2026-12-22 · Programa más sencillo
 
 - **Tareas y agenda** une Tareas, Calendario y Metas. Una línea crea la actividad: con hora es reunión, sin hora es tarea. Lo

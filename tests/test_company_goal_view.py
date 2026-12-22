@@ -23,11 +23,11 @@ class CompanyGoalViewTests(unittest.TestCase):
                 workbook["0_Parametros"] = append_unique(workbook["0_Parametros"], "clave", {"clave": key, "valor": value, "descripcion": description})
         if prepare:
             prepare(workbook)
-        app = AppTest.from_function(render_section, args=(role, "Tareas y agenda"), default_timeout=30)
+        app = AppTest.from_function(render_section, args=(role, "Ventas y clientes"), default_timeout=30)
         app.session_state["fake"] = FakeGitHub(serialize_workbook(workbook))
-        app.session_state["ag_view"] = "Metas"
+        app.session_state["sv_view"] = "Metas"
         app.run()
-        app.sidebar.radio[0].set_value("Tareas y agenda").run()
+        app.sidebar.radio[0].set_value("Ventas y clientes").run()
         self.assertFalse(app.exception, [e.value for e in app.exception])
         return app
 

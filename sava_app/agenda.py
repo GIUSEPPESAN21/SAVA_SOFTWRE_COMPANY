@@ -1,4 +1,4 @@
-"""Calendario del equipo: rejilla mensual, semana y agenda con reuniones, vencimientos de tareas y cierres de venta.
+"""Calendario del equipo: mes, semana y día con lo registrado en Ventas (ventas nuevas, pagos, reuniones, pendientes y cierres).
 
 Lógica pura (sin Streamlit): recibe el workbook que la app ya filtró por rol, así que respeta la privacidad de las reuniones
 (``scope_workbook``). Todo texto de la hoja se escapa antes de entrar al HTML.
@@ -8,14 +8,15 @@ from datetime import date, datetime, timedelta
 from html import escape
 
 from sava_app import theme
-from sava_app.schema import CLOSED_STAGES, text
+from sava_app.schema import CLOSED_STAGES, text, to_number
 
 MONTHS_ES = ("enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre")
 WEEKDAYS_ES = ("Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo")
 WEEKDAYS_SHORT = ("Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom")
 
-KIND_MEETING, KIND_TASK, KIND_CLOSE = "reunion", "tarea", "cierre"
-KIND_LABELS = {KIND_MEETING: "Reuniones", KIND_TASK: "Vencimientos de tareas", KIND_CLOSE: "Cierres de venta"}
+KIND_MEETING, KIND_TASK, KIND_CLOSE, KIND_SALE, KIND_PAY = "reunion", "tarea", "cierre", "venta", "pago"
+ALL_KINDS = (KIND_SALE, KIND_MEETING, KIND_TASK, KIND_CLOSE, KIND_PAY)
+KIND_LABELS = {KIND_SALE: "Ventas nuevas", KIND_MEETING: "Reuniones", KIND_TASK: "Pendientes", KIND_CLOSE: "Cierres de venta", KIND_PAY: "Pagos"}
 EVENT_TONES = {
     "Privada Interna": "violet", "Sesión Quincenal Equipo": "teal", "Diagnóstico Cliente (30m)": "info",
     "Demo Cliente (48h)": "orange", "Instalación SAVA Setup": "pink",
@@ -83,7 +84,7 @@ def _parse(value):
 
 # --- elementos --------------------------------------------------------------------------------------------------
 
-def collect_items(workbook, start, end, kinds=(KIND_MEETING, KIND_TASK, KIND_CLOSE), today=None):
+def collect_items(workbook, start, end, kinds=ALL_KINDS, today=None):
     """Elementos del calendario entre ``start`` y ``end`` (incluidos), ordenados por día, hora y título."""
     today = today or date.today()
     names = {text(r["user_id"]): text(r["nombre_completo"]) for _, r in workbook["1_Usuarios"].iterrows()}
@@ -108,11 +109,10 @@ def collect_items(workbook, start, end, kinds=(KIND_MEETING, KIND_TASK, KIND_CLO
             day, _ = _parse(task["fecha_limite"])
             if day is None or not start <= day <= end or text(task["estado"]) == "Completada":
                 continue
-            overdue = day < today
             items.append({
-                "date": day, "time": "", "end": "", "title": text(task["titulo"]), "kind": KIND_TASK, "label": "Vence tarea",
-                "tone": "danger" if overdue else "warning", "owner": names.get(text(task["asignado_a_id"]), ""),
-                "detail": ("Vencida · " if overdue else "") + text(task["estado"]) + (f" · {sales[text(task['venta_id'])]}" if text(task["venta_id"]) in sales else ""),
+                "date": day, "time": "", "end": "", "title": text(task["titulo"]), "kind": KIND_TASK, "label": "Pendiente",
+                "tone": "warning", "owner": names.get(text(task["asignado_a_id"]), ""),
+                "detail": sales.get(text(task["venta_id"]), ""),
                 "status": text(task["estado"]), "id": text(task["tarea_id"]),
             })
     if KIND_CLOSE in kinds:
@@ -124,6 +124,26 @@ def collect_items(workbook, start, end, kinds=(KIND_MEETING, KIND_TASK, KIND_CLO
                 "date": day, "time": "", "end": "", "title": f"Cierre · {text(sale['empresa_nombre'])}", "kind": KIND_CLOSE, "label": "Cierre de venta",
                 "tone": "success", "owner": names.get(text(sale["vendedor_id"]), ""), "detail": text(sale["producto"]), "status": text(sale["etapa_embudo"]),
                 "id": text(sale["venta_id"]),
+            })
+    if KIND_SALE in kinds:
+        for _, sale in workbook["2_Clientes_Ventas"].iterrows():
+            day, _ = _parse(sale["fecha_creacion"])
+            if day is None or not start <= day <= end or text(sale["etapa_embudo"]) == "Perdido":
+                continue
+            items.append({
+                "date": day, "time": "", "end": "", "title": f"Nueva · {text(sale['empresa_nombre'])}", "kind": KIND_SALE, "label": "Venta registrada",
+                "tone": "info", "owner": names.get(text(sale["vendedor_id"]), ""), "detail": text(sale["producto"]), "status": text(sale["etapa_embudo"]),
+                "id": text(sale["venta_id"]),
+            })
+    if KIND_PAY in kinds:
+        for _, payment in workbook["8_Pagos"].iterrows():
+            day, _ = _parse(payment["fecha_pago"])
+            if day is None or not start <= day <= end:
+                continue
+            amount = f"$ {to_number(payment['monto_cop']) or 0:,.0f}".replace(",", ".")
+            items.append({
+                "date": day, "time": "", "end": "", "title": f"Pago {amount} · {sales.get(text(payment['venta_id']), '')}".rstrip(" ·"), "kind": KIND_PAY,
+                "label": "Pago recibido", "tone": "teal", "owner": "", "detail": text(payment["concepto"]), "status": "", "id": text(payment["pago_id"]),
             })
     return sorted(items, key=lambda i: (i["date"], i["time"] or "99:99", i["title"]))
 
@@ -190,12 +210,16 @@ def agenda_html(items, today=None, empty="No hay nada programado."):
     return "".join(out)
 
 
-def legend_html(kinds=(KIND_MEETING, KIND_TASK, KIND_CLOSE)):
+def legend_html(kinds=ALL_KINDS):
     parts = []
     if KIND_MEETING in kinds:
         parts += [(label, EVENT_TONES[label]) for label in EVENT_TONES]
     if KIND_TASK in kinds:
-        parts += [("Vence tarea", "warning"), ("Tarea vencida", "danger")]
+        parts += [("Pendiente", "warning")]
     if KIND_CLOSE in kinds:
         parts += [("Cierre de venta", "success")]
+    if KIND_SALE in kinds:
+        parts += [("Venta registrada", "info")]
+    if KIND_PAY in kinds:
+        parts += [("Pago recibido", "teal")]
     return '<div class="sv-legend">' + "".join(f'<span><i style="background:{theme.TONES[t][3]}"></i>{escape(l)}</span>' for l, t in parts) + "</div>"

@@ -20,7 +20,8 @@ Pruébala ya con datos ficticios: `python -m streamlit run demo_app.py` (no se c
 
 - **Nueva venta** (Inicio o Ventas): cliente opcional → plan del catálogo → dinero recibido, en un paso. Sirve también para
   registrar una venta o un pago **sin cliente**.
-- **Tareas y agenda**: escribe qué hay que hacer, para quién y cuándo. Con hora queda como reunión; sin hora, como tarea.
+- **Calendario**: ayuda visual, por mes, semana o día, de lo registrado en Ventas (ventas nuevas, pendientes, reuniones, cierres
+  y pagos). Allí no se crea ni se edita nada.
 - **Ventas → Clientes** y **Ventas → WhatsApp**: el número abre WhatsApp con el mensaje escrito.
 - **Ventas → Dinero**: lo recibido hoy, en la semana, en el mes y en el año; lo que falta por cobrar; por concepto,
   medio de pago y producto.
@@ -31,8 +32,8 @@ Pruébala ya con datos ficticios: `python -m streamlit run demo_app.py` (no se c
 
 | | Líder (perfil maestro) | Colaborador/a |
 | --- | --- | --- |
-| Inicio | **Centro de mando**: ventas vs. meta, cierres, MRR de SAVA Care, escalón de comisión, embudo, alertas | **Mi día**: tareas vencidas/de hoy, metas, mi pago estimado, insignias y racha |
-| Tareas y agenda | Todas; asigna; autoriza horas extra; reuniones y metas | Las suyas y las reuniones que puede ver |
+| Inicio | **Centro de mando**: ventas vs. meta, cierres, MRR de SAVA Care, escalón de comisión, embudo, alertas | **Mi día**: metas, mi pago estimado, insignias y racha |
+| Calendario | Todo lo de Ventas (solo consulta) | Lo suyo y las reuniones que puede ver |
 | Ventas | Todas; cierra; registra **pagos**; asigna vendedor | Registra prospectos **a su nombre** hasta la etapa 4; ve su detalle completo y solo lo básico del resto |
 | Liquidación | Honorarios, comisiones, bono, reserva y CEO 60/40; cierre mensual | **Mi liquidación** (solo la suya) |
 | Equipo | Alta, edición, **baja**, **eliminación de todo el programa**, datos confidenciales cifrados | Completa/edita **sus** datos confidenciales |
@@ -43,7 +44,7 @@ La app filtra los datos **en el servidor antes de renderizar** y re-autoriza cad
 
 Extras: buscador global, propuesta comercial en Word con tus precios y condiciones (sin factura DIAN, Care obligatorio, licencia sin código fuente), `.ics` de reuniones, avisos de tope anual y de mes por cerrar.
 
-**Interfaz (tema claro con los colores de la web de SAVA):** barra lateral blanca, contenido centrado, tarjetas y listas con pastillas de estado, avatares y moneda COP (todo texto de la hoja se escapa). Cada fila se edita con el lápiz, en un formulario corto (`tables.data_list`). Arriba a la derecha sale un mensaje de motivación por día (`motivation.py`: 20 mensajes por trimestre, cuatro juegos). El **Calendario**, dentro de Tareas y agenda, tiene vistas Mes, Semana y Agenda con reuniones, vencimientos de tareas y cierres de venta, filtros por tipo, franja de días y agenda del día seleccionado; respeta la privacidad de las reuniones. El módulo `agenda.py` es lógica pura y se prueba sin Streamlit.
+**Interfaz (tema claro con los colores de la web de SAVA):** barra lateral blanca, contenido centrado, tarjetas y listas con pastillas de estado, avatares y moneda COP (todo texto de la hoja se escapa). Cada fila se edita con el lápiz, en un formulario corto (`tables.data_list`). Arriba a la derecha sale un mensaje de motivación por día (`motivation.py`: 20 mensajes por trimestre, cuatro juegos). El **Calendario**, junto a Ventas, tiene vistas Mes, Semana y Día con ventas nuevas, pendientes, reuniones, cierres y pagos, filtros por tipo, franja de días y la agenda del día; respeta la privacidad de las reuniones y es solo de consulta. Las **Metas** están en Ventas → Metas. El módulo `agenda.py` es lógica pura y se prueba sin Streamlit.
 
 ## Flujo de punta a punta (embudo → comisión → cierre)
 

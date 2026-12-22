@@ -9,7 +9,7 @@ import streamlit as st
 from sava_app import actions, auth, catalog, editors, integrations, payroll, pipeline, rules, sales_desk, theme
 from sava_app.proposals import build_proposal
 from sava_app.schema import (
-    EVENT_MODALITIES, EVENT_TYPES, PRIORITIES, PAYMENT_CONCEPTS, ROLES, SALE_PRODUCTS, SEGMENTS, QUALIFICATION_QUESTIONS,
+    PAYMENT_CONCEPTS, ROLES, SALE_PRODUCTS, SEGMENTS, QUALIFICATION_QUESTIONS,
     text, to_number, truthy,
 )
 from sava_app.ui import active_users, attempt, cop, pending_id, person_name, sale_label, today
@@ -128,76 +128,7 @@ def prospect_wizard(ctx):
         _close(ctx, WIZARD)
 
 
-# --- Tarea, reunión, pago y persona ---------------------------------------------------------------------------
-
-@st.dialog("Nueva tarea o reunión", width="large")
-def activity_dialog(ctx, day=None):
-    """Una sola puerta para crear: tarea (con fecha límite) o reunión (con hora)."""
-    kind = st.segmented_control("Tipo", ["Tarea", "Reunión"], default="Tarea", key="ac_kind", label_visibility="collapsed")
-    if kind == "Reunión":
-        _event_form(ctx, day=day)
-    else:
-        _task_form(ctx)
-
-
-@st.dialog("Nueva tarea", width="large")
-def task_dialog(ctx, sale_id=""):
-    _task_form(ctx, sale_id)
-
-
-@st.dialog("Agendar reunión", width="large")
-def event_dialog(ctx, sale_id="", day=None):
-    _event_form(ctx, sale_id, day)
-
-
-def _task_form(ctx, sale_id=""):
-    people = _people(ctx, only_self=not auth.is_leader(ctx.user))
-    sales = ctx.data["2_Clientes_Ventas"]
-    sale_ids = [""] + [text(v) for v in sales["venta_id"]]
-    title = st.text_input("¿Qué hay que hacer?", placeholder="Ej. Lista de 15 pymes con inventario físico, cargadas en el CRM", key="tk_title")
-    left, right = st.columns(2, gap="medium")
-    assignee = left.selectbox("Responsable", list(people), format_func=people.get, index=list(people).index(ctx.user["id"]) if ctx.user["id"] in people else 0, key="tk_who")
-    priority = right.selectbox("Prioridad", PRIORITIES, index=1, key="tk_prio")
-    due = left.date_input("Fecha límite", value=today() + timedelta(days=3), key="tk_due", format="DD/MM/YYYY")
-    hours = right.number_input("Horas estimadas", min_value=0.0, max_value=500.0, step=0.5, key="tk_hours")
-    sale = st.selectbox("Venta relacionada (opcional)", sale_ids, index=sale_ids.index(sale_id) if sale_id in sale_ids else 0,
-                        format_func=lambda v: sale_label(sales, v), key="tk_sale")
-    description = st.text_area("Detalle (opcional)", key="tk_desc", height=100, placeholder="Contexto, entregable y criterio de listo.")
-    if st.button("Crear tarea", type="primary", key="tk_save"):
-        fields = {"id": pending_id("task", "TASK"), "titulo": title, "descripcion": description, "asignado_a_id": assignee, "venta_id": sale,
-                  "prioridad": priority, "fecha_limite": due, "horas_estimadas": hours}
-        if attempt(ctx, lambda: actions.create_task(ctx.store, ctx.user, fields), clear="task", ok="Tarea creada"):
-            _close(ctx)
-
-
-def _event_form(ctx, sale_id="", day=None):
-    people, directory = _people(ctx, only_self=not auth.is_leader(ctx.user)), _people(ctx)
-    sales = ctx.data["2_Clientes_Ventas"]
-    sale_ids = [""] + [text(v) for v in sales["venta_id"]]
-    kind = st.selectbox("Tipo de reunión", EVENT_TYPES, key="ev_kind")
-    minutes = actions.EVENT_MINUTES.get(kind, 60)
-    sale = st.selectbox("Venta (opcional)", sale_ids, index=sale_ids.index(sale_id) if sale_id in sale_ids else 0,
-                        format_func=lambda v: sale_label(sales, v), key="ev_sale")
-    default_title = f"{kind.split(' (')[0]} · {text(sales[sales['venta_id'].map(text) == sale].iloc[0]['empresa_nombre'])}" if sale else kind
-    title = st.text_input("Título", value=default_title, key=f"ev_title_{kind}_{sale}")
-    left, right = st.columns(2)
-    owner = left.selectbox("Responsable", list(people), format_func=people.get, index=list(people).index(ctx.user["id"]) if ctx.user["id"] in people else 0, key="ev_owner")
-    modality = right.selectbox("Modalidad", EVENT_MODALITIES, key="ev_mod")
-    day = left.date_input("Fecha", value=day or pipeline.default_meeting_start(today(), days=1).date(), key="ev_day", format="DD/MM/YYYY")
-    start_time = right.time_input("Hora de inicio", value=time(10, 0), step=timedelta(minutes=15), key="ev_time")
-    st.caption(f"Duración sugerida: {minutes} min (se calcula sola según el tipo).")
-    place = st.text_input("Lugar o enlace", key="ev_place")
-    guests = st.multiselect("Invitados del equipo", [k for k in directory if k != owner], format_func=directory.get, key="ev_guests")
-    sync = st.checkbox("Crear también en Google Calendar (invitación, recordatorios y Meet)", key="ev_sync") if integrations.google_ready(ctx) else False
-    if st.button("Agendar", type="primary", key="ev_save"):
-        fields = {"id": pending_id("event", "EVT"), "tipo": kind, "titulo": title, "responsable_id": owner, "venta_id": sale,
-                  "inicio": datetime.combine(day, start_time), "modalidad": modality, "lugar": place, "invitados": guests}
-        row = attempt(ctx, lambda: actions.create_event(ctx.store, ctx.user, fields), clear="event", ok="Reunión agendada")
-        if row:
-            if sync:
-                integrations.sync_event(ctx, row, [owner] + guests)
-            _close(ctx)
-
+# --- Pago y persona ---------------------------------------------------------------------------
 
 @st.dialog("Registrar pago recibido", width="large")
 def payment_dialog(ctx, sale_id=""):

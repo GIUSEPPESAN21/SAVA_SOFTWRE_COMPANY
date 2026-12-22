@@ -1,15 +1,14 @@
-"""Lista de trabajo de tareas, columnas nuevas de la tabla rica y edición en lote de títulos. Todo offline."""
+"""Columnas nuevas de la tabla rica y edición en lote de títulos. Todo offline."""
 import unittest
-from datetime import date, time
+from datetime import date
 
 from streamlit.testing.v1 import AppTest
 
-from sava_app import actions, tables, views_agenda
+from sava_app import actions, tables
 from sava_app.auth import AccessError, check_edit_task
 from sava_app.data import DataError
 from sava_app.schema import text
-from support import EMP1, LEADER, FakeGitHub, make_store, sample_workbook, serialized_sample
-from test_startup_and_views import render_section, rendered_text
+from support import EMP1, LEADER, FakeGitHub, make_store, serialized_sample
 
 TODAY = date(2026, 12, 20)
 
@@ -75,104 +74,6 @@ class TitleEditTests(unittest.TestCase):
         self.edit(LEADER, {"TSK-1": {"estado": "Completada"}}, normalize=lambda cols: actions.task_columns(cols, TODAY))
         tasks = self.fake.workbook()["3_Tareas"]
         self.assertEqual(text(tasks[tasks["tarea_id"] == "TSK-1"].iloc[0]["fecha_completada"]), "2026-12-20")
-
-
-class ItemRowTests(unittest.TestCase):
-    def test_tasks_and_meetings_share_one_ordered_list(self):
-        rows = views_agenda.item_rows(sample_workbook(), date(2026, 12, 1))
-        self.assertEqual({r["clase"] for r in rows}, {"tarea", "reunion"})
-        days = [r["dia"] for r in rows if r["dia"]]
-        self.assertEqual(days, sorted(days))
-
-    def test_late_and_done_flags(self):
-        workbook = sample_workbook()
-        tasks = workbook["3_Tareas"].copy().astype(object)
-        tasks.loc[0, "estado"], tasks.loc[1, "estado"] = "En progreso", "Completada"
-        workbook["3_Tareas"] = tasks
-
-        def row(day, task_id):
-            return next(r for r in views_agenda.item_rows(workbook, day) if r["id"] == task_id)
-        self.assertEqual((row(date(2026, 12, 1), "TSK-1")["late"], row(date(2026, 12, 1), "TSK-1")["cuando"]), (False, "Hoy"))
-        self.assertTrue(row(date(2026, 12, 5), "TSK-1")["late"])
-        self.assertFalse(row(date(2026, 12, 30), "TSK-2")["late"])  # terminada: nunca atrasada
-
-    def test_groups_by_day(self):
-        today_ = date(2026, 12, 22)
-        cases = {date(2026, 12, 21): "Atrasadas", today_: "Hoy", date(2026, 12, 29): "Próximos 7 días", date(2026, 12, 30): "Más adelante", None: "Sin fecha"}
-        for day, group in cases.items():
-            self.assertEqual(views_agenda.group_of({"dia": day}, today_), group)
-
-    def test_who_can_change_what(self):
-        task = {"clase": "tarea", "resp_id": EMP1["id"], "creador": LEADER["id"]}
-        self.assertIn("resp_id", views_agenda.editable_keys(task, LEADER))
-        self.assertNotIn("resp_id", views_agenda.editable_keys(task, EMP1))
-        self.assertNotIn("extra", views_agenda.editable_keys(task, EMP1))
-        self.assertEqual(views_agenda.editable_keys(task | {"resp_id": "OTRA"}, EMP1), set())
-
-    def test_moving_a_meeting_keeps_its_length_and_checks_the_hour(self):
-        row = {"inicio": "2026-12-22", "hora": "10:00", "inicio_iso": "2026-12-22T10:00", "fin_iso": "2026-12-22T10:45"}
-        self.assertEqual(views_agenda.event_changes(row, {"hora": "15:30"}), {"fecha_inicio_iso": "2026-12-22T15:30", "fecha_fin_iso": "2026-12-22T16:15"})
-        with self.assertRaisesRegex(DataError, "HH:MM"):
-            views_agenda.event_changes(row, {"hora": "25:00"})
-
-
-class TaskScreenTests(unittest.TestCase):
-    def open(self, role, state=None):
-        app = AppTest.from_function(render_section, args=(role, "Tareas y agenda"), default_timeout=40)
-        for key, value in (state or {}).items():
-            app.session_state[key] = value
-        app.run()
-        app.sidebar.radio[0].set_value("Tareas y agenda").run()
-        self.assertFalse(app.exception, [e.value for e in app.exception])
-        return app
-
-    @staticmethod
-    def add(app, title, hour=None):
-        next(t for t in app.text_input if t.label == "¿Qué hay que hacer?").set_value(title)
-        if hour:
-            next(t for t in app.get("time_input")).set_value(hour)
-        next(b for b in app.button if b.label == "Agregar").click().run()
-        assert not app.exception, [e.value for e in app.exception]
-        return app.session_state["fake"].workbook()
-
-    def test_one_line_creates_a_task_and_with_an_hour_a_meeting(self):
-        book = self.add(self.open("empleado"), "Llamar a la ferretería")
-        row = book["3_Tareas"][book["3_Tareas"]["titulo"] == "Llamar a la ferretería"].iloc[0]
-        self.assertEqual((row["asignado_a_id"], row["estado"]), (EMP1["id"], "Pendiente"))
-        book = self.add(self.open("empleado"), "Visita a la ferretería", time(15, 0))
-        row = book["6_Calendario_Eventos"][book["6_Calendario_Eventos"]["titulo"] == "Visita a la ferretería"].iloc[0]
-        self.assertTrue(str(row["fecha_inicio_iso"]).endswith("T15:00"))
-        self.assertEqual(row["responsable_id"], EMP1["id"])
-
-    def test_an_empty_title_creates_nothing(self):
-        app = self.open("empleado")
-        before = len(app.session_state["fake"].workbook()["3_Tareas"])
-        self.assertEqual(len(self.add(app, "  ")["3_Tareas"]), before)
-
-    def test_check_completes_the_task_in_one_click(self):
-        app = self.open("empleado")
-        next(b for b in app.button if str(b.key).startswith("ck_") and str(b.key).endswith("TSK-1")).click().run()
-        self.assertFalse(app.exception, [e.value for e in app.exception])
-        tasks = app.session_state["fake"].workbook()["3_Tareas"]
-        self.assertEqual(tasks[tasks["tarea_id"] == "TSK-1"].iloc[0]["estado"], "Completada")
-
-    def test_search_filters_by_title_and_responsible(self):
-        both = rendered_text(self.open("lider"))
-        self.assertIn("Tarea de Uno", both)
-        self.assertIn("Tarea de Dos", both)
-        only_one = rendered_text(self.open("lider", {"ag_search": "tarea de uno"}))
-        self.assertIn("Tarea de Uno", only_one)
-        self.assertNotIn("Tarea de Dos", only_one)
-
-    def test_board_groups_tasks_by_state(self):
-        text_ = rendered_text(self.open("lider", {"ag_view": "Tablero"}))
-        self.assertIn("Tarea de Uno", text_)
-        self.assertIn("Tarea de Dos", text_)
-
-    def test_employee_sees_only_her_own_tasks(self):
-        text_ = rendered_text(self.open("empleado", {"ag_done": True}))
-        self.assertIn("Tarea de Uno", text_)
-        self.assertNotIn("Tarea de Dos", text_)
 
 
 def render_form(columns, row):

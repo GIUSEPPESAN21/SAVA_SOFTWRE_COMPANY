@@ -41,7 +41,7 @@ class CalendarLogicTests(unittest.TestCase):
         self.assertTrue(only_close and all(i["kind"] == agenda.KIND_CLOSE for i in only_close))
         self.assertEqual(agenda.collect_items(workbook, date(2030, 1, 1), date(2030, 1, 31), today=date(2026, 12, 20)), [])
 
-    def test_overdue_tasks_are_red_completed_ones_are_hidden_and_cancelled_meetings_are_grey(self):
+    def test_pending_items_are_never_red_completed_ones_are_hidden_and_cancelled_meetings_are_grey(self):
         workbook = sample_workbook()
         tasks = workbook["3_Tareas"].copy().astype(object)
         tasks.loc[0, "fecha_limite"], tasks.loc[0, "estado"] = "2026-12-01", "En progreso"
@@ -52,7 +52,7 @@ class CalendarLogicTests(unittest.TestCase):
         workbook["6_Calendario_Eventos"] = events
         items = agenda.collect_items(workbook, date(2026, 12, 1), date(2026, 12, 31), today=date(2026, 12, 10))
         by_id = {i["id"]: i for i in items}
-        self.assertEqual(by_id[str(tasks.loc[0, "tarea_id"])]["tone"], "danger")
+        self.assertEqual(by_id[str(tasks.loc[0, "tarea_id"])]["tone"], "warning")  # ayuda visual: sin alarmas de atraso
         self.assertNotIn(str(tasks.loc[1, "tarea_id"]), by_id)
         self.assertEqual(by_id[str(events.loc[0, "evento_id"])]["tone"], "neutral")
 
@@ -162,13 +162,31 @@ def render_calendar(role_key):
     render_app(context, lambda: None)
 
 
+class SalesOnCalendarTests(unittest.TestCase):
+    def test_new_sales_and_payments_show_on_their_day_and_lost_ones_do_not(self):
+        workbook = december_store()[0].workbook()
+        sales = workbook["2_Clientes_Ventas"].copy().astype(object)
+        sales["fecha_creacion"] = "2026-12-10"
+        sales.loc[0, "etapa_sava"] = "Perdido"
+        workbook["2_Clientes_Ventas"] = sales
+        payments = workbook["8_Pagos"].copy().astype(object)
+        payments["fecha_pago"], payments["monto_cop"] = "2026-12-11", 90000
+        workbook["8_Pagos"] = payments
+        items = agenda.collect_items(workbook, date(2026, 12, 1), date(2026, 12, 31), today=date(2026, 12, 20))
+        new = [i for i in items if i["kind"] == agenda.KIND_SALE]
+        paid = [i for i in items if i["kind"] == agenda.KIND_PAY]
+        self.assertEqual(len(new), len(sales) - 1)  # la venta perdida no aparece
+        self.assertEqual({i["date"] for i in new}, {date(2026, 12, 10)})
+        self.assertEqual(len(paid), len(payments))
+        self.assertTrue(all(i["title"].startswith("Pago $ 90.000") for i in paid))
+
+
 class CalendarScreenTests(unittest.TestCase):
     def open(self, role, mode="Mes", cursor=DEC3):
         app = AppTest.from_function(render_calendar, args=(role,), default_timeout=40)
         app.session_state["cal_cursor"], app.session_state["cal_goto"], app.session_state["cal_mode"] = cursor, cursor, mode
-        app.session_state["ag_view"] = "Calendario"
         app.run()
-        app.sidebar.radio[0].set_value("Tareas y agenda").run()
+        app.sidebar.radio[0].set_value("Calendario").run()
         self.assertFalse(app.exception, [e.value for e in app.exception])
         return app
 
@@ -189,8 +207,8 @@ class CalendarScreenTests(unittest.TestCase):
         app.button(key="cal_today").click().run()
         self.assertEqual(app.session_state["cal_cursor"], agenda_today())
 
-    def test_week_and_agenda_views_render_and_day_strip_selects_a_day(self):
-        for mode in ("Semana", "Agenda"):
+    def test_week_and_day_views_render_and_day_strip_selects_a_day(self):
+        for mode in ("Semana", "Día"):
             with self.subTest(mode=mode):
                 text_ = rendered_text(self.open("lider", mode))
                 self.assertIn("Sesión de equipo", text_)
@@ -204,6 +222,15 @@ class CalendarScreenTests(unittest.TestCase):
         self.assertIn("Privada de Uno", text_)
         self.assertNotIn("Privada de Dos", text_)
         self.assertNotIn("Diagnóstico Dos", text_)
+
+
+    def test_calendar_is_only_a_visual_aid(self):
+        app = self.open("lider")
+        labels = " ".join(b.label for b in app.button)
+        for word in ("Nueva", "Agregar", "Guardar", "Completar"):
+            self.assertNotIn(word, labels)
+        self.assertEqual([t.label for t in app.text_input], ["Buscar"])  # solo el buscador del menú
+        self.assertNotIn("Tareas y agenda", app.sidebar.radio[0].options)
 
 
 def agenda_today():
