@@ -8,14 +8,14 @@ from datetime import date, datetime, timedelta
 from html import escape
 
 from sava_app import theme
-from sava_app.schema import CLOSED_STAGES, text
+from sava_app.schema import CLOSED_STAGES, OUTREACH_SHEET, text, to_number
 
 MONTHS_ES = ("enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre")
 WEEKDAYS_ES = ("Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo")
 WEEKDAYS_SHORT = ("Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom")
 
-KIND_MEETING, KIND_TASK, KIND_CLOSE = "reunion", "tarea", "cierre"
-KIND_LABELS = {KIND_MEETING: "Reuniones", KIND_TASK: "Vencimientos de tareas", KIND_CLOSE: "Cierres de venta"}
+KIND_MEETING, KIND_TASK, KIND_CLOSE, KIND_FOLLOW = "reunion", "tarea", "cierre", "seguimiento"
+KIND_LABELS = {KIND_MEETING: "Reuniones", KIND_TASK: "Tareas y pronósticos", KIND_FOLLOW: "Seguimientos de prospectos", KIND_CLOSE: "Cierres de venta"}
 EVENT_TONES = {
     "Privada Interna": "violet", "Sesión Quincenal Equipo": "teal", "Diagnóstico Cliente (30m)": "info",
     "Demo Cliente (48h)": "orange", "Instalación SAVA Setup": "pink",
@@ -83,11 +83,12 @@ def _parse(value):
 
 # --- elementos --------------------------------------------------------------------------------------------------
 
-def collect_items(workbook, start, end, kinds=(KIND_MEETING, KIND_TASK, KIND_CLOSE), today=None):
+def collect_items(workbook, start, end, kinds=(KIND_MEETING, KIND_TASK, KIND_FOLLOW, KIND_CLOSE), today=None):
     """Elementos del calendario entre ``start`` y ``end`` (incluidos), ordenados por día, hora y título."""
     today = today or date.today()
     names = {text(r["user_id"]): text(r["nombre_completo"]) for _, r in workbook["1_Usuarios"].iterrows()}
     sales = {text(r["venta_id"]): text(r["empresa_nombre"]) for _, r in workbook["2_Clientes_Ventas"].iterrows()}
+    forecasts = {text(r["venta_id"]): _forecast_text(r) for _, r in workbook["2_Clientes_Ventas"].iterrows()}
     items = []
     if KIND_MEETING in kinds:
         for _, event in workbook["6_Calendario_Eventos"].iterrows():
@@ -112,8 +113,19 @@ def collect_items(workbook, start, end, kinds=(KIND_MEETING, KIND_TASK, KIND_CLO
             items.append({
                 "date": day, "time": "", "end": "", "title": text(task["titulo"]), "kind": KIND_TASK, "label": "Vence tarea",
                 "tone": "danger" if overdue else "warning", "owner": names.get(text(task["asignado_a_id"]), ""),
-                "detail": ("Vencida · " if overdue else "") + text(task["estado"]) + (f" · {sales[text(task['venta_id'])]}" if text(task["venta_id"]) in sales else ""),
+                "detail": ("Vencida · " if overdue else "") + text(task["estado"]) + (f" · {sales[text(task['venta_id'])]}" if text(task["venta_id"]) in sales else "")
+                + forecasts.get(text(task["venta_id"]), ""),
                 "status": text(task["estado"]), "id": text(task["tarea_id"]),
+            })
+    if KIND_FOLLOW in kinds and OUTREACH_SHEET in workbook:
+        for _, row in workbook[OUTREACH_SHEET].iterrows():
+            day, _ = _parse(row["proximo_contacto"])
+            if day is None or not start <= day <= end or text(row["estado"]) == "No contactar":
+                continue
+            items.append({
+                "date": day, "time": "", "end": "", "title": f"Seguimiento · {text(row['negocio_nombre'])}", "kind": KIND_FOLLOW,
+                "label": "Seguimiento por WhatsApp", "tone": "teal", "owner": names.get(text(row["responsable_id"]), ""),
+                "detail": text(row["estado"]), "status": text(row["estado"]), "id": text(row["prospecto_id"]),
             })
     if KIND_CLOSE in kinds:
         for _, sale in workbook["2_Clientes_Ventas"].iterrows():
@@ -126,6 +138,15 @@ def collect_items(workbook, start, end, kinds=(KIND_MEETING, KIND_TASK, KIND_CLO
                 "id": text(sale["venta_id"]),
             })
     return sorted(items, key=lambda i: (i["date"], i["time"] or "99:99", i["title"]))
+
+
+def _forecast_text(sale):
+    """« · Pronóstico $350.000» para tareas de una venta abierta (vacío si está cerrada, perdida o sin valor)."""
+    value = to_number(sale["valor_unico_cop"])
+    stage = text(sale["etapa_embudo"])
+    if not value or stage in CLOSED_STAGES or stage == "Perdido":
+        return ""
+    return " · Pronóstico $" + f"{int(round(value)):,}".replace(",", ".")
 
 
 def group_by_day(items):
@@ -190,12 +211,14 @@ def agenda_html(items, today=None, empty="No hay nada programado."):
     return "".join(out)
 
 
-def legend_html(kinds=(KIND_MEETING, KIND_TASK, KIND_CLOSE)):
+def legend_html(kinds=(KIND_MEETING, KIND_TASK, KIND_FOLLOW, KIND_CLOSE)):
     parts = []
     if KIND_MEETING in kinds:
         parts += [(label, EVENT_TONES[label]) for label in EVENT_TONES]
     if KIND_TASK in kinds:
         parts += [("Vence tarea", "warning"), ("Tarea vencida", "danger")]
+    if KIND_FOLLOW in kinds:
+        parts += [("Seguimiento por WhatsApp", "teal")]
     if KIND_CLOSE in kinds:
         parts += [("Cierre de venta", "success")]
     return '<div class="sv-legend">' + "".join(f'<span><i style="background:{theme.TONES[t][3]}"></i>{escape(l)}</span>' for l, t in parts) + "</div>"

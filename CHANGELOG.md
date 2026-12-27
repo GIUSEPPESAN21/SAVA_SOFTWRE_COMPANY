@@ -1,5 +1,19 @@
 # Cambios
 
+## 2026-12-27 · Ventas y tareas en un solo lugar
+
+- **Ventas y tareas** reemplaza a «Ventas y clientes» y «Tareas y agenda». Una actividad es, a la vez, la tarea, el pronóstico
+  de venta y el prospecto: la tarea o reunión enlazada a un negocio muestra su etapa y su valor pronosticado; los negocios de
+  WhatsApp y las ventas abiertas sin nada pendiente salen en «Por hacer» con su próximo paso. Vistas: Por hacer, Calendario,
+  Embudo, Clientes, WhatsApp, Metas, Dinero (dirección) y Precios. El tablero de estados de tareas se retira: el estado se
+  cambia con el lápiz o el ✓.
+- **Un guardado, un commit**: programar el próximo paso de un prospecto crea su venta (mismo ID que «Pasar al embudo»,
+  `VTA-<prospecto>`), el enlace y la tarea juntos. Sin cambios en el contrato de datos: los datos actuales se ven unificados
+  sin reescribir el libro.
+- **Calendario**: tareas con el pronóstico de su venta y seguimientos de prospectos por WhatsApp.
+- **«Cambio guardado»**: todo guardado exitoso muestra el aviso; si no había nada que cambiar, lo dice.
+- **Conexión más estable**: una lectura que falla por la red o por un error temporal de GitHub se repite sola (3 intentos).
+
 ## 2026-12-22 · Programa más sencillo
 
 - **Tareas y agenda** une Tareas, Calendario y Metas. Una línea crea la actividad: con hora es reunión, sin hora es tarea. Lo

@@ -135,7 +135,7 @@ def _confidential(ctx, target, name):
         if st.button("Ver / editar datos", key=f"conf-open-{target}"):
             try:
                 st.session_state[state_key] = personal.read_personal(ctx.data, key, ctx.config.previous_keys, target, ctx.user)
-                attempt(ctx, lambda: personal.log_personal_view(ctx.store, ctx.user, target))
+                attempt(ctx, lambda: personal.log_personal_view(ctx.store, ctx.user, target), quiet=True)
             except (CryptoError, auth.AccessError) as exc:
                 st.error(str(exc))
         if state_key not in st.session_state:
@@ -424,7 +424,7 @@ def admin_view(ctx):
         st.caption("El historial de Git NO es un respaldo suficiente. Descarga copias periódicas, guárdalas cifradas y prueba la restauración. "
                    "Incluye datos personales; password_hash se exporta en blanco y los datos confidenciales siguen cifrados.")
         if st.button("Preparar copia de respaldo (.xlsx)"):
-            if attempt(ctx, lambda: write_audit(ctx.store, user, "7_Log_Trazabilidad", "exportar respaldo", "workbook", "Descarga de respaldo")):
+            if attempt(ctx, lambda: write_audit(ctx.store, user, "7_Log_Trazabilidad", "exportar respaldo", "workbook", "Descarga de respaldo"), quiet=True):
                 st.session_state["_backup_bytes"] = serialize_workbook(data)
         if "_backup_bytes" in st.session_state:
             st.download_button("Descargar respaldo", st.session_state["_backup_bytes"], file_name=f"respaldo-sava-{today().isoformat()}.xlsx")

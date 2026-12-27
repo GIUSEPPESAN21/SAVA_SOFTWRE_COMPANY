@@ -181,7 +181,7 @@ def bottlenecks(workbook, today=None, stuck_days=10):
             overdue[text(task["asignado_a_id"])] = overdue.get(text(task["asignado_a_id"]), 0) + 1
     names = {text(u["user_id"]): text(u["nombre_completo"]) for _, u in workbook["1_Usuarios"].iterrows()}
     for user_id, count in sorted(overdue.items(), key=lambda kv: -kv[1]):
-        alerts.append(("error" if count >= 3 else "warning", f"{names.get(user_id, user_id)} tiene {count} {'tarea vencida' if count == 1 else 'tareas vencidas'}", "Revísalas en Tareas y agenda."))
+        alerts.append(("error" if count >= 3 else "warning", f"{names.get(user_id, user_id)} tiene {count} {'tarea vencida' if count == 1 else 'tareas vencidas'}", "Revísalas en Ventas y tareas."))
     return alerts
 
 

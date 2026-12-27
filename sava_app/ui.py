@@ -64,8 +64,25 @@ def period_label(period):
         return str(period)
 
 
-def attempt(ctx, operation, clear=None, ok=None):
-    """Ejecuta una escritura mostrando errores legibles; invalida la caché si tuvo éxito."""
+SAVED = "Cambio guardado"
+
+
+def saved_message(ok=None, result=None):
+    """Texto del aviso tras guardar: siempre empieza por «Cambio guardado» para que se reconozca de un vistazo."""
+    if getattr(result, "status", "") == "unchanged":
+        return "Sin cambios: ya estaba guardado"
+    detail = text(ok)
+    if not detail or detail.lower() in ("guardado", "hecho", SAVED.lower()):
+        return SAVED
+    return f"{SAVED} · {detail}"
+
+
+def attempt(ctx, operation, clear=None, ok=None, quiet=False):
+    """Ejecuta una escritura mostrando errores legibles; invalida la caché si tuvo éxito.
+
+    Todo guardado exitoso muestra el aviso «Cambio guardado» (con el detalle de ``ok``). ``quiet`` lo omite en operaciones que
+    solo dejan constancia en la bitácora (ver datos confidenciales, descargar un respaldo): ahí no cambió nada del trabajo.
+    """
     try:
         with st.spinner("Guardando…"):  # la escritura va a GitHub: se ve que está en curso y no se pulsa dos veces
             result = operation()
@@ -80,8 +97,8 @@ def attempt(ctx, operation, clear=None, ok=None):
         if clear:
             st.session_state.pop(f"_pending_{clear}", None)
             st.session_state[f"_gen_{clear}"] = st.session_state.get(f"_gen_{clear}", 0) + 1  # reinicia el formulario
-        if ok:
-            st.toast(ok, icon=":material/check_circle:")
+        if not quiet:
+            st.toast(saved_message(ok, result), icon=":material/check_circle:")
         return result if result is not None else True
     return False
 

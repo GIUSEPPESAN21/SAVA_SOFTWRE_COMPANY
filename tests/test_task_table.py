@@ -118,11 +118,11 @@ class ItemRowTests(unittest.TestCase):
 
 class TaskScreenTests(unittest.TestCase):
     def open(self, role, state=None):
-        app = AppTest.from_function(render_section, args=(role, "Tareas y agenda"), default_timeout=40)
+        app = AppTest.from_function(render_section, args=(role, "Ventas y tareas"), default_timeout=40)
         for key, value in (state or {}).items():
             app.session_state[key] = value
         app.run()
-        app.sidebar.radio[0].set_value("Tareas y agenda").run()
+        app.sidebar.radio[0].set_value("Ventas y tareas").run()
         self.assertFalse(app.exception, [e.value for e in app.exception])
         return app
 
@@ -160,17 +160,12 @@ class TaskScreenTests(unittest.TestCase):
         both = rendered_text(self.open("lider"))
         self.assertIn("Tarea de Uno", both)
         self.assertIn("Tarea de Dos", both)
-        only_one = rendered_text(self.open("lider", {"ag_search": "tarea de uno"}))
+        only_one = rendered_text(self.open("lider", {"vt_search": "tarea de uno"}))
         self.assertIn("Tarea de Uno", only_one)
         self.assertNotIn("Tarea de Dos", only_one)
 
-    def test_board_groups_tasks_by_state(self):
-        text_ = rendered_text(self.open("lider", {"ag_view": "Tablero"}))
-        self.assertIn("Tarea de Uno", text_)
-        self.assertIn("Tarea de Dos", text_)
-
     def test_employee_sees_only_her_own_tasks(self):
-        text_ = rendered_text(self.open("empleado", {"ag_done": True}))
+        text_ = rendered_text(self.open("empleado", {"vt_done": True}))
         self.assertIn("Tarea de Uno", text_)
         self.assertNotIn("Tarea de Dos", text_)
 

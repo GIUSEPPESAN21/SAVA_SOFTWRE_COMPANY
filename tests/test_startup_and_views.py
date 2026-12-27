@@ -211,7 +211,7 @@ def rendered_text(app):
 
 # Secciones que ahora viven dentro de otra (menú más corto): sección -> (sección nueva, vista elegida)
 MOVED = {"Auditoría": ("Administración", {"adm_view": "Auditoría"}), "Mis datos": ("Mi cuenta", {"acct_view": "Mis datos"}),
-         "Mi liquidación": ("Mi cuenta", {"acct_view": "Mi pago"}), "Calendario": ("Tareas y agenda", {"ag_view": "Calendario"})}
+         "Mi liquidación": ("Mi cuenta", {"acct_view": "Mi pago"}), "Calendario": ("Ventas y tareas", {"vt_view": "Calendario"})}
 
 
 def resolve_section(section, views):
@@ -220,8 +220,8 @@ def resolve_section(section, views):
 
 
 class ViewSmokeTests(unittest.TestCase):
-    SECTIONS_EMPLOYEE = ("Mi día", "Ventas y clientes", "Tareas y agenda", "Documentos", "Mi cuenta")
-    SECTIONS_LEADER = ("Centro de mando", "Ventas y clientes", "Tareas y agenda", "Documentos", "Liquidación", "Equipo", "Administración")
+    SECTIONS_EMPLOYEE = ("Mi día", "Ventas y tareas", "Documentos", "Mi cuenta")
+    SECTIONS_LEADER = ("Centro de mando", "Ventas y tareas", "Documentos", "Liquidación", "Equipo", "Administración")
 
     def open_section(self, role, section, views=None):
         section, views = resolve_section(section, views)
@@ -303,7 +303,7 @@ class FormSubmitTests(unittest.TestCase):
         self.assertNotIn("Sin actividad reciente", rendered_text(app))
 
     def test_employee_saves_only_own_goals_and_audit_is_written(self):
-        app = self.open_section("empleado", "Tareas y agenda", {"ag_view": "Metas"})
+        app = self.open_section("empleado", "Ventas y tareas", {"vt_view": "Metas"})
         [area] = [item for item in app.text_area if item.label.startswith("Objetivos")]
         area.set_value("Cerrar 2 ventas\nTerminar demo")
         button_by_label(app, "Guardar objetivos").click().run()
@@ -382,24 +382,22 @@ class FormSubmitTests(unittest.TestCase):
         self.assertEqual(float(row["valor_unico_cop"]), 950000.0)  # precio oficial, calculado solo
 
     def test_sales_view_offers_dialog_entry_points_and_quick_actions(self):
-        app = self.open_section("lider", "Ventas y clientes", {"sv_view": "Tablero"})
+        app = self.open_section("lider", "Ventas y tareas", {"vt_view": "Embudo"})
         labels = [item.label for item in app.button]
         self.assertIn(":material/point_of_sale: Nueva venta", labels)
-        self.assertIn(":material/person_add: Nuevo prospecto", labels)
-        money = self.open_section("lider", "Ventas y clientes", {"sv_view": "Dinero"})
+        self.assertIn(":material/add_task: Nueva actividad", labels)
+        self.assertIn(":material/person_add: Nuevo prospecto con calificación", labels)
+        money = self.open_section("lider", "Ventas y tareas", {"vt_view": "Dinero"})
         self.assertIn("Registrar pago", [item.label for item in money.button])
         calendar = self.open_section("lider", "Calendario")
-        self.assertIn(":material/add: Nueva con detalle", [item.label for item in calendar.button])
+        self.assertIn(":material/add_task: Nueva actividad", [item.label for item in calendar.button])
 
-    def test_employee_moves_own_card_and_cannot_see_authorize_extra_hours(self):
-        app = self.open_section("empleado", "Tareas y agenda", {"ag_view": "Tablero"})
+    def test_employee_completes_own_task_and_cannot_see_authorize_extra_hours(self):
+        app = self.open_section("empleado", "Ventas y tareas", {"vt_view": "Por hacer"})
         self.assertNotIn("Hora extra autorizada", [item.label for item in app.checkbox])
-        self.assertEqual([b.key for b in app.button if str(b.key).startswith("kb-next-")], ["kb-next-TSK-1"])  # solo su tarjeta
-        for _ in range(3):  # Pendiente -> En progreso -> En revisión -> Completada
-            if app.button(key="kb-next-TSK-1").label == "Completar":
-                break
-            app.button(key="kb-next-TSK-1").click().run()
-        app.button(key="kb-next-TSK-1").click().run()
+        checks = [b.key for b in app.button if str(b.key).startswith("ck_") and str(b.key).endswith(("TSK-1", "TSK-2"))]
+        self.assertEqual([k for k in checks if k.endswith("TSK-2")], [])  # solo puede marcar lo suyo
+        next(b for b in app.button if str(b.key).startswith("ck_") and str(b.key).endswith("TSK-1")).click().run()
         self.assertFalse(app.exception, [e.value for e in app.exception])
         tasks = app.session_state["fake"].workbook()["3_Tareas"]
         row = tasks[tasks["tarea_id"] == "TSK-1"].iloc[0]
@@ -421,8 +419,7 @@ class FormSubmitTests(unittest.TestCase):
         """Recorre todas las pestañas de cada sección (dirección y equipo): ninguna puede romper la app."""
         tabs = {
             "Centro de mando": {"cc_view": ("Hoy", "Avance del mes")},
-            "Ventas y clientes": {"sv_view": ("Clientes", "Tablero", "WhatsApp", "Dinero", "Precios")},
-            "Tareas y agenda": {"ag_view": ("Por hacer", "Calendario", "Tablero", "Metas")},
+            "Ventas y tareas": {"vt_view": ("Por hacer", "Calendario", "Embudo", "Clientes", "WhatsApp", "Metas", "Dinero", "Precios")},
             "Equipo": {},
             "Administración": {"adm_view": ("Parámetros y precios", "Metas del equipo", "Diagnóstico y respaldo", "Auditoría"),
                                "aud_view": ("Bitácora", "Actividad por persona", "Integridad")},
@@ -433,9 +430,9 @@ class FormSubmitTests(unittest.TestCase):
             for state in combos:
                 app = self.open_section("lider", section, state)
                 self.assertFalse(app.exception, (section, state, [e.value for e in app.exception]))
-        for section, state in (("Mi día", {}), ("Ventas y clientes", {"sv_view": "Tablero"}),
-                               ("Ventas y clientes", {"sv_view": "Precios"}), ("Mi cuenta", {"acct_view": "Mi pago"}),
-                               ("Mi cuenta", {"acct_view": "Mis datos"}), ("Tareas y agenda", {"ag_view": "Metas"})):
+        for section, state in (("Mi día", {}), ("Ventas y tareas", {"vt_view": "Embudo"}),
+                               ("Ventas y tareas", {"vt_view": "Precios"}), ("Mi cuenta", {"acct_view": "Mi pago"}),
+                               ("Mi cuenta", {"acct_view": "Mis datos"}), ("Ventas y tareas", {"vt_view": "Metas"})):
             app = self.open_section("valeria", section, state)
             self.assertFalse(app.exception, (section, state, [e.value for e in app.exception]))
 
@@ -500,15 +497,15 @@ class DecemberScenarioTests(unittest.TestCase):
         self.assertTrue(any(str(m.value) == "$ 685.000" for m in payroll.metric) or "$ 685.000" in rendered_text(payroll))
 
     def test_leader_sales_cash_view_and_catalog_render_with_brand_and_prices(self):
-        cash = self.open_section("ceo", "Ventas y clientes", {"sv_view": "Dinero"})
+        cash = self.open_section("ceo", "Ventas y tareas", {"vt_view": "Dinero"})
         labels = [m.label for m in cash.metric]
         self.assertIn("Recibido hoy", labels)
         self.assertIn("Por cobrar", labels)
         self.assertIn("Nueva venta", " ".join(b.label for b in cash.button))
-        shop = rendered_text(self.open_section("ceo", "Ventas y clientes", {"sv_view": "Precios"}))
+        shop = rendered_text(self.open_section("ceo", "Ventas y tareas", {"vt_view": "Precios"}))
         for expected in ("SAVA Basic", "SAVA Stock · suscripción", "Combinaciones frecuentes", "SAVA NFC", "no emite factura electrónica"):
             self.assertIn(expected, shop)
-        employee = self.open_section("valeria", "Ventas y clientes", {"sv_view": "Precios"})
+        employee = self.open_section("valeria", "Ventas y tareas", {"vt_view": "Precios"})
         self.assertNotIn("Vender este plan", " ".join(b.label for b in employee.button))  # registrar dinero es solo de la dirección
 
     def test_leader_audit_verifies_chain_and_team_view_lists_everyone(self):
@@ -545,13 +542,13 @@ class DecemberScenarioTests(unittest.TestCase):
         self.assertGreaterEqual(float(sale["monto_recaudado_cop"]), 100000.0)
 
     def test_seller_sees_only_her_data_her_own_pay_and_cannot_register_payments(self):
-        for section in ("Mi día", "Ventas y clientes", "Mi liquidación", "Tareas y agenda", "Calendario"):
+        for section in ("Mi día", "Ventas y tareas", "Mi liquidación", "Ventas y tareas", "Calendario"):
             text_ = rendered_text(self.open_section("valeria", section))
             for secret in ("Cliente V2", "Cliente V3", "Cliente V4", "912.500", "$ 1.552.500", "$ 685.000", "ceo@example.test"):
                 self.assertNotIn(secret, text_, f"{secret!r} visible en «{section}»")
         mine = rendered_text(self.open_section("valeria", "Mi liquidación"))
         self.assertIn("$ 607.500", mine)  # $170.000 + 10 % de $950.000 + 5 % de $6.850.000
-        sales = self.open_section("valeria", "Ventas y clientes")
+        sales = self.open_section("valeria", "Ventas y tareas")
         self.assertNotIn("Monto recibido (COP)", [i.label for i in sales.number_input])
 
     def test_seller_registers_prospect_in_her_own_name_and_cannot_close(self):

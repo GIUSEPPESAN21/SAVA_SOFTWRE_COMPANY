@@ -36,6 +36,8 @@ PRIVATE_REPOSITORY = "GIUSEPPESAN21/SAVA_SOFTWARE_COMPANY_DATABASE"
 SANDBOX_REPOSITORY = "GIUSEPPESAN21/SAVA_SANDBOX_DATABASE"  # repo privado de pruebas con datos ficticios
 ALLOWED_REPOSITORIES = (PRIVATE_REPOSITORY, SANDBOX_REPOSITORY)
 MAX_ATTEMPTS = 5  # con retroceso aleatorio entre intentos para desincronizar escritores simultáneos
+READ_ATTEMPTS = 3  # una lectura que falla por la red o por un error temporal de GitHub se repite sola antes de avisar
+READ_BACKOFF = (0.4, 1.2)  # segundos entre reintentos de lectura (cortos: la persona está esperando)
 MAX_FILE_BYTES = 5 * 1024 * 1024  # tope por documento subido desde la app
 MAX_ARCHIVE_BYTES = 25 * 1024 * 1024  # tope por archivo mensual de cierre
 _BRANCH = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,199}")
@@ -52,6 +54,7 @@ class StoreError(RuntimeError):
         self.ambiguous = ambiguous  # timeout/red: se desconoce si la escritura se aplicó
         self.status = status
         self.schema = schema  # el archivo remoto no cumple el contrato de datos
+        self.network = False  # fallo de red o tiempo agotado (una lectura así se reintenta sola)
 
 
 class WorkbookData(dict):
@@ -67,6 +70,12 @@ class SaveResult:
         self.status = status  # "saved" | "already_applied" | "unchanged"
         self.attempts = attempts
         self.sha = sha
+
+
+def _transient(error):
+    """¿Vale la pena repetir la lectura? Red, GitHub 5xx o límite de solicitudes (no 401/403/404/422 ni datos dañados)."""
+    status = getattr(error, "status", None) or 0
+    return bool(getattr(error, "network", False) or status >= 500 or getattr(error, "rate_limited", False))
 
 
 def valid_branch(branch):
@@ -111,6 +120,20 @@ class GitHubWorkbookStore:
         return str(message).replace(self._token, "***")
 
     def _request(self, method, url, payload=None, what="recurso", extra_headers=None, meta=None):
+        """Como ``_request_once``, pero una lectura (GET) se reintenta sola ante fallos pasajeros: red caída un instante,
+        tiempo de espera agotado, GitHub 5xx o un límite de solicitudes con espera corta. Así la app no se queda «trabada»
+        por un corte de un segundo. Las escrituras NO se repiten aquí: ``update_workbook`` ya las reintenta con control de versión."""
+        if method != "GET":
+            return self._request_once(method, url, payload, what, extra_headers, meta)
+        for number in range(1, READ_ATTEMPTS + 1):
+            try:
+                return self._request_once(method, url, payload, what, extra_headers, meta)
+            except StoreError as exc:
+                if number == READ_ATTEMPTS or not _transient(exc):
+                    raise
+                self._sleep(READ_BACKOFF[min(number - 1, len(READ_BACKOFF) - 1)])
+
+    def _request_once(self, method, url, payload=None, what="recurso", extra_headers=None, meta=None):
         """``meta`` (dict opcional) recibe el ETag de la respuesta. Un 304 (sin cambios) devuelve ``(304, None)``."""
         headers = {
             "Accept": "application/vnd.github+json",
@@ -136,10 +159,12 @@ class GitHubWorkbookStore:
                 return 304, None
             raise self._http_error(exc, what) from None
         except (urllib.error.URLError, TimeoutError, OSError) as exc:
-            raise StoreError(
+            error = StoreError(
                 f"No fue posible comunicarse con GitHub ({type(exc).__name__}). Intenta de nuevo.",
                 ambiguous=method != "GET",
-            ) from None
+            )
+            error.network = True
+            raise error from None
         except (json.JSONDecodeError, UnicodeDecodeError):
             raise StoreError("GitHub devolvió una respuesta no válida.") from None
 

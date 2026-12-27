@@ -130,7 +130,7 @@ def my_day(ctx):
         ("Mi pago estimado del mes", cop(own_row[0]["total_cop"]) if own_row else "—", None),
     ])
     if overdue:
-        theme.alert_card("error" if len(overdue) >= 3 else "warning", f"Tienes {len(overdue)} {'tarea vencida' if len(overdue) == 1 else 'tareas vencidas'}", "Márcalas o cámbiales la fecha en Tareas y agenda.")
+        theme.alert_card("error" if len(overdue) >= 3 else "warning", f"Tienes {len(overdue)} {'tarea vencida' if len(overdue) == 1 else 'tareas vencidas'}", "Márcalas o cámbiales la fecha en Ventas y tareas.")
     theme.alert_card("info", "Tu comisión: 10 % de cada programa o Setup que vendas, más 5 % de bono por todo lo que venda el equipo "
                      "y tu parte del 50 % de cada SAVA NFC. El detalle está en Mi cuenta.")
     badges = insights.achievements(data, user["id"], live["periodo"], today())
@@ -166,7 +166,7 @@ def _upcoming(ctx, days=7, title="Próximos eventos"):
     items = agenda.collect_items(ctx.data, start, start + timedelta(days=days), today=start)
     st.markdown(agenda.agenda_html(items[:8], start, "No hay reuniones ni vencimientos próximos."), unsafe_allow_html=True)
     if len(items) > 8:
-        st.caption(f"+{len(items) - 8} más en Tareas y agenda.")
+        st.caption(f"+{len(items) - 8} más en Ventas y tareas.")
 
 
 def search_results(ctx, query):

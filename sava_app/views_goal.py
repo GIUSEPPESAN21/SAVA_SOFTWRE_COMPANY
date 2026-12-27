@@ -85,7 +85,7 @@ def company_goal_view(ctx):
 
 
 def _checklist(ctx, period, plan, shown, closed, params, names, leader):
-    """Una casilla por venta. Las que ya están cerradas en el embudo (Ventas y clientes) salen marcadas y bloqueadas."""
+    """Una casilla por venta. Las que ya están cerradas en el embudo (Ventas y tareas) salen marcadas y bloqueadas."""
     changed = None
     saved = {item["id"]: item["hecho"] for item in plan["items"]}
     for item in shown["items"]:
