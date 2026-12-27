@@ -154,7 +154,8 @@ class StartupScreenTests(unittest.TestCase):
     def test_valid_secrets_show_login_with_brand(self):
         app = self.run_app(valid_secrets())
         self.assertFalse(app.exception)
-        self.assertIn(BRAND_NAME, [item.value for item in app.title])
+        self.assertIn(BRAND_NAME, self.page_text(app))
+        self.assertIn("En SAVA llevamos la tecnología a tu negocio para hacerlo crecer", self.page_text(app))
         self.assertEqual([item.label for item in app.button], ["Iniciar sesión"])
         self.assertNotIn("Zava", self.page_text(app))
 

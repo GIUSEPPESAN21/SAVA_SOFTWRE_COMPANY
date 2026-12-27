@@ -211,6 +211,11 @@ hr { border-color:var(--line); }
 .sv-foot .btns small { display:block; font-size:.72rem; font-weight:700; }
 .sv-foot .btns a.wa { background:#25D366; color:#06301A !important; }
 .sv-foot .btns a.ig { background:linear-gradient(120deg,#6D28D9,#BE185D 60%,#C2410C); color:#fff !important; }
+.sv-foot-wrap { container-type:inline-size; container-name:sv-foot; width:100%; }
+/* El pie mide su propio ancho (no el de la pantalla): en una columna angosta se apila en vez de partir el texto letra por letra. */
+@container sv-foot (max-width:760px) { .sv-foot { flex-direction:column; align-items:stretch; max-width:440px; padding:1.5rem 1.1rem 1.1rem; gap:1rem; }
+  .sv-foot .id { flex-direction:column; align-items:flex-start; } .sv-foot .txt { padding-left:0; border-left:0; }
+  .sv-foot b { font-size:1.35rem; } .sv-foot .btns { width:100%; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); } }
 @media (max-width:760px) { .sv-foot { flex-direction:column; align-items:stretch; max-width:420px; padding:1.5rem 1rem 1rem; gap:1rem; } .sv-foot .id { flex-direction:column; align-items:flex-start; } .sv-foot .txt { padding-left:0; border-left:0; }
   .sv-foot b { font-size:1.35rem; } .sv-foot .btns { width:100%; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); } }
 .sv-empty { text-align:center; padding:34px 18px; border:1.5px dashed var(--line2); border-radius:var(--r-lg); background:var(--surface2); color:var(--muted); }
@@ -294,7 +299,13 @@ table.sv-table .money { font-weight:700; font-variant-numeric:tabular-nums; whit
 .sv-agenda-item .det { color:var(--muted); font-size:.8125rem; margin-top:2px; }
 
 /* Pantalla de acceso */
-.sv-login-hero { position:relative; overflow:hidden; border-radius:20px; padding:46px 42px; color:#fff; min-height:520px;
+.st-key-login-page { max-width:1120px; margin:3vh auto 0; }
+.st-key-login-panel { background:var(--surface); border:1px solid var(--line); border-radius:20px; padding:40px 36px 30px; box-shadow:0 24px 48px -28px rgba(13,17,23,.35); }
+.sv-login-panel h1 { font-size:2.4rem !important; font-weight:900 !important; letter-spacing:-.03em; line-height:1.05; margin:.2rem 0 .7rem 0 !important; padding:0 !important; color:#0D1117 !important; }
+.sv-login-panel .lead { color:#334155; font-size:1rem; margin:0 0 1.2rem 0; }
+.sv-login-help { color:var(--muted); font-size:.85rem; text-align:center; margin:.9rem 0 0 0; }
+.st-key-login-panel [data-testid="stBaseButton-primary"] { min-height:48px; border-radius:12px; font-weight:700; background:#1D4ED8; border-color:#1D4ED8; }
+.sv-login-hero { position:relative; overflow:hidden; border-radius:20px; padding:46px 42px; color:#fff; min-height:480px;
   background:var(--grafito);
   box-shadow:0 30px 64px -24px rgba(24,32,42,.7); }
 .sv-login-hero img.logo { width:230px; margin-bottom:38px; }
@@ -308,6 +319,7 @@ table.sv-table .money { font-weight:700; font-variant-numeric:tabular-nums; whit
 
 @media (max-width:900px) { .sv-cal .day { min-height:84px; } .sv-cal .ev { font-size:.6875rem; padding:2px 4px; } }
 @media (max-width:800px) { .block-container { padding:1rem .8rem; } .sv-hero h2 { font-size:1.35rem !important; } .sv-login-hero { padding:30px 24px; min-height:0; }
+  .sv-login-hero h2 { font-size:1.5rem !important; } .st-key-login-panel { padding:28px 20px 22px; } .sv-login-panel h1 { font-size:1.9rem !important; }
   .sv-funnel .row { grid-template-columns:1fr; gap:4px; } }
 @media (prefers-reduced-motion:reduce) { * { transition:none !important; } }
 /* ---- Retícula, íconos y tablas sin recortes ---- */
@@ -690,14 +702,24 @@ def stepper(current, total):
     st.markdown(f'<div class="sv-step">{bars}</div>', unsafe_allow_html=True)
 
 
-def login_hero(headline=None):
+def login_hero_html(headline=None):
     logo, mark = data_uri(LOGO_WHITE_PATH), data_uri(MARK_WHITE_PATH)
-    st.markdown(
+    return (
         f'<div class="sv-login-hero"><img class="logo" src="{logo}" alt="SAVA SOFTWARE"><img class="mark" src="{mark}" alt="">'
         f'<h2>{escape(headline or TAGLINE)}</h2>'
-        f'<p>Tu espacio de trabajo: ventas, equipo, metas y liquidación en un solo lugar.</p>'
-        f'<ul><li>Embudo de ventas y propuestas en minutos</li><li>Metas, comisiones y pagos claros para todo el equipo</li>'
-        f'<li>Datos protegidos y trazabilidad de cada cambio</li></ul></div>', unsafe_allow_html=True)
+        f'<p>Tu espacio de trabajo: ventas, tareas, equipo, metas y liquidación en un solo lugar.</p>'
+        f'<ul><li>Ventas, tareas y calendario en un mismo registro</li><li>Metas, comisiones y pagos claros para todo el equipo</li>'
+        f'<li>Datos protegidos y trazabilidad de cada cambio</li></ul></div>')
+
+
+def login_hero(headline=None):
+    st.markdown(login_hero_html(headline), unsafe_allow_html=True)
+
+
+def login_panel_html(brand_name):
+    """Encabezado del panel de ingreso (el botón de Google lo pone Streamlit debajo)."""
+    return (f'<div class="sv-login-panel"><p class="sv-kicker">Acceso del equipo</p><h1>{escape(brand_name)}</h1>'
+            '<p class="lead">Inicia sesión con tu cuenta de Google autorizada para entrar a tu espacio de trabajo.</p></div>')
 
 
 def footer():
@@ -707,9 +729,9 @@ def footer():
 def footer_html():
     """Tarjeta de SAVA: logo oficial en blanco, nombre, lema, web y botones de WhatsApp e Instagram (misma de los programas de clientes)."""
     return (
-        f'<div class="sv-foot"><div class="id"><img class="logo" src="{data_uri(CARD_LOGO_PATH)}" alt="Logo de SAVA">'
+        f'<div class="sv-foot-wrap"><div class="sv-foot"><div class="id"><img class="logo" src="{data_uri(CARD_LOGO_PATH)}" alt="Logo de SAVA">'
         f'<div class="txt"><b>SAVA Software</b><span class="lema">{escape(LEMA)}</span>'
         f'<a class="web" href="{WEB}" target="_blank" rel="noopener noreferrer">savasoftware.streamlit.app</a></div></div>'
         f'<div class="btns"><a class="wa" href="https://wa.me/{WHATSAPP}" target="_blank" rel="noopener noreferrer"><small>WhatsApp</small>Da clic aquí</a>'
-        f'<a class="ig" href="{INSTAGRAM}" target="_blank" rel="noopener noreferrer"><small>Instagram</small>Da clic aquí</a></div></div>'
+        f'<a class="ig" href="{INSTAGRAM}" target="_blank" rel="noopener noreferrer"><small>Instagram</small>Da clic aquí</a></div></div></div>'
     )
