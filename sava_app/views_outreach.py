@@ -188,7 +188,7 @@ def _waiting(ctx, frame):
 def deal_dialog(ctx, row):
     st.write(f"**{_md(text(row['negocio_nombre']))}** queda como prospecto, con el precio de lista.")
     product = st.radio("Le interesa", ("SAVA NFC", "SAVA Basic", "SAVA Stock (Suscripción)"), key="wa_product")
-    visit = st.checkbox("Agendar diagnóstico de 30 minutos en su local", value=product != "SAVA NFC", key=f"wa_visit_{product}")
+    visit = st.checkbox("Agendar visita gratis de 30 minutos en su local", value=product != "SAVA NFC", key=f"wa_visit_{product}")
     when = None
     if visit:
         left, right = st.columns(2)

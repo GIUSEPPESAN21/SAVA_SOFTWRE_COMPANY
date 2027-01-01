@@ -8,7 +8,7 @@ from datetime import date, datetime, timedelta
 from html import escape
 
 from sava_app import theme
-from sava_app.schema import CLOSED_STAGES, OUTREACH_SHEET, text, to_number
+from sava_app.schema import CLOSED_STAGES, OUTREACH_SHEET, shown, text, to_number
 
 MONTHS_ES = ("enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre")
 WEEKDAYS_ES = ("Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo")
@@ -100,7 +100,7 @@ def collect_items(workbook, start, end, kinds=(KIND_MEETING, KIND_TASK, KIND_FOL
             where = text(event["ubicacion_o_link"])
             detail = " · ".join(part for part in (text(event["modalidad"]), where, sales.get(text(event["venta_id"]), "")) if part)
             items.append({
-                "date": day, "time": clock, "end": end_clock, "title": text(event["titulo"]), "kind": KIND_MEETING, "label": text(event["tipo_evento"]),
+                "date": day, "time": clock, "end": end_clock, "title": text(event["titulo"]), "kind": KIND_MEETING, "label": shown(event["tipo_evento"]),
                 "tone": "neutral" if cancelled else EVENT_TONES.get(text(event["tipo_evento"]), "info"), "owner": names.get(text(event["responsable_id"]), ""),
                 "detail": detail, "status": text(event["estado"]), "id": text(event["evento_id"]),
             })

@@ -16,7 +16,7 @@ from datetime import date, datetime, timedelta
 
 from sava_app import auth, outreach, pipeline, rules
 from sava_app.data import DataError, append_unique, replace_values, write_multi
-from sava_app.schema import ANONYMOUS_SEGMENT, CLOSED_STAGES, OUTREACH_SHEET, SEGMENTS, text, to_number, today_cot, truthy
+from sava_app.schema import ANONYMOUS_SEGMENT, CLOSED_STAGES, OUTREACH_SHEET, SEGMENTS, shown, text, to_number, today_cot, truthy
 
 TASK, EVENT, PROSPECT, SALE = "tarea", "reunion", "prospecto", "venta"
 LOST = "Perdido"
@@ -47,7 +47,7 @@ def is_open_sale(sale):
 
 def stage_short(stage):
     """«4. Demo 48h y Propuesta» -> «Demo 48h y Propuesta»."""
-    stage = text(stage)
+    stage = shown(stage)
     return stage.split(". ", 1)[-1] if stage[:1].isdigit() else stage
 
 

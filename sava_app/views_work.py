@@ -52,7 +52,7 @@ def work_view(ctx):
     if view in ("Embudo", "Clientes"):
         with st.container(horizontal=True, horizontal_alignment="center"):
             if st.button(":material/person_add: Nuevo prospecto con calificación", key="vt_prospect",
-                         help="Registra un prospecto con sus 4 preguntas y, si quieres, el diagnóstico agendado."):
+                         help="Registra un prospecto con sus 4 preguntas y, si quieres, la visita gratis agendada."):
                 dialogs.prospect_wizard(ctx)
     if view in ("Embudo", "Clientes", "Dinero", "Precios"):
         st.caption("SAVA complementa el facturador del cliente (Alegra, Siigo u otro): no emite factura electrónica ante la DIAN. "
@@ -196,7 +196,7 @@ def _quick_add(ctx):
     leader, people = auth.is_leader(ctx.user), _people(ctx)
     labels, refs = _business_choices(ctx, new=False)
     with st.container(key="quickadd"), st.form(form_key("vtquick"), border=False):
-        widths = [3.2, 2.4, 2, 1.8, 1.3, 1.1, 1.3] if leader else [3.6, 2.6, 2.1, 1.4, 1.1, 1.3]
+        widths = [3, 2.3, 2, 1.8, 1.4, 1.1, 1.5] if leader else [3.6, 2.6, 2.1, 1.4, 1.1, 1.3]
         slots = st.columns(widths, vertical_alignment="bottom", gap="small")
         title = slots[0].text_input("¿Qué hay que hacer?", placeholder="Ej. Llamar a la ferretería para agendar la visita", max_chars=200)
         business = slots[1].selectbox("Negocio", list(labels), format_func=labels.get)
@@ -207,7 +207,7 @@ def _quick_add(ctx):
             who = slots[3].selectbox("Responsable", list(people), format_func=people.get, index=list(people).index(who) if who in people else 0)
         day = slots[-3].date_input("Fecha", value=today(), format="DD/MM/YYYY")
         hour = slots[-2].time_input("Hora", value=None, help="Déjala vacía si es una tarea.", step=timedelta(minutes=15))
-        if slots[-1].form_submit_button("Agregar", type="primary", icon=":material/add:", use_container_width=True):
+        if slots[-1].form_submit_button("Agregar", type="primary", use_container_width=True):
             negocio = refs.get(business, {})
             fields = {"id": pending_id("vtquick", "EVT" if hour else "TASK"), "titulo": title, "resp_id": who, "dia": day, "hora": hour,
                       "negocio": negocio, "producto": product}

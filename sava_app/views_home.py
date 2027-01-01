@@ -6,7 +6,7 @@ import streamlit as st
 
 from sava_app import editors, agenda, auth, dialogs, insights, ledger, rules, tables, theme
 from sava_app import goals as goal_rules
-from sava_app.schema import COT, text, to_number
+from sava_app.schema import COT, shown, text, to_number
 from sava_app.ui import view_switch, cop, kpi_row, long_date, person_name, today
 
 
@@ -30,7 +30,7 @@ def quick_actions(ctx):
 
 def _funnel(ctx):
     counts = insights.funnel(ctx.data["2_Clientes_Ventas"])
-    rows = [(stage, reached, pct, theme.TONES[tables.STAGE_TONES.get(stage, "info")][3]) for stage, reached, pct in insights.conversion(counts)]
+    rows = [(shown(stage), reached, pct, theme.TONES[tables.STAGE_TONES.get(stage, "info")][3]) for stage, reached, pct in insights.conversion(counts)]
     st.markdown(theme.funnel_html(rows), unsafe_allow_html=True)
     st.caption("Cuántas ventas llegaron a cada etapa (o más lejos) y qué porcentaje pasó desde la etapa anterior.")
 
@@ -198,7 +198,7 @@ def render_search(ctx, query):
                 if label == "Tareas":
                     st.write(f"• {text(row['titulo'])} — {text(row['estado'])} · {person_name(ctx.data['1_Usuarios'], row['asignado_a_id'])}")
                 elif label == "Ventas":
-                    st.write(f"• {text(row['empresa_nombre'])} — {text(row['etapa_embudo'])}")
+                    st.write(f"• {text(row['empresa_nombre'])} — {shown(row['etapa_embudo'])}")
                 elif label == "Documentos":
                     st.write(f"• {text(row['nombre_archivo'])} ({text(row['tipo_documento'])})")
                 else:

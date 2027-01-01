@@ -7,7 +7,7 @@ import streamlit as st
 
 from sava_app import actions, agenda, auth, dialogs, editors, tables, theme
 from sava_app.data import DataError, append_unique, write_change
-from sava_app.schema import EVENT_MODALITIES, EVENT_STATES, EVENT_TYPES, PRIORITIES, TASK_STATES, text, to_number, truthy
+from sava_app.schema import EVENT_MODALITIES, EVENT_STATES, EVENT_TYPES, PRIORITIES, TASK_STATES, shown, text, to_number, truthy
 from sava_app.ui import active_users, attempt, form_key, page_actions, pending_id, person_name, today, view_switch
 from sava_app.views_goal import company_goal_view
 
@@ -54,7 +54,7 @@ def item_rows(data, today_):
         rows.append({
             "id": text(r["evento_id"]), "clase": EVENT, "titulo": text(r["titulo"]), "resp_id": text(r["responsable_id"]),
             "resp": person_name(users, r["responsable_id"]), "creador": "", "dia": day, "hora": start[11:16], "hecho": done, "done": done,
-            "detalle": " · ".join(p for p in (companies.get(text(r["venta_id"]), ""), text(r["tipo_evento"]), text(r["ubicacion_o_link"])) if p)[:110],
+            "detalle": " · ".join(p for p in (companies.get(text(r["venta_id"]), ""), shown(r["tipo_evento"]), text(r["ubicacion_o_link"])) if p)[:110],
             "etiqueta": "Reunión" if text(r["estado"]) != "Cancelada" else "Cancelada", "estado": text(r["estado"]),
             "late": bool(day) and day < today_ and not done, "inicio": start[:10], "tipo": text(r["tipo_evento"]), "modalidad": text(r["modalidad"]),
             "lugar": text(r["ubicacion_o_link"]), "estado_e": text(r["estado"]), "notas": text(r["notas_resultado"]),
@@ -110,7 +110,7 @@ def _columns(ctx):
         {"key": "extra", "label": "Hora extra autorizada", "edit": "check", "hidden": True},
         {"key": "inicio", "label": "Fecha", "edit": "date", "hidden": True},
         {"key": "hora", "label": "Hora (HH:MM)", "edit": "text", "max_chars": 5, "placeholder": "14:30", "hidden": True},
-        {"key": "tipo", "label": "Tipo de reunión", "edit": "select", "options": EVENT_TYPES, "hidden": True},
+        {"key": "tipo", "label": "Tipo de reunión", "edit": "select", "options": EVENT_TYPES, "format": shown, "hidden": True},
         {"key": "estado_e", "label": "Estado", "edit": "select", "options": EVENT_STATES, "hidden": True},
         {"key": "modalidad", "label": "Modalidad", "edit": "select", "options": EVENT_MODALITIES, "hidden": True},
         {"key": "lugar", "label": "Lugar o enlace", "edit": "text", "max_chars": 300, "hidden": True},

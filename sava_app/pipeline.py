@@ -8,11 +8,11 @@ from datetime import datetime, time, timedelta
 
 from sava_app import auth, rules
 from sava_app.data import DataError, append_unique, replace_values, write_multi
-from sava_app.schema import CLOSED_STAGES, NON_PROGRAM_PRODUCTS, SALE_STAGES, text, to_number, today_cot, truthy
+from sava_app.schema import CLOSED_STAGES, NON_PROGRAM_PRODUCTS, SALE_STAGES, shown, text, to_number, today_cot, truthy
 
 STAGE_ORDER = tuple(stage for stage in SALE_STAGES if stage != "Perdido")
 ACTIONS = {
-    "diagnostico": {"label": "Pasar a Diagnóstico", "target": "3. Diagnóstico 30m", "icon": ":material/search:"},
+    "diagnostico": {"label": "Pasar a Visita gratis", "target": "3. Diagnóstico 30m", "icon": ":material/search:"},
     "propuesta": {"label": "Generar propuesta", "target": "4. Demo 48h y Propuesta", "icon": ":material/description:"},
     "cerrar": {"label": "Cerrar venta", "target": "5. Cierre", "icon": ":material/check_circle:"},
     "instalar": {"label": "Programar Setup", "target": "6. Instalación", "icon": ":material/build:"},
@@ -81,7 +81,7 @@ def schedule_diagnosis(sheets, sale, owner, today, when=None):
     start = when or default_meeting_start(today)
     before = len(sheets["6_Calendario_Eventos"])
     sheets["6_Calendario_Eventos"] = append_unique(sheets["6_Calendario_Eventos"], "evento_id", _event(
-        f"EVT-{sale_id}-DIAG", "Diagnóstico Cliente (30m)", f"Diagnóstico · {text(sale['empresa_nombre'])}", sale_id, owner, start, 30,
+        f"EVT-{sale_id}-DIAG", "Diagnóstico Cliente (30m)", f"Visita gratis · {text(sale['empresa_nombre'])}", sale_id, owner, start, 30,
         place=text(sale.get("ciudad", ""))))
     return len(sheets["6_Calendario_Eventos"]) > before
 
@@ -98,7 +98,7 @@ def apply_stage(sheets, actor, sale_id, target, today=None, options=None):
     if target == current:
         return ["La venta ya estaba en esa etapa."]
     if target != "Perdido" and current != "Perdido" and stage_index(current) >= stage_index(target):
-        return [f"La venta ya está en una etapa posterior ({current})."]
+        return [f"La venta ya está en una etapa posterior ({shown(current)})."]
     auth.check_edit_sale(sheets, actor, sale_id, {"etapa_embudo": target})
     parameters = rules.read_parameters(sheets["0_Parametros"])
     candidate = dict(sale) | {"etapa_embudo": target}
@@ -107,7 +107,7 @@ def apply_stage(sheets, actor, sale_id, target, today=None, options=None):
         raise DataError(errors[0])
 
     company, seller = text(sale["empresa_nombre"]), text(sale["vendedor_id"]) or actor["id"]
-    changes, effects = {"etapa_embudo": target}, [f"Etapa: {target}"]
+    changes, effects = {"etapa_embudo": target}, [f"Etapa: {shown(target)}"]
     tasks, events = sheets["3_Tareas"], sheets["6_Calendario_Eventos"]
 
     def add_task(row):
@@ -120,7 +120,7 @@ def apply_stage(sheets, actor, sale_id, target, today=None, options=None):
     if target == "3. Diagnóstico 30m":
         sheets["6_Calendario_Eventos"] = events
         if schedule_diagnosis(sheets, sale, seller, today, options.get("when")):
-            effects.append("Reunión de diagnóstico agendada")
+            effects.append("Visita gratis agendada")
         events = sheets["6_Calendario_Eventos"]
     elif target == "4. Demo 48h y Propuesta":
         add_task(_task(f"TSK-{sale_id}-DEMO", f"Preparar demo con los productos de {company} (48 h)",
@@ -226,7 +226,7 @@ def submit_prospect(store, user, data, today=None, diagnose=False, when=None):
         if len(sheets["2_Clientes_Ventas"]) > before:
             messages.append("Prospecto registrado a tu nombre")
         if diagnose and schedule_diagnosis(sheets, row, data["vendedor_id"], today, when):
-            messages.append("Diagnóstico agendado")
+            messages.append("Visita gratis agendada")
 
     write_multi(store, user, mutate, "crear prospecto", data["venta_id"], "Prospecto con precios automáticos", modulo="2_Clientes_Ventas")
     return data["venta_id"], messages

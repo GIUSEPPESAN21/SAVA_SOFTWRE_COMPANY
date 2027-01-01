@@ -306,6 +306,17 @@ def text(value):
     return "" if is_missing(value) else str(value).strip()
 
 
+_SHOWN = {  # valores guardados en el libro que se muestran con otra palabra: los datos no cambian
+    "3. Diagnóstico 30m": "3. Visita gratis", "Diagnóstico Cliente (30m)": "Visita gratis (30 min)", "Diagnósticos": "Visitas gratis",
+}
+
+
+def shown(value):
+    """Cómo se le muestra a una persona un valor del contrato de datos («Visita gratis» en lugar de «Diagnóstico»)."""
+    value = text(value)
+    return _SHOWN.get(value, value)
+
+
 def truthy(value):
     return text(value).lower() in ("true", "1", "si", "sí", "yes", "verdadero")
 

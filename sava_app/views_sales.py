@@ -6,11 +6,11 @@ import streamlit as st
 
 from sava_app import actions, auth, catalog, dialogs, editors, integrations, ledger, outreach, pipeline, rules, tables, theme
 from sava_app.proposals import build_proposal, proposal_lines
-from sava_app.schema import CLOSED_STAGES, COT, OUTREACH_SHEET, PAYMENT_CONCEPTS, SALE_STAGES, text, to_number
+from sava_app.schema import CLOSED_STAGES, COT, OUTREACH_SHEET, PAYMENT_CONCEPTS, SALE_STAGES, shown, text, to_number
 from sava_app.views_outreach import outreach_view
 from sava_app.ui import attempt, cop, kpi_row, page_actions, period_label, view_switch, person_name, sale_label, today
 
-STAGE_COLOR = {"1. Prospecto nuevo": "#8B5CF6", "2. Contacto": "#6EA0FF", "3. Diagnóstico 30m": "#F59E0B", "4. Demo 48h y Propuesta": "#F97316",
+STAGE_COLOR = {"1. Prospecto nuevo": "#8B5CF6", "2. Contacto": "#1D4ED8", "3. Diagnóstico 30m": "#F59E0B", "4. Demo 48h y Propuesta": "#F97316",
                "5. Cierre": "#22C55E", "6. Instalación": "#14B8A6", "7. SAVA Care": "#1D4ED8", "Perdido": "#64748B"}
 NUMBER_PREFIX = r"^[0-9]+[.]\s*"
 
@@ -141,7 +141,7 @@ def _board(ctx, sales):
         in_stage = sales[sales["etapa_embudo"].map(text) == stage]
         color = STAGE_COLOR[stage]
         with column:
-            st.markdown(f'<div class="kb-col" style="border-top:4px solid {color}"><span>{stage.split(". ", 1)[-1]}</span>'
+            st.markdown(f'<div class="kb-col" style="border-top:4px solid {color}"><span>{shown(stage).split(". ", 1)[-1]}</span>'
                         f'<span class="count" style="background:{color}">{len(in_stage)}</span></div>', unsafe_allow_html=True)
             for _, sale in in_stage.iterrows():
                 _card(ctx, sale, leader, color)
@@ -152,7 +152,7 @@ def _board(ctx, sales):
         _card(ctx, sale, leader, STAGE_COLOR[text(sale["etapa_embudo"])], compact=True)
 
 
-SHORT_ACTIONS = {"diagnostico": "Diagnóstico", "propuesta": "Propuesta", "cerrar": "Cerrar venta", "instalar": "Setup", "care": "Activar Care"}
+SHORT_ACTIONS = {"diagnostico": "Visita gratis", "propuesta": "Propuesta", "cerrar": "Cerrar venta", "instalar": "Setup", "care": "Activar Care"}
 
 
 def _card(ctx, sale, leader, color, compact=False):
@@ -187,7 +187,7 @@ def _card(ctx, sale, leader, color, compact=False):
 
 def _stage_label(stage):
     """«4. Demo 48h y Propuesta» -> «🟠 Demo 48h y Propuesta» (emoji de la etapa, sin el número)."""
-    return f"{tables.STAGE_EMOJI.get(stage, '')} {re.sub(NUMBER_PREFIX, '', stage)}".strip()
+    return f"{tables.STAGE_EMOJI.get(stage, '')} {re.sub(NUMBER_PREFIX, '', shown(stage))}".strip()
 
 
 def _clients(ctx, sales):
