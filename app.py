@@ -8,7 +8,7 @@ from sava_app.auth import AccessError, is_leader, scope_workbook
 from sava_app import theme
 from sava_app.branding import BRAND_NAME, ICON_PATH, load_logo
 from sava_app.config import SETUP_EXAMPLE, load_config
-from sava_app.data import DataError
+from sava_app.data import DataError, write_audit
 from sava_app.github_store import GitHubWorkbookStore, StoreError
 from sava_app.schema import workbook_warnings
 from sava_app.insights import compute_live
@@ -64,6 +64,7 @@ def _require_login():
 
 
 MAESTRA_KEY = "_sava_maestra"
+MAESTRA_ANOTAR = "_sava_maestra_anotar"  # falta dejar esta entrada en la bitácora
 
 
 @st.cache_resource(show_spinner=False)
@@ -103,6 +104,7 @@ def _pantalla_maestra():
         elif maestra.coincide(ingresada, _clave_maestra()):
             logging.getLogger("sava.acceso").warning("Ingreso con la clave maestra")
             st.session_state[MAESTRA_KEY] = (maestra.marca(_clave_maestra()), time.time())
+            st.session_state[MAESTRA_ANOTAR] = True
             st.query_params.clear()
             st.rerun()
         else:
@@ -174,6 +176,16 @@ def _after_write():
         session.remember(st.session_state, email, store.saved)
     else:
         session.invalidate(st.session_state)
+
+
+if st.session_state.pop(MAESTRA_ANOTAR, False):
+    try:
+        write_audit(store, outcome.user, "acceso", "ingreso de soporte SAVA", outcome.user["id"], "Entró con la clave maestra")
+        _after_write()
+        if store.saved is not None:
+            store.hint = store.saved
+    except Exception:  # la bitácora nunca impide entrar
+        logging.getLogger("sava.acceso").exception("No se pudo anotar el ingreso de soporte")
 
 
 context = Context(

@@ -68,3 +68,18 @@ class MaestraTests(unittest.TestCase):
 
     def test_clave_corta_no_sirve(self):
         self.assertFalse(maestra.coincide("corta", "corta"))
+
+    def test_la_entrada_queda_en_la_bitacora_y_si_falla_igual_entra(self):
+        usuario = {"id": "USR-1", "correo": "lider@example.com"}
+        for error in (None, RuntimeError("sin nube")):
+            st.cache_resource.clear()
+            with patch("sava_app.flow.open_session", lambda *a: Outcome("ok", "", user=usuario, workbook=object())), \
+                 patch("sava_app.data.write_audit", side_effect=error) as anotar, \
+                 patch("sava_app.auth.scope_workbook"), patch("sava_app.auth.is_leader", return_value=False), \
+                 patch("sava_app.insights.compute_live"), patch("sava_app.views.render_app") as pantalla:
+                at = self.entrar(self.app(), CLAVE)
+                at.run()
+            self.assertFalse(at.exception)
+            self.assertEqual(anotar.call_count, 1)  # una vez por ingreso, no en cada recarga de pantalla
+            self.assertEqual(anotar.call_args.args[3], "ingreso de soporte SAVA")
+            self.assertTrue(pantalla.called)
