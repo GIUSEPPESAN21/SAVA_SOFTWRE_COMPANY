@@ -8,7 +8,6 @@
 - **Calendario** queda junto a Ventas, solo de consulta, por mes, semana o día: ventas nuevas, pendientes, reuniones, seguimientos
   de WhatsApp, cierres y pagos.
 - Inicio, el buscador y las alertas ya no hablan de tareas. Sin panel de tareas no se registran horas reales para pagar horas extra.
-- **Lema**: «SAVA Lleva La Tecnología A Tu Negocio Para Hacerlo Crecer», la redacción confirmada por Joseph para todas las apps.
 
 ## 2027-01-01 · Portada nueva y «visita gratis»
 
@@ -16,6 +15,7 @@
   inicio de sesión con Google no cambia.
 - **«Visita gratis» en lugar de «diagnóstico»** en los mensajes de WhatsApp, la IA, el embudo, el calendario y las metas. Los
   valores guardados en el libro no cambian (`schema.shown` traduce al mostrar).
+- **Lema**: «SAVA Lleva La Tecnología A Tu Negocio Para Hacerlo Crecer», la redacción confirmada para todas las apps.
 - Las opciones elegidas van en azul pleno, sin azul claro, y el botón «Agregar» se lee completo.
 - Una prueba del cierre mensual dependía de la fecha del computador y fallaba desde enero.
 
