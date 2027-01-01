@@ -233,9 +233,6 @@ def pre_checks(workbook, period):
         if text(pay["venta_id"]) not in closed_ids and text(pay["concepto"]) != "SAVA Care":
             issues.append(("warning", f"Pago {text(pay['pago_id'])}: la venta {text(pay['venta_id'])} no está cerrada; no causa comisión."))
     tasks = workbook["3_Tareas"]
-    due = tasks[(tasks["estado"].map(text) != "Completada") & tasks["fecha_limite"].map(lambda v: bool(text(v)) and text(v)[:7] <= period).astype(bool)]
-    if len(due):
-        issues.append(("warning", f"Hay {len(due)} tarea(s) abierta(s) con fecha límite dentro del periodo; seguirán abiertas tras el cierre."))
     liquidations = workbook["12_Liquidaciones"]
     unpaid = liquidations[(liquidations["estado"].map(text) == "Calculada") & (liquidations["periodo"].map(text) < period)]
     if len(unpaid):
