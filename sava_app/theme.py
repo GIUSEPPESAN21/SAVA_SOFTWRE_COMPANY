@@ -720,7 +720,7 @@ def login_hero_html():
 def login_panel_html():
     """Lado de ingreso; el botón de Google lo pone Streamlit debajo."""
     return ('<div class="sv-login-panel"><h2>Entra a tu espacio</h2>'
-            '<p>Ventas, tareas, equipo y finanzas de SAVA. Usa tu cuenta de Google autorizada.</p></div>')
+            '<p>Ventas, calendario, equipo y finanzas de SAVA. Usa tu cuenta de Google autorizada.</p></div>')
 
 
 def footer():

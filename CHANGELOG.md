@@ -1,5 +1,14 @@
 # Cambios
 
+## 2027-01-01 · Solo Ventas y Calendario
+
+- Se retira **Ventas y tareas**. Ya no se crean, editan ni marcan tareas o reuniones a mano: los pendientes y las reuniones nacen
+  de las acciones de cada venta. Los datos guardados no cambian.
+- **Ventas** vuelve a ser su propia sección, con Clientes, Tablero, WhatsApp, Dinero (dirección), Metas y Precios.
+- **Calendario** queda junto a Ventas, solo de consulta, por mes, semana o día: ventas nuevas, pendientes, reuniones, seguimientos
+  de WhatsApp, cierres y pagos.
+- Inicio, el buscador y las alertas ya no hablan de tareas. Sin panel de tareas no se registran horas reales para pagar horas extra.
+
 ## 2027-01-01 · Portada nueva y «visita gratis»
 
 - **Portada de acceso** a toda la ventana: grafito con el logo completo en blanco y el lema, y un bloque azul para entrar. El

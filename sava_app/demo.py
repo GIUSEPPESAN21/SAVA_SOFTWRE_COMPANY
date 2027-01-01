@@ -75,12 +75,12 @@ def build_demo_workbook(period=None):
          "fecha_limite": f"{period}-21", "horas_estimadas": 12, "es_hora_extra": True},
         {"tarea_id": "T-D3", "titulo": "Calendario de contenido de enero", "estado": "En revisión", "prioridad": "Media",
          "asignado_a_id": "USR-D05", "creado_por_id": "USR-D00", "fecha_asignacion": f"{period}-08", "fecha_limite": f"{period}-20"},
-        {"tarea_id": "T-D4", "titulo": "Guion de diagnóstico de 30 minutos", "estado": "Completada", "prioridad": "Media",
+        {"tarea_id": "T-D4", "titulo": "Guion de la visita gratis de 30 minutos", "estado": "Completada", "prioridad": "Media",
          "asignado_a_id": "USR-D01", "creado_por_id": "USR-D00", "fecha_asignacion": f"{period}-05", "fecha_completada": f"{period}-09"}])
     wb["6_Calendario_Eventos"] = _frame("6_Calendario_Eventos", [
         {"evento_id": "E-D1", "tipo_evento": "Sesión Quincenal Equipo", "titulo": "Sesión de mitad de mes", "responsable_id": "USR-D00",
          "fecha_inicio_iso": f"{period}-27T09:00", "fecha_fin_iso": f"{period}-27T11:00", "modalidad": "Virtual", "estado": "Programada"},
-        {"evento_id": "E-D2", "tipo_evento": "Diagnóstico Cliente (30m)", "titulo": "Diagnóstico · Tienda Demo", "venta_id": "V-D6",
+        {"evento_id": "E-D2", "tipo_evento": "Diagnóstico Cliente (30m)", "titulo": "Visita gratis · Tienda Demo", "venta_id": "V-D6",
          "responsable_id": "USR-D03", "fecha_inicio_iso": f"{period}-23T10:00", "fecha_fin_iso": f"{period}-23T10:30", "modalidad": "Presencial",
          "ubicacion_o_link": "Buga", "estado": "Programada"},
         {"evento_id": "E-D3", "tipo_evento": "Privada Interna", "titulo": "Revisión privada de honorarios", "responsable_id": "USR-D00",

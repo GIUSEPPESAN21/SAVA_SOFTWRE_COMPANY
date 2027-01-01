@@ -1,5 +1,4 @@
 """Edición en línea, cierre asistido, alertas inteligentes, propuesta en texto y Google Sheets (todo sin red)."""
-import re
 import unittest
 from datetime import date
 
@@ -110,17 +109,16 @@ class InsightsTests(unittest.TestCase):
         self.assertEqual(insights.previous_month("2026-01"), "2025-12")
         self.assertEqual(insights.previous_month("2026-12"), "2026-11")
 
-    def test_bottlenecks_flag_stalled_sales_pending_collection_and_overdue_tasks(self):
+    def test_bottlenecks_flag_stalled_sales_and_pending_collection(self):
         fake, _ = december_store()
         store = make_store(fake)
         data = {"venta_id": "VTA-OLD", "empresa_nombre": "Ferretería Vieja", "segmento": "Pyme (<=10 empleados)", "calificacion": [True] * 4,
                 "producto": "SAVA Stock (Suscripción)", "incluye_setup": False, "incluye_care": False, "vendedor_id": "USR-C06", "consentimiento": True}
         pipeline.submit_prospect(store, VALERIA, data, today=date(2026, 12, 1))
-        actions.create_task(store, CEO, {"id": "TSK-LATE", "titulo": "Vencida", "asignado_a_id": "USR-C06", "fecha_limite": date(2026, 12, 5)})
         alerts = insights.bottlenecks(fake.workbook(), today=DEC20)
         messages = [m for _, m, _ in alerts]
         self.assertTrue(any("Ferretería Vieja" in m and "19 días" in m for m in messages))
-        self.assertTrue(any(re.search(r"\d+ tareas? vencidas?", m) for m in messages))
+        self.assertFalse(any("tarea" in m for m in messages))  # ya no hay panel de tareas
         ordered = insights.smart_alerts(fake.workbook(), PARAMS, DEC20)
         levels = [level for level, _, _ in ordered]
         rank = {"error": 0, "warning": 1, "info": 2, "success": 3}
