@@ -208,6 +208,60 @@ class ConfidentialDataTests(unittest.TestCase):
             crypto.decrypt_fields(self.key, "basura")
         self.assertFalse(crypto.valid_key("no-es-clave"))
 
+    def _screen(self, body, user_id, key):
+        """Dibuja una sola pantalla de datos confidenciales con la base de prueba."""
+        from types import SimpleNamespace
+
+        from streamlit.testing.v1 import AppTest
+        me = {"id": "USR-C02", "nombre": "Alejandro", "email": "alejandro@example.test", "rol": "Empleado", "area": ""}
+        ctx = SimpleNamespace(user=LEADER_USER if user_id == "USR-CEO" else me,
+                              config=SimpleNamespace(data_key=key, previous_keys=()), store=self.store, data=self.store.load())
+        ctx.invalidate = lambda: setattr(ctx, "data", self.store.load())
+        app = AppTest.from_function(body, default_timeout=30)
+        app.session_state["ctx_prueba"] = ctx
+        return app.run()
+
+    def _stored(self, user_id, key):
+        sheet = self.fake.workbook()["10_Personal_Confidencial"]
+        return crypto.decrypt_fields(key, text(sheet[sheet["user_id"] == user_id].iloc[0]["datos_cifrados"]))
+
+    def _rewrite(self, app, prefix, new, old):
+        self.assertFalse(app.exception)
+        self.assertTrue(any("otra clave" in w.value for w in app.warning))
+        save = next(b for b in app.button if b.label == "Guardar (cifrado)")
+        app.text_input(key=f"{prefix}-cedula").set_value("222")
+        save.click().run()  # sin la casilla no se reemplaza nada
+        self.assertTrue(any("casilla" in e.value for e in app.error))
+        self.assertEqual(self._stored("USR-C02", old)["cedula"], "111")
+        app.checkbox(key=f"{prefix}-reemplazar").check()
+        next(b for b in app.button if b.label == "Guardar (cifrado)").click().run()
+        self.assertFalse(app.exception)
+        self.assertEqual(self._stored("USR-C02", new)["cedula"], "222")
+
+    def test_leader_can_rewrite_a_record_saved_with_a_lost_key(self):
+        old, new = crypto.generate_key(), crypto.generate_key()
+        personal.save_personal(self.store, LEADER_USER, old, "USR-C02", {"cedula": "111"})
+
+        def body():
+            import streamlit as st
+            from sava_app.views_master import _confidential
+            _confidential(st.session_state["ctx_prueba"], "USR-C02", "Alejandro")
+
+        app = self._screen(body, "USR-CEO", new)
+        app.button(key="conf-open-USR-C02").click().run()
+        self._rewrite(app, "conf-USR-C02", new, old)
+
+    def test_employee_can_rewrite_own_record_saved_with_a_lost_key(self):
+        old, new = crypto.generate_key(), crypto.generate_key()
+        personal.save_personal(self.store, LEADER_USER, old, "USR-C02", {"cedula": "111"})
+
+        def body():
+            import streamlit as st
+            from sava_app.views import my_data_view
+            my_data_view(st.session_state["ctx_prueba"])
+
+        self._rewrite(self._screen(body, "USR-C02", new), "my", new, old)
+
     def test_key_rotation_reads_old_tokens_and_rotates(self):
         old, new = crypto.generate_key(), crypto.generate_key()
         token = crypto.encrypt_fields(old, {"cedula": "9"})

@@ -5,7 +5,7 @@ import pandas as pd
 import streamlit as st
 
 from sava_app import actions, auth, catalog, dialogs, editors, insights, monthly, payroll, personal, rules, tables, theme
-from sava_app.crypto import PERSONAL_FIELDS, CryptoError
+from sava_app.crypto import PERSONAL_FIELDS, CryptoError, UnreadableError
 from sava_app.data import append_unique, upsert_row, verify_log_chain, write_audit, write_change
 from sava_app.schema import (
     SCHEMA_VERSION, META_INDICATORS, serialize_workbook, shown, text, to_number, truthy,
@@ -123,6 +123,23 @@ def _people(ctx, users):
             st.rerun()
 
 
+def replace_unreadable_ok(unreadable, values, key):
+    """Dentro del formulario: una ficha que no abre solo se reemplaza con confirmación y con algún dato escrito.
+
+    Devuelve el motivo por el que no se puede guardar, o "" si se puede. El aviso va antes de los campos.
+    """
+    if not unreadable:
+        return ""
+    sure = st.checkbox("Entiendo que esto reemplaza la ficha anterior", key=f"{key}-reemplazar")
+    if not any(value.strip() for value in values.values()):
+        return "Escribe al menos un dato para reemplazar la ficha."
+    return "" if sure else "Marca la casilla para reemplazar la ficha anterior."
+
+
+UNREADABLE_NOTE = ("Esta ficha se guardó con otra clave de cifrado y no se puede abrir. Si tienes la clave anterior, agrégala en "
+                   "Secrets en `security.previous_data_keys`. Si se perdió, escribe los datos de nuevo.")
+
+
 def _confidential(ctx, target, name):
     key = ctx.config.data_key
     with st.expander("Datos confidenciales (cifrados)"):
@@ -131,21 +148,31 @@ def _confidential(ctx, target, name):
                        "Genérala con `python -m sava_app.cli genkey` y guarda una copia fuera de la nube.")
             return
         st.caption("Se guardan cifrados (Fernet). Cada consulta de un líder queda en la bitácora. El historial de Git conserva versiones previas cifradas.")
-        state_key = f"_conf_{target}"
+        state_key, lost_key = f"_conf_{target}", f"_conf_lost_{target}"
         if st.button("Ver / editar datos", key=f"conf-open-{target}"):
+            st.session_state.pop(lost_key, None)
             try:
                 st.session_state[state_key] = personal.read_personal(ctx.data, key, ctx.config.previous_keys, target, ctx.user)
                 attempt(ctx, lambda: personal.log_personal_view(ctx.store, ctx.user, target), quiet=True)
+            except UnreadableError:
+                st.session_state[state_key], st.session_state[lost_key] = {}, True
             except (CryptoError, auth.AccessError) as exc:
                 st.error(str(exc))
         if state_key not in st.session_state:
             return
-        current = st.session_state[state_key]
+        current, unreadable = st.session_state[state_key], st.session_state.get(lost_key, False)
+        if unreadable:
+            st.warning(UNREADABLE_NOTE)
         with st.form(f"conf-form-{target}"):
             values = {k: st.text_input(label, value=current.get(k, ""), key=f"conf-{target}-{k}") for k, label in PERSONAL_FIELDS}
+            blocked = replace_unreadable_ok(unreadable, values, f"conf-{target}")
             if st.form_submit_button("Guardar (cifrado)"):
-                if attempt(ctx, lambda: personal.save_personal(ctx.store, ctx.user, key, target, values), ok=f"Datos de {name} guardados"):
+                if blocked:
+                    st.error(blocked)
+                elif attempt(ctx, lambda: personal.save_personal(ctx.store, ctx.user, key, target, values), ok=f"Datos de {name} guardados"):
                     st.session_state[state_key] = values
+                    if st.session_state.pop(lost_key, None):
+                        st.rerun()
 
 
 def _offboarding(ctx, target, people, row):

@@ -11,7 +11,7 @@ from math import ceil
 import streamlit as st
 
 from sava_app import auth, editors, integrations, motivation, personal, tables, theme
-from sava_app.crypto import PERSONAL_FIELDS, CryptoError
+from sava_app.crypto import PERSONAL_FIELDS, CryptoError, UnreadableError
 from sava_app.data import append_unique, cot_now, write_audit, write_change
 from sava_app.github_store import StoreError
 from sava_app.google_workspace import GoogleWorkspace
@@ -23,7 +23,9 @@ from sava_app.ui import (
     Context, attempt, authorize_fresh, cop, form_key, kpi_row, pending_id, view_switch, sale_label, today,
 )
 from sava_app.views_home import command_center, my_day, render_search
-from sava_app.views_master import admin_view, audit_view, payroll_view, team_view
+from sava_app.views_master import (
+    UNREADABLE_NOTE, admin_view, audit_view, payroll_view, replace_unreadable_ok, team_view,
+)
 from sava_app.views_work import work_view
 
 __all__ = ["Context", "render_app"]
@@ -377,13 +379,20 @@ def my_data_view(ctx):
     if not key:
         st.warning("El cifrado aún no está configurado (falta security.data_key en Secrets). Pídele a la dirección que lo active.")
         return
+    unreadable = False
     try:
         current = personal.read_personal(ctx.data, key, ctx.config.previous_keys, user["id"], user)
+    except UnreadableError:
+        current, unreadable = {}, True
+        st.warning(UNREADABLE_NOTE)
     except (CryptoError, auth.AccessError) as exc:
         st.error(str(exc))
         return
     with st.form("my-confidential"):
         values = {k: st.text_input(label, value=current.get(k, ""), key=f"my-{k}") for k, label in PERSONAL_FIELDS}
+        blocked = replace_unreadable_ok(unreadable, values, "my")
         if st.form_submit_button("Guardar (cifrado)"):
-            if attempt(ctx, lambda: personal.save_personal(ctx.store, user, key, user["id"], values), ok="Datos guardados"):
+            if blocked:
+                st.error(blocked)
+            elif attempt(ctx, lambda: personal.save_personal(ctx.store, user, key, user["id"], values), ok="Datos guardados"):
                 st.rerun()

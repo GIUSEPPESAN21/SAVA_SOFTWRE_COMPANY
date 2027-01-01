@@ -1,5 +1,10 @@
 # Cambios
 
+## 2027-01-01 · Ficha confidencial guardada con otra clave
+
+- Si se pierde la clave de cifrado y se pone una nueva, las fichas viejas no abren. Antes tampoco se podían reescribir; ahora
+  Equipo y «Mis datos» avisan y dejan escribir los datos de nuevo, con una casilla de confirmación.
+
 ## 2027-01-01 · Portada nueva y «visita gratis»
 
 - **Portada de acceso** a toda la ventana: grafito con el logo completo en blanco y el lema, y un bloque azul para entrar. El
