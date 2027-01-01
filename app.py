@@ -1,11 +1,14 @@
+import logging
+import time
+
 import streamlit as st
 
-from sava_app import flow, session
+from sava_app import flow, maestra, session
 from sava_app.auth import AccessError, is_leader, scope_workbook
 from sava_app import theme
 from sava_app.branding import BRAND_NAME, ICON_PATH, load_logo
 from sava_app.config import SETUP_EXAMPLE, load_config
-from sava_app.data import DataError
+from sava_app.data import DataError, write_audit
 from sava_app.github_store import GitHubWorkbookStore, StoreError
 from sava_app.schema import workbook_warnings
 from sava_app.insights import compute_live
@@ -60,20 +63,73 @@ def _require_login():
             st.markdown('<p class="sv-login-help">¿Sin acceso? Pide a la dirección que agregue tu correo de Google.</p>', unsafe_allow_html=True)
 
 
+MAESTRA_KEY = "_sava_maestra"
+MAESTRA_ANOTAR = "_sava_maestra_anotar"  # falta dejar esta entrada en la bitácora
+
+
+@st.cache_resource(show_spinner=False)
+def _freno_maestra():
+    return maestra.Freno(10, 900)  # 10 fallos en 15 minutos en todo el servidor; Google sigue funcionando
+
+
+def _clave_maestra():
+    try:
+        return maestra.vigente(st.secrets.get("MASTER_PASSWORD"))
+    except Exception:
+        return ""
+
+
+def _entro_con_maestra():
+    """Sesión abierta con la clave maestra: solo esta pestaña, 30 minutos sin uso, y muere si la clave cambia."""
+    marca, uso = st.session_state.get(MAESTRA_KEY, ("", 0.0))
+    if not marca:
+        return False
+    if not maestra.sesion_sirve(marca, _clave_maestra(), uso, time.time()):
+        st.session_state.clear()
+        return False
+    st.session_state[MAESTRA_KEY] = (marca, time.time())
+    return True
+
+
+def _pantalla_maestra():
+    """Solo sale con ?maestra=1 y el secreto puesto; la portada normal no la menciona."""
+    _header("Espacio interno de trabajo")
+    with st.form("maestra"):
+        ingresada = st.text_input("Clave", type="password")
+        enviado = st.form_submit_button("Entrar", type="primary")
+    if enviado:
+        freno = _freno_maestra()
+        if not freno.abierto():
+            st.error("Demasiados intentos. Espera 15 minutos o entra con Google.")
+        elif maestra.coincide(ingresada, _clave_maestra()):
+            logging.getLogger("sava.acceso").warning("Ingreso con la clave maestra")
+            st.session_state[MAESTRA_KEY] = (maestra.marca(_clave_maestra()), time.time())
+            st.session_state[MAESTRA_ANOTAR] = True
+            st.query_params.clear()
+            st.rerun()
+        else:
+            freno.fallo()
+            st.error("Clave incorrecta.")
+
+
 config, problems = load_config(st.secrets)
 if problems:
     _show_setup(problems)
     st.stop()
 
-if not getattr(st.user, "is_logged_in", False):
-    _require_login()
+con_google = bool(getattr(st.user, "is_logged_in", False))
+if not con_google and not _entro_con_maestra():
+    if "maestra" in st.query_params and _clave_maestra():
+        _pantalla_maestra()
+    else:
+        _require_login()
     st.stop()
 
-email = (getattr(st.user, "email", "") or "").strip().lower()
+email = (getattr(st.user, "email", "") or "").strip().lower() if con_google else config.admin_email
 if not email:
     st.error("La identidad autenticada no incluye un correo electrónico verificable.")
     st.stop()
-if getattr(st.user, "email_verified", False) is not True:
+if con_google and getattr(st.user, "email_verified", False) is not True:
     st.error("OIDC debe confirmar el correo verificado antes de conceder acceso.")
     st.stop()
 
@@ -120,6 +176,16 @@ def _after_write():
         session.remember(st.session_state, email, store.saved)
     else:
         session.invalidate(st.session_state)
+
+
+if st.session_state.pop(MAESTRA_ANOTAR, False):
+    try:
+        write_audit(store, outcome.user, "acceso", "ingreso de soporte SAVA", outcome.user["id"], "Entró con la clave maestra")
+        _after_write()
+        if store.saved is not None:
+            store.hint = store.saved
+    except Exception:  # la bitácora nunca impide entrar
+        logging.getLogger("sava.acceso").exception("No se pudo anotar el ingreso de soporte")
 
 
 context = Context(
