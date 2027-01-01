@@ -6,7 +6,7 @@
   inicio de sesión con Google no cambia.
 - **«Visita gratis» en lugar de «diagnóstico»** en los mensajes de WhatsApp, la IA, el embudo, el calendario y las metas. Los
   valores guardados en el libro no cambian (`schema.shown` traduce al mostrar).
-- **Lema vigente**: «En SAVA llevamos la tecnología a tu negocio para hacerlo crecer».
+- **Lema**: «SAVA Lleva La Tecnología A Tu Negocio Para Hacerlo Crecer», la redacción confirmada para todas las apps.
 - Las opciones elegidas van en azul pleno, sin azul claro, y el botón «Agregar» se lee completo.
 - Una prueba del cierre mensual dependía de la fecha del computador y fallaba desde enero.
 
