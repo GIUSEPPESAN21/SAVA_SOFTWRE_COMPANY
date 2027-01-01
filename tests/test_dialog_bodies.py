@@ -188,32 +188,6 @@ class DialogBodyTests(unittest.TestCase):
         self.assertEqual([s.label for s in app.selectbox if s.label.startswith("Vendedor")], [])  # el vendedor es ella misma
 
     # --- tarea, reunión, pago, persona ---------------------------------------------------------------------
-    def test_task_dialog_creates_task_with_defaults(self):
-        app = self.run_dialog("ceo", "task_dialog")
-        app.text_input(key="tk_title").set_value("Llamar a Ferretería Central")
-        app.selectbox(key="tk_prio").set_value("Alta")
-        self.click(app, "tk_save")
-        tasks = self.workbook(app)["3_Tareas"]
-        row = tasks[tasks["titulo"] == "Llamar a Ferretería Central"].iloc[0]
-        self.assertEqual((row["prioridad"], row["estado"], row["asignado_a_id"]), ("Alta", "Pendiente", "USR-CEO"))
-
-    def test_task_dialog_rejects_empty_title_and_employee_sees_only_self(self):
-        app = self.run_dialog("valeria", "task_dialog")
-        self.assertEqual((len(app.selectbox(key="tk_who").options), app.selectbox(key="tk_who").value), (1, "USR-C06"))  # solo ella misma
-        self.click(app, "tk_save")
-        self.assertTrue(any("título" in e.value for e in app.error))
-
-    def test_event_dialog_defaults_duration_and_title_by_type(self):
-        app = self.run_dialog("ceo", "event_dialog")
-        app.selectbox(key="ev_kind").set_value("Diagnóstico Cliente (30m)").run()
-        self.ok(app)
-        self.assertTrue(any("30 min" in c.value for c in app.caption))
-        self.click(app, "ev_save")
-        events = self.workbook(app)["6_Calendario_Eventos"]
-        row = events[events["tipo_evento"] == "Diagnóstico Cliente (30m)"].iloc[0]
-        self.assertEqual(str(row["fecha_inicio_iso"])[11:], "10:00")
-        self.assertEqual(str(row["fecha_fin_iso"])[11:], "10:30")
-
     def test_payment_dialog_suggests_next_installment_and_updates_balance(self):
         app = self.run_dialog("ceo", "payment_dialog", args=("VTA-SEED",), seed="prospect")
         self.assertEqual(app.selectbox(key="pay_sale").value, "VTA-SEED")

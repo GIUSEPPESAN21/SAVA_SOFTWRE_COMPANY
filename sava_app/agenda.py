@@ -1,4 +1,4 @@
-"""Calendario del equipo: rejilla mensual, semana y agenda con reuniones, vencimientos de tareas y cierres de venta.
+"""Calendario del equipo: mes, semana y día con lo registrado en Ventas (ventas nuevas, pagos, reuniones, pendientes y cierres).
 
 Lógica pura (sin Streamlit): recibe el workbook que la app ya filtró por rol, así que respeta la privacidad de las reuniones
 (``scope_workbook``). Todo texto de la hoja se escapa antes de entrar al HTML.
@@ -14,8 +14,10 @@ MONTHS_ES = ("enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "ag
 WEEKDAYS_ES = ("Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo")
 WEEKDAYS_SHORT = ("Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom")
 
-KIND_MEETING, KIND_TASK, KIND_CLOSE, KIND_FOLLOW = "reunion", "tarea", "cierre", "seguimiento"
-KIND_LABELS = {KIND_MEETING: "Reuniones", KIND_TASK: "Tareas y pronósticos", KIND_FOLLOW: "Seguimientos de prospectos", KIND_CLOSE: "Cierres de venta"}
+KIND_MEETING, KIND_TASK, KIND_CLOSE, KIND_SALE, KIND_PAY, KIND_FOLLOW = "reunion", "tarea", "cierre", "venta", "pago", "seguimiento"
+ALL_KINDS = (KIND_SALE, KIND_MEETING, KIND_TASK, KIND_FOLLOW, KIND_CLOSE, KIND_PAY)
+KIND_LABELS = {KIND_SALE: "Ventas nuevas", KIND_MEETING: "Reuniones", KIND_TASK: "Pendientes", KIND_FOLLOW: "Seguimientos",
+               KIND_CLOSE: "Cierres de venta", KIND_PAY: "Pagos"}
 EVENT_TONES = {
     "Privada Interna": "violet", "Sesión Quincenal Equipo": "teal", "Diagnóstico Cliente (30m)": "info",
     "Demo Cliente (48h)": "orange", "Instalación SAVA Setup": "pink",
@@ -49,11 +51,11 @@ def week_days(day):
 
 
 def shift_cursor(day, mode, delta):
-    """Mueve el día seleccionado según la vista: un mes, una semana o 30 días."""
+    """Mueve el día seleccionado según la vista: un mes, una semana o un día."""
     if mode == "Mes":
         year, month = shift_month(day.year, day.month, delta)
         return date(year, month, min(day.day, calendar.monthrange(year, month)[1]))
-    return day + timedelta(days=7 * delta if mode == "Semana" else 30 * delta)
+    return day + timedelta(days=7 * delta if mode == "Semana" else delta)
 
 
 def view_range(day, mode):
@@ -63,7 +65,7 @@ def view_range(day, mode):
     if mode == "Semana":
         days = week_days(day)
         return days[0], days[-1]
-    return day, day + timedelta(days=29)
+    return day, day
 
 
 def _parse(value):
@@ -83,7 +85,7 @@ def _parse(value):
 
 # --- elementos --------------------------------------------------------------------------------------------------
 
-def collect_items(workbook, start, end, kinds=(KIND_MEETING, KIND_TASK, KIND_FOLLOW, KIND_CLOSE), today=None):
+def collect_items(workbook, start, end, kinds=ALL_KINDS, today=None):
     """Elementos del calendario entre ``start`` y ``end`` (incluidos), ordenados por día, hora y título."""
     today = today or date.today()
     names = {text(r["user_id"]): text(r["nombre_completo"]) for _, r in workbook["1_Usuarios"].iterrows()}
@@ -109,12 +111,10 @@ def collect_items(workbook, start, end, kinds=(KIND_MEETING, KIND_TASK, KIND_FOL
             day, _ = _parse(task["fecha_limite"])
             if day is None or not start <= day <= end or text(task["estado"]) == "Completada":
                 continue
-            overdue = day < today
             items.append({
-                "date": day, "time": "", "end": "", "title": text(task["titulo"]), "kind": KIND_TASK, "label": "Vence tarea",
-                "tone": "danger" if overdue else "warning", "owner": names.get(text(task["asignado_a_id"]), ""),
-                "detail": ("Vencida · " if overdue else "") + text(task["estado"]) + (f" · {sales[text(task['venta_id'])]}" if text(task["venta_id"]) in sales else "")
-                + forecasts.get(text(task["venta_id"]), ""),
+                "date": day, "time": "", "end": "", "title": text(task["titulo"]), "kind": KIND_TASK, "label": "Pendiente",
+                "tone": "warning", "owner": names.get(text(task["asignado_a_id"]), ""),
+                "detail": sales.get(text(task["venta_id"]), "") + forecasts.get(text(task["venta_id"]), ""),
                 "status": text(task["estado"]), "id": text(task["tarea_id"]),
             })
     if KIND_FOLLOW in kinds and OUTREACH_SHEET in workbook:
@@ -124,7 +124,7 @@ def collect_items(workbook, start, end, kinds=(KIND_MEETING, KIND_TASK, KIND_FOL
                 continue
             items.append({
                 "date": day, "time": "", "end": "", "title": f"Seguimiento · {text(row['negocio_nombre'])}", "kind": KIND_FOLLOW,
-                "label": "Seguimiento por WhatsApp", "tone": "teal", "owner": names.get(text(row["responsable_id"]), ""),
+                "label": "Seguimiento por WhatsApp", "tone": "orange", "owner": names.get(text(row["responsable_id"]), ""),
                 "detail": text(row["estado"]), "status": text(row["estado"]), "id": text(row["prospecto_id"]),
             })
     if KIND_CLOSE in kinds:
@@ -136,6 +136,26 @@ def collect_items(workbook, start, end, kinds=(KIND_MEETING, KIND_TASK, KIND_FOL
                 "date": day, "time": "", "end": "", "title": f"Cierre · {text(sale['empresa_nombre'])}", "kind": KIND_CLOSE, "label": "Cierre de venta",
                 "tone": "success", "owner": names.get(text(sale["vendedor_id"]), ""), "detail": text(sale["producto"]), "status": text(sale["etapa_embudo"]),
                 "id": text(sale["venta_id"]),
+            })
+    if KIND_SALE in kinds:
+        for _, sale in workbook["2_Clientes_Ventas"].iterrows():
+            day, _ = _parse(sale["fecha_creacion"])
+            if day is None or not start <= day <= end or text(sale["etapa_embudo"]) == "Perdido":
+                continue
+            items.append({
+                "date": day, "time": "", "end": "", "title": f"Nueva · {text(sale['empresa_nombre'])}", "kind": KIND_SALE, "label": "Venta registrada",
+                "tone": "info", "owner": names.get(text(sale["vendedor_id"]), ""), "detail": text(sale["producto"]), "status": text(sale["etapa_embudo"]),
+                "id": text(sale["venta_id"]),
+            })
+    if KIND_PAY in kinds:
+        for _, payment in workbook["8_Pagos"].iterrows():
+            day, _ = _parse(payment["fecha_pago"])
+            if day is None or not start <= day <= end:
+                continue
+            amount = f"$ {to_number(payment['monto_cop']) or 0:,.0f}".replace(",", ".")
+            items.append({
+                "date": day, "time": "", "end": "", "title": f"Pago {amount} · {sales.get(text(payment['venta_id']), '')}".rstrip(" ·"), "kind": KIND_PAY,
+                "label": "Pago recibido", "tone": "teal", "owner": "", "detail": text(payment["concepto"]), "status": "", "id": text(payment["pago_id"]),
             })
     return sorted(items, key=lambda i: (i["date"], i["time"] or "99:99", i["title"]))
 
@@ -211,14 +231,18 @@ def agenda_html(items, today=None, empty="No hay nada programado."):
     return "".join(out)
 
 
-def legend_html(kinds=(KIND_MEETING, KIND_TASK, KIND_FOLLOW, KIND_CLOSE)):
+def legend_html(kinds=ALL_KINDS):
     parts = []
     if KIND_MEETING in kinds:
         parts += [(label, EVENT_TONES[label]) for label in EVENT_TONES]
     if KIND_TASK in kinds:
-        parts += [("Vence tarea", "warning"), ("Tarea vencida", "danger")]
+        parts += [("Pendiente", "warning")]
     if KIND_FOLLOW in kinds:
-        parts += [("Seguimiento por WhatsApp", "teal")]
+        parts += [("Seguimiento por WhatsApp", "orange")]
     if KIND_CLOSE in kinds:
         parts += [("Cierre de venta", "success")]
+    if KIND_SALE in kinds:
+        parts += [("Venta registrada", "info")]
+    if KIND_PAY in kinds:
+        parts += [("Pago recibido", "teal")]
     return '<div class="sv-legend">' + "".join(f'<span><i style="background:{theme.TONES[t][3]}"></i>{escape(l)}</span>' for l, t in parts) + "</div>"
