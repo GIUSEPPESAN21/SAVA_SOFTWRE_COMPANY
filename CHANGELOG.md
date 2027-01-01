@@ -4,6 +4,7 @@
 
 - Si se pierde la clave de cifrado y se pone una nueva, las fichas viejas no abren. Antes tampoco se podían reescribir; ahora
   Equipo y «Mis datos» avisan y dejan escribir los datos de nuevo, con una casilla de confirmación.
+- Si falta la clave, Equipo tiene un botón para crear una al azar y pegarla en Secrets, sin correr scripts. No se guarda.
 
 ## 2027-01-01 · Solo Ventas y Calendario
 

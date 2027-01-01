@@ -251,6 +251,22 @@ class ConfidentialDataTests(unittest.TestCase):
         app.button(key="conf-open-USR-C02").click().run()
         self._rewrite(app, "conf-USR-C02", new, old)
 
+    def test_leader_creates_a_valid_key_on_screen_and_nothing_is_stored(self):
+        def body():
+            import streamlit as st
+            from sava_app.views_master import _confidential
+            _confidential(st.session_state["ctx_prueba"], "USR-C02", "Alejandro")
+
+        before = self.fake.files["data/sava_company.xlsx"]
+        app = self._screen(body, "USR-CEO", "")
+        self.assertFalse(app.code)
+        app.button(key="conf-newkey-USR-C02").click().run()
+        self.assertFalse(app.exception)
+        key = app.code[0].value.split('"')[1]
+        self.assertTrue(crypto.valid_key(key))
+        self.assertTrue(app.code[0].value.startswith("[security]\n"))
+        self.assertEqual(self.fake.files["data/sava_company.xlsx"], before)
+
     def test_employee_can_rewrite_own_record_saved_with_a_lost_key(self):
         old, new = crypto.generate_key(), crypto.generate_key()
         personal.save_personal(self.store, LEADER_USER, old, "USR-C02", {"cedula": "111"})

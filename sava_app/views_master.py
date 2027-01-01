@@ -5,7 +5,7 @@ import pandas as pd
 import streamlit as st
 
 from sava_app import actions, auth, catalog, dialogs, editors, insights, monthly, payroll, personal, rules, tables, theme
-from sava_app.crypto import PERSONAL_FIELDS, CryptoError, UnreadableError
+from sava_app.crypto import PERSONAL_FIELDS, CryptoError, UnreadableError, generate_key
 from sava_app.data import append_unique, upsert_row, verify_log_chain, write_audit, write_change
 from sava_app.schema import (
     SCHEMA_VERSION, META_INDICATORS, serialize_workbook, shown, text, to_number, truthy,
@@ -140,12 +140,22 @@ UNREADABLE_NOTE = ("Esta ficha se guardó con otra clave de cifrado y no se pued
                    "Secrets en `security.previous_data_keys`. Si se perdió, escribe los datos de nuevo.")
 
 
+def _new_key(target):
+    """Crea una clave al azar para pegarla en Secrets. No se guarda ni se registra: desaparece con la próxima acción."""
+    if not st.button("Crear una clave", key=f"conf-newkey-{target}"):
+        return
+    st.code(f'[security]\ndata_key = "{generate_key()}"', language="toml")
+    st.caption("Copia las dos líneas al final de Secrets, en los ajustes de la app en Streamlit, y guarda. Si ya hay un título "
+               "[security], reemplaza el que está. Guarda también una copia fuera de la nube: sin ella no se recuperan los datos. "
+               "No la envíes por chat. Cada vez que tocas el botón sale una clave distinta.")
+
+
 def _confidential(ctx, target, name):
     key = ctx.config.data_key
     with st.expander("Datos confidenciales (cifrados)"):
         if not key:
-            st.warning("Falta security.data_key en Secrets: sin clave no se guardan ni se muestran datos confidenciales. "
-                       "Genérala con `python -m sava_app.cli genkey` y guarda una copia fuera de la nube.")
+            st.warning("Falta security.data_key en Secrets: sin clave no se guardan ni se muestran datos confidenciales.")
+            _new_key(target)
             return
         st.caption("Se guardan cifrados (Fernet). Cada consulta de un líder queda en la bitácora. El historial de Git conserva versiones previas cifradas.")
         state_key, lost_key = f"_conf_{target}", f"_conf_lost_{target}"
