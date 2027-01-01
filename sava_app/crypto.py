@@ -32,6 +32,10 @@ class CryptoError(RuntimeError):
     """Cifrado desactivado, clave incorrecta o dato corrupto (sin revelar contenido)."""
 
 
+class UnreadableError(CryptoError):
+    """La ficha existe pero no abre con las claves configuradas (se guardó con otra clave o está dañada)."""
+
+
 def generate_key():
     return Fernet.generate_key().decode("ascii")
 
@@ -67,7 +71,7 @@ def decrypt_fields(key, token, previous=()):
     except CryptoError:
         raise
     except (InvalidToken, ValueError, UnicodeError):
-        raise CryptoError("No se pudo descifrar: clave incorrecta o dato corrupto.") from None
+        raise UnreadableError("No se pudo descifrar: clave incorrecta o dato corrupto.") from None
     return {k: str(data.get(k, "")) for k in _FIELD_KEYS}
 
 
