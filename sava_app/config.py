@@ -13,7 +13,10 @@ DEFAULT_WORKBOOK_PATH = "data/sava_company.xlsx"
 PROTECTED_BRANCHES = ("main", "master")
 _EMAIL = re.compile(r"[^\s@]+@[^\s@]+\.[^\s@]+")
 
-SETUP_EXAMPLE = """[github]
+SETUP_EXAMPLE = """# Opcional: clave maestra de SAVA (10+ caracteres); entra con ?maestra=1. Va antes de cualquier [sección].
+# MASTER_PASSWORD = "..."
+
+[github]
 database_token = "TOKEN_FINE_GRAINED_SOLO_REPO_PRIVADO"
 database_repository = "GIUSEPPESAN21/SAVA_SOFTWARE_COMPANY_DATABASE"
 database_branch = "giuseppesan21-private-database-workbook"

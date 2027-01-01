@@ -73,7 +73,10 @@ def render_app(ctx, refresh):
                 refresh()
                 st.rerun()
             if foot[1].button(":material/logout: Salir", key="nav_logout", use_container_width=True):
-                st.logout()
+                if getattr(st.user, "is_logged_in", False):
+                    st.logout()
+                st.session_state.clear()  # sesión abierta con la clave maestra: no hay cuenta de Google que cerrar
+                st.rerun()
     theme.daily_message(motivation.message_for(today()))
     icon, _emoji, kicker, subtitle = NAV[section]
     if section not in ("Centro de mando", "Mi día"):
