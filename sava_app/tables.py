@@ -12,7 +12,7 @@ import streamlit as st
 
 from sava_app import goals as goal_rules
 from sava_app import theme
-from sava_app.schema import text, to_number
+from sava_app.schema import shown as shown_text, text, to_number
 
 STAGE_EMOJI = {
     "1. Prospecto nuevo": "🔵", "2. Contacto": "🟣", "3. Diagnóstico 30m": "🟡", "4. Demo 48h y Propuesta": "🟠",
@@ -78,8 +78,8 @@ def _cell_html(column, value, row=None):
     if kind == "pill":
         label = text(value)
         tone = column.get("tones", {}).get(label, column.get("tone", "neutral"))
-        shown = re.sub(r"^\d+\.\s*", "", label) if column.get("strip_prefix") else label  # «4. Demo 48h…» -> «Demo 48h…»
-        return theme.pill_html(shown, tone, column.get("icons", {}).get(label, ""), title=label)
+        shown = re.sub(r"^\d+\.\s*", "", shown_text(label)) if column.get("strip_prefix") else shown_text(label)  # «4. Demo 48h…» -> «Demo 48h…»
+        return theme.pill_html(shown, tone, column.get("icons", {}).get(label, ""), title=shown_text(label))
     if kind == "money":
         return f'<span class="money">{escape(money_text(value))}</span>'
     if kind == "number":
@@ -90,7 +90,7 @@ def _cell_html(column, value, row=None):
     if kind == "date":
         return escape(date_text(value))
     if kind == "strong":
-        return f'<span class="strong sv-title" title="{escape(text(value))}">{escape(text(value))}</span>'
+        return f'<span class="strong sv-title" title="{escape(shown_text(value))}">{escape(shown_text(value))}</span>'
     if kind == "muted":
         return f'<span class="muted">{escape(text(value))}</span>'
     return escape(text(value))

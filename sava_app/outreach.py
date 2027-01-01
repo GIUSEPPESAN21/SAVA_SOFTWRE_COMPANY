@@ -190,7 +190,7 @@ def next_window(now):
 
 
 def next_visit_day(today):
-    """Próximo lunes, miércoles o viernes hábil: los días de diagnóstico de Joseph."""
+    """Próximo lunes, miércoles o viernes hábil: los días de visita gratis de Joseph."""
     day = today + timedelta(days=1)
     while day.weekday() not in (0, 2, 4) or day in colombia_holidays(day.year):
         day += timedelta(days=1)
@@ -200,7 +200,7 @@ def next_visit_day(today):
 # --- Mensaje ---------------------------------------------------------------------------------------------------
 
 def step_of(row):
-    """1 = primer mensaje; 2 = segundo (inventario y diagnóstico)."""
+    """1 = primer mensaje; 2 = segundo (inventario y visita gratis)."""
     return 1 if (to_number(row.get("mensajes_enviados")) or 0) < 1 else 2
 
 
@@ -223,12 +223,12 @@ def template_message(row, sender, step=None):
                 f"¿Te muestro cómo quedaría con el nombre de {business}?\n\n{OPT_OUT}")
     return (f"{hello} {who}\n\nTe dejo otra pregunta sobre {business}: {trade.bridge}\n\n"
             "Hacemos un programa que lleva tu inventario y tus ventas, y trabaja junto a tu facturador. "
-            "Lo vemos en un diagnóstico gratis de 30 minutos en tu local.\n\n¿Qué día te queda mejor esta semana o la próxima?\n\n" + OPT_OUT)
+            "Lo vemos en una visita gratis de 30 minutos en tu local.\n\n¿Qué día te queda mejor esta semana o la próxima?\n\n" + OPT_OUT)
 
 
 _CLIENT_MESSAGES = (
     (("1. Prospecto nuevo", "2. Contacto"), "Quería saber qué pensaste de lo que hablamos para {b}. ¿Te queda bien que te visite 30 minutos esta semana o la próxima?"),
-    (("3. Diagnóstico 30m",), "Te escribo por el diagnóstico de 30 minutos en {b}. ¿Seguimos con lo acordado o prefieres otro día?"),
+    (("3. Diagnóstico 30m",), "Te escribo por la visita gratis de 30 minutos en {b}. ¿Seguimos con lo acordado o prefieres otro día?"),
     (("4. Demo 48h y Propuesta",), "¿Pudiste ver la propuesta para {b}? Si te quedó alguna duda, la resolvemos por aquí."),
     (("5. Cierre", "6. Instalación"), "Te escribo para coordinar la instalación en {b}. ¿Qué día te queda mejor?"),
     (("7. SAVA Care",), "¿Cómo va todo con el programa en {b}? Si necesitas ayuda, cuéntame por aquí."),
@@ -304,7 +304,7 @@ def advice(row):
     yes = sum(1 for a in answers if a)
     trade = TRADES.get(text(row["giro"]), TRADES["Otro"])
     if yes >= 3:
-        return 0, ("NFC para abrir y diagnóstico para SAVA Stock" if answers[3] is not False
+        return 0, ("NFC para abrir y visita gratis para SAVA Stock" if answers[3] is not False
                    else "NFC para abrir y SAVA Basic si no alcanza para la entrada de Stock")
     if trade.stock:
         return 1, "NFC para abrir; confirma las 4 preguntas antes de hablar de SAVA Stock"
@@ -541,7 +541,7 @@ def delete_business(store, user, prospect_id):
 
 
 def to_pipeline(store, user, row, product, diagnose_at=None, include_setup=False):
-    """Interesado -> prospecto del embudo comercial, con precio de lista y, si se pide, el diagnóstico agendado."""
+    """Interesado -> prospecto del embudo comercial, con precio de lista y, si se pide, la visita gratis agendada."""
     prospect_id = text(row[KEY])
     sale_id = f"VTA-{prospect_id}"
     data = {

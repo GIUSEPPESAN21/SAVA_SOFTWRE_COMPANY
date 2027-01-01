@@ -1,5 +1,15 @@
 # Cambios
 
+## 2027-01-01 · Portada nueva y «visita gratis»
+
+- **Portada de acceso** a toda la ventana: grafito con el logo completo en blanco y el lema, y un bloque azul para entrar. El
+  inicio de sesión con Google no cambia.
+- **«Visita gratis» en lugar de «diagnóstico»** en los mensajes de WhatsApp, la IA, el embudo, el calendario y las metas. Los
+  valores guardados en el libro no cambian (`schema.shown` traduce al mostrar).
+- **Lema vigente**: «En SAVA llevamos la tecnología a tu negocio para hacerlo crecer».
+- Las opciones elegidas van en azul pleno, sin azul claro, y el botón «Agregar» se lee completo.
+- Una prueba del cierre mensual dependía de la fecha del computador y fallaba desde enero.
+
 ## 2026-12-27 · Ventas y tareas en un solo lugar
 
 - **Ventas y tareas** reemplaza a «Ventas y clientes» y «Tareas y agenda». Una actividad es, a la vez, la tarea, el pronóstico

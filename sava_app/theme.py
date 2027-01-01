@@ -12,7 +12,7 @@ from html import escape
 
 import streamlit as st
 
-from sava_app.branding import CARD_LOGO_PATH, INSTAGRAM, LEMA, LOGO_WHITE_PATH, MARK_WHITE_PATH, TAGLINE, WEB, WHATSAPP, data_uri
+from sava_app.branding import BRAND_NAME, CARD_LOGO_PATH, INSTAGRAM, LEMA, LOGO_WHITE_PATH, WEB, WHATSAPP, data_uri
 
 BRAND = {"blue": "#1D4ED8", "blue_dark": "#1E40AF", "soft": "#F1F4F9", "ink": "#0F172A", "dark": "#0D1117"}
 
@@ -293,21 +293,38 @@ table.sv-table .money { font-weight:700; font-variant-numeric:tabular-nums; whit
 .sv-agenda-item .ttl { font-weight:700; font-size:.875rem; color:var(--ink); }
 .sv-agenda-item .det { color:var(--muted); font-size:.8125rem; margin-top:2px; }
 
-/* Pantalla de acceso */
-.sv-login-hero { position:relative; overflow:hidden; border-radius:20px; padding:46px 42px; color:#fff; min-height:520px;
-  background:var(--grafito);
-  box-shadow:0 30px 64px -24px rgba(24,32,42,.7); }
-.sv-login-hero img.logo { width:230px; margin-bottom:38px; }
-.sv-login-hero h2 { color:#fff !important; font-size:2rem !important; font-weight:900 !important; letter-spacing:-.03em; line-height:1.06; margin:0 0 16px 0 !important; }
-.sv-login-hero p { color:#CBD5E1; font-size:1rem; max-width:430px; }
-.sv-login-hero ul { list-style:none; padding:0; margin:26px 0 0 0; }
-.sv-login-hero li { margin:12px 0; color:#E2E8F0; font-weight:500; display:flex; gap:10px; align-items:center; }
-.sv-login-hero li::before { content:"✓"; display:grid; place-items:center; width:22px; height:22px; border-radius:50%; background:var(--green); color:#0D1117; font-size:.75rem; font-weight:800; flex:none; }
-.sv-login-hero img.mark { position:absolute; right:-60px; bottom:-70px; width:340px; opacity:.12; }
+/* Pantalla de acceso: dos bloques a toda la ventana, grafito con el logo en grande y azul pleno para entrar */
+.stApp:has(.st-key-login-page) { background:#0D1117; }
+.stApp:has(.st-key-login-page) [data-testid="stHeader"] { display:none; }
+.block-container:has(.st-key-login-page) { max-width:none; padding:0; }
+.block-container:has(.st-key-login-page) > [data-testid="stVerticalBlock"] { gap:0 !important; }
+.st-key-login-page > [data-testid="stHorizontalBlock"], .st-key-login-page [data-testid="stLayoutWrapper"] > [data-testid="stHorizontalBlock"] { gap:0; min-height:100vh; min-height:100dvh; }
+.st-key-login-page [data-testid="stColumn"] { display:flex; flex-direction:column; justify-content:center; padding:56px clamp(32px,5vw,88px); }
+.st-key-login-page [data-testid="stColumn"] > [data-testid="stVerticalBlock"] { height:auto; flex:none; }
+.st-key-login-page [data-testid="stColumn"]:last-child { background:var(--blue); }
+.sv-login-hero img { display:block; width:min(100%,600px); height:auto; margin:0 0 clamp(36px,7vh,72px) -3.3%; }  /* el archivo trae un borde transparente: así el colibrí queda a ras del lema */
+.sv-login-hero h1 { color:#fff !important; font-size:clamp(2rem,3.3vw,3.25rem) !important; font-weight:800 !important; line-height:1.1; letter-spacing:-.03em; max-width:17em; margin:0 !important; padding:0 !important; text-wrap:balance; }
+.sv-login-links { display:flex; flex-wrap:wrap; gap:8px 28px; margin-top:clamp(32px,6vh,60px); }
+.sv-login-links a { color:#fff !important; font-size:.9375rem; font-weight:600; text-decoration:underline; text-decoration-color:rgba(255,255,255,.4); text-underline-offset:5px; padding:6px 0; }
+.sv-login-links a:hover { text-decoration-color:#fff; }
+.st-key-quickadd .stFormSubmitButton > button { padding-inline:.5rem; }
+.sv-login-panel h2 { color:#fff !important; font-size:clamp(2.25rem,3.4vw,3.25rem) !important; font-weight:800 !important; line-height:1.05; letter-spacing:-.03em; margin:0 0 16px 0 !important; padding:0 !important; }
+.sv-login-panel p, .sv-login-help { color:#fff; font-size:1.0625rem; line-height:1.5; max-width:26em; margin:0; }
+.sv-login-help { font-size:.9375rem; }
+.st-key-login-go { margin:20px 0 12px; }
+.st-key-login-go .stButton > button { width:100%; min-height:64px; background:#fff; color:#0D1117; border:2px solid #fff; border-radius:12px; box-shadow:none; }
+.st-key-login-go .stButton > button p { font-size:1.125rem; font-weight:800; color:inherit; }
+.st-key-login-go .stButton > button:hover { background:#0D1117; border-color:#0D1117; color:#fff; }
+.st-key-login-go .stButton > button:focus-visible, .sv-login-links a:focus-visible { outline:3px solid #fff; outline-offset:4px; border-radius:12px; }
+@media (max-width:800px) {
+  .st-key-login-page [data-testid="stHorizontalBlock"] { flex-direction:column; flex-wrap:nowrap; }
+  .st-key-login-page [data-testid="stColumn"] { width:100% !important; min-width:0 !important; flex:none !important; padding:28px 24px 40px; }
+  .st-key-login-page [data-testid="stColumn"]:last-child { flex:1 0 auto !important; justify-content:flex-start; }
+  .sv-login-hero img { width:min(100%,300px); margin:0 0 20px -10px; } .sv-login-links { margin-top:28px; } }
 .sv-kicker { font-size:.75rem; font-weight:800; letter-spacing:.16em; text-transform:uppercase; color:var(--blue); margin:.4rem 0 .2rem 0; }
 
 @media (max-width:900px) { .sv-cal .day { min-height:84px; } .sv-cal .ev { font-size:.6875rem; padding:2px 4px; } }
-@media (max-width:800px) { .block-container { padding:1rem .8rem; } .sv-hero h2 { font-size:1.35rem !important; } .sv-login-hero { padding:30px 24px; min-height:0; }
+@media (max-width:800px) { .block-container { padding:1rem .8rem; } .sv-hero h2 { font-size:1.35rem !important; }
   .sv-funnel .row { grid-template-columns:1fr; gap:4px; } }
 @media (prefers-reduced-motion:reduce) { * { transition:none !important; } }
 /* ---- Retícula, íconos y tablas sin recortes ---- */
@@ -323,6 +340,8 @@ table.sv-table .money { font-weight:700; font-variant-numeric:tabular-nums; whit
 table.sv-table thead th { white-space:normal; overflow:visible; text-overflow:clip; line-height:1.3; vertical-align:bottom; word-break:normal; overflow-wrap:normal; }
 table.sv-table td .sv-pill { max-width:none; overflow:visible; }
 [data-testid="stButtonGroup"], [data-testid="stButtonGroup"] > div { flex-wrap:wrap; }
+[data-testid="stButtonGroup"] button:is([aria-checked="true"], [aria-pressed="true"], [kind$="Active"]) { background:var(--blue) !important; border-color:var(--blue) !important; color:#fff !important; }
+[data-testid="stButtonGroup"] button:is([aria-checked="true"], [aria-pressed="true"], [kind$="Active"]) * { color:#fff !important; }
 [data-testid="stSidebar"] [data-testid="stRadio"], [data-testid="stSidebar"] [data-testid="stRadio"] > div, [data-testid="stSidebar"] [role="radiogroup"], [data-testid="stSidebar"] [role="radiogroup"] > div { width:100%; }
 [data-testid="stSidebar"] [role="radiogroup"] label { display:flex !important; }
 [class*="st-key-nav-"] [data-testid="stElementContainer"] { width:100% !important; }
@@ -690,14 +709,18 @@ def stepper(current, total):
     st.markdown(f'<div class="sv-step">{bars}</div>', unsafe_allow_html=True)
 
 
-def login_hero(headline=None):
-    logo, mark = data_uri(LOGO_WHITE_PATH), data_uri(MARK_WHITE_PATH)
-    st.markdown(
-        f'<div class="sv-login-hero"><img class="logo" src="{logo}" alt="SAVA SOFTWARE"><img class="mark" src="{mark}" alt="">'
-        f'<h2>{escape(headline or TAGLINE)}</h2>'
-        f'<p>Tu espacio de trabajo: ventas, equipo, metas y liquidación en un solo lugar.</p>'
-        f'<ul><li>Embudo de ventas y propuestas en minutos</li><li>Metas, comisiones y pagos claros para todo el equipo</li>'
-        f'<li>Datos protegidos y trazabilidad de cada cambio</li></ul></div>', unsafe_allow_html=True)
+def login_hero_html():
+    """Lado de marca de la portada: logo completo en blanco, lema y contacto."""
+    links = (("Página web", WEB), ("WhatsApp", f"https://wa.me/{WHATSAPP}"), ("Instagram", INSTAGRAM))
+    anchors = "".join(f'<a href="{url}" target="_blank" rel="noopener noreferrer">{label}</a>' for label, url in links)
+    return (f'<div class="sv-login-hero"><img src="{data_uri(LOGO_WHITE_PATH)}" alt="{escape(BRAND_NAME)}">'
+            f'<h1>{escape(LEMA)}</h1><div class="sv-login-links">{anchors}</div></div>')
+
+
+def login_panel_html():
+    """Lado de ingreso; el botón de Google lo pone Streamlit debajo."""
+    return ('<div class="sv-login-panel"><h2>Entra a tu espacio</h2>'
+            '<p>Ventas, tareas, equipo y finanzas de SAVA. Usa tu cuenta de Google autorizada.</p></div>')
 
 
 def footer():

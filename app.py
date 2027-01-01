@@ -40,24 +40,24 @@ def _show_setup(problems):
 
 
 def _require_login():
+    """Portada: marca a la izquierda e ingreso a la derecha. El inicio de sesión con Google (OIDC) no cambia."""
     theme.inject()
-    left, right = st.columns([1.2, 1], gap="large")
-    with left:
-        theme.login_hero()
-    with right:
-        st.markdown("<div style='height:3.5rem'></div><p class='sv-kicker'>Acceso del equipo</p>", unsafe_allow_html=True)
-        st.title(BRAND_NAME)
-        st.write("Inicia sesión con tu cuenta de Google autorizada para entrar a tu espacio de trabajo.")
-        if st.button("Iniciar sesión", type="primary"):
-            try:
-                st.login()
-            except ModuleNotFoundError:
-                st.error("Falta la dependencia Authlib en el despliegue (requirements.txt); reinicia la app tras actualizarla.")
-            except Exception as exc:  # nunca se muestra el mensaje: podría contener valores de Secrets
-                st.error(f"El inicio de sesión OIDC no está configurado correctamente ({type(exc).__name__}); "
-                         "revisa la sección [auth] de Secrets y las URIs de redirección en Google Cloud.")
-        st.caption("¿Sin acceso? Pide a la dirección que te agregue con tu correo de Google.")
-        theme.footer()
+    with st.container(key="login-page"):
+        brand, access = st.columns([1.45, 1], gap=None)
+        brand.markdown(theme.login_hero_html(), unsafe_allow_html=True)
+        with access:
+            st.markdown(theme.login_panel_html(), unsafe_allow_html=True)
+            with st.container(key="login-go"):
+                clicked = st.button("Iniciar sesión con Google", type="primary", use_container_width=True)
+            if clicked:
+                try:
+                    st.login()
+                except ModuleNotFoundError:
+                    st.error("Falta la dependencia Authlib en el despliegue (requirements.txt); reinicia la app tras actualizarla.")
+                except Exception as exc:  # nunca se muestra el mensaje: podría contener valores de Secrets
+                    st.error(f"El inicio de sesión OIDC no está configurado correctamente ({type(exc).__name__}); "
+                             "revisa la sección [auth] de Secrets y las URIs de redirección en Google Cloud.")
+            st.markdown('<p class="sv-login-help">¿Sin acceso? Pide a la dirección que agregue tu correo de Google.</p>', unsafe_allow_html=True)
 
 
 config, problems = load_config(st.secrets)

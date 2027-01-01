@@ -291,7 +291,7 @@ def sale_issues(sale, parameters, is_leader=False):
         issues.append(("error", "Falta la autorización de tratamiento de datos (Ley 1581 de 2012)."))
     qualification = sale.get("cumple_filtro_3de4")
     if text(qualification) and not truthy(qualification):
-        issues.append(("warning", "No cumple 3 de las 4 preguntas de calificación: aún no debería pasar a diagnóstico."))
+        issues.append(("warning", "No cumple 3 de las 4 preguntas de calificación: aún no debería pasar a visita."))
     one_time, _, _ = sale_values(parameters, product, truthy(sale.get("incluye_setup")), care)
     agreed = to_number(sale.get("valor_unico_cop"))
     if one_time and agreed is not None and agreed < one_time:

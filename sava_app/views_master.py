@@ -8,7 +8,7 @@ from sava_app import actions, auth, catalog, dialogs, editors, insights, monthly
 from sava_app.crypto import PERSONAL_FIELDS, CryptoError
 from sava_app.data import append_unique, upsert_row, verify_log_chain, write_audit, write_change
 from sava_app.schema import (
-    SCHEMA_VERSION, META_INDICATORS, serialize_workbook, text, to_number, truthy,
+    SCHEMA_VERSION, META_INDICATORS, serialize_workbook, shown, text, to_number, truthy,
 )
 from sava_app.ui import active_users, attempt, cop, form_key, kpi_row, page_actions, pending_id, person_name, today, view_switch
 
@@ -445,7 +445,7 @@ def _goals_admin(ctx):
         with st.form(form_key("meta")):
             owner = st.selectbox("Persona", list(people), format_func=people.get) if people else None
             period = st.text_input("Periodo (AAAA-MM)", value=today().strftime("%Y-%m"))
-            indicator = st.selectbox("Indicador", META_INDICATORS)
+            indicator = st.selectbox("Indicador", META_INDICATORS, format_func=shown)
             target = st.number_input("Objetivo", min_value=0.0, step=1.0)
             if st.form_submit_button("Guardar meta") and owner:
                 meta_id = pending_id("meta", "MET")

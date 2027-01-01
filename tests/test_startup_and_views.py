@@ -5,7 +5,7 @@ import pandas as pd
 from streamlit.errors import StreamlitSecretNotFoundError
 from streamlit.testing.v1 import AppTest
 
-from sava_app.branding import BRAND_NAME, ICON_PATH, load_logo
+from sava_app.branding import LEMA, BRAND_NAME, ICON_PATH, load_logo
 from sava_app.config import PROTECTED_BRANCHES, load_config
 from support import BRANCH, TOKEN
 
@@ -154,8 +154,9 @@ class StartupScreenTests(unittest.TestCase):
     def test_valid_secrets_show_login_with_brand(self):
         app = self.run_app(valid_secrets())
         self.assertFalse(app.exception)
-        self.assertIn(BRAND_NAME, [item.value for item in app.title])
-        self.assertEqual([item.label for item in app.button], ["Iniciar sesión"])
+        self.assertIn(BRAND_NAME, self.page_text(app))
+        self.assertIn(LEMA, self.page_text(app))
+        self.assertEqual([item.label for item in app.button], ["Iniciar sesión con Google"])
         self.assertNotIn("Zava", self.page_text(app))
 
 

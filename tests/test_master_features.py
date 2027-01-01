@@ -1,6 +1,7 @@
 """Perfil maestro: cierre mensual, cadena de hashes, datos cifrados, baja/eliminación, Google Calendar, CLI."""
 import io
 import unittest
+from unittest.mock import patch
 from datetime import date
 
 import pandas as pd
@@ -82,8 +83,9 @@ class MonthlyCloseTests(unittest.TestCase):
 
     def test_hash_chain_continues_across_the_close_via_anchor(self):
         fake, store = december_store()
-        for index in range(3):
-            write_audit(store, LEADER_USER, "x", f"accion {index}", "e", "d")
+        with patch("sava_app.data.cot_now", return_value="2026-12-20T10:00:00-05:00"):  # la bitácora es del mes que se cierra
+            for index in range(3):
+                write_audit(store, LEADER_USER, "x", f"accion {index}", "e", "d")
         monthly.close_month(store, LEADER_USER, "2026-12", today=date(2027, 1, 2))
         write_audit(store, LEADER_USER, "x", "después del cierre", "e", "d")
         workbook = fake.workbook()

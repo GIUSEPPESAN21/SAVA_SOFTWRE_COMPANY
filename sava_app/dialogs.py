@@ -10,7 +10,7 @@ from sava_app import actions, auth, catalog, editors, integrations, payroll, pip
 from sava_app.proposals import build_proposal
 from sava_app.schema import (
     EVENT_MODALITIES, EVENT_TYPES, PRIORITIES, PAYMENT_CONCEPTS, ROLES, SALE_PRODUCTS, SEGMENTS, QUALIFICATION_QUESTIONS,
-    text, to_number, truthy,
+    shown, text, to_number, truthy,
 )
 from sava_app.ui import active_users, attempt, cop, pending_id, person_name, sale_label, today
 
@@ -57,7 +57,7 @@ def prospect_wizard(ctx):
                            help="Guía comercial: hasta 10 empleados, suscripción; más de 10, licencia con SAVA Setup.")
         answers = [st.checkbox(q, value=data.get("calificacion", [False] * 4)[i], key=f"wz_q{i}") for i, q in enumerate(QUALIFICATION_QUESTIONS)]
         passes = sum(answers) >= 3
-        st.markdown(theme.badge("Pasa a diagnóstico" if passes else f"{sum(answers)}/4 · aún no califica", "#22C55E" if passes else "#F59E0B"),
+        st.markdown(theme.badge("Pasa a visita gratis" if passes else f"{sum(answers)}/4 · aún no califica", "#22C55E" if passes else "#F59E0B"),
                     unsafe_allow_html=True)
         if st.button("Siguiente →", type="primary", key="wz_next1"):
             if not company.strip():
@@ -111,7 +111,7 @@ def prospect_wizard(ctx):
         theme.info_card(data["empresa_nombre"], f"{data['producto']} · {data.get('ciudad', '')} · vendedor: {person_name(ctx.data['1_Usuarios'], data['vendedor_id'])}",
                         f"{cop(quote['pago_unico_cop'])} + {cop(quote['mensualidad_cop'])}/mes" if quote["incluye_care"] else cop(quote["pago_unico_cop"]))
         passes = sum(data.get("calificacion", [])) >= 3
-        diagnose = st.checkbox("Agendar diagnóstico de 30 min (mañana 10:00)", value=passes, key="wz_diag")
+        diagnose = st.checkbox("Agendar visita gratis de 30 min (mañana 10:00)", value=passes, key="wz_diag")
         consent = st.checkbox("Cuento con la autorización de tratamiento de datos (Ley 1581 de 2012)", key="wz_consent")
         back, create = st.columns(2)
         if back.button("← Atrás", key="wz_back3"):
@@ -174,7 +174,7 @@ def _event_form(ctx, sale_id="", day=None):
     people, directory = _people(ctx, only_self=not auth.is_leader(ctx.user)), _people(ctx)
     sales = ctx.data["2_Clientes_Ventas"]
     sale_ids = [""] + [text(v) for v in sales["venta_id"]]
-    kind = st.selectbox("Tipo de reunión", EVENT_TYPES, key="ev_kind")
+    kind = st.selectbox("Tipo de reunión", EVENT_TYPES, format_func=shown, key="ev_kind")
     minutes = actions.EVENT_MINUTES.get(kind, 60)
     sale = st.selectbox("Venta (opcional)", sale_ids, index=sale_ids.index(sale_id) if sale_id in sale_ids else 0,
                         format_func=lambda v: sale_label(sales, v), key="ev_sale")
@@ -363,12 +363,12 @@ def advance_dialog(ctx, sale_id, action):
     sales = ctx.data["2_Clientes_Ventas"]
     sale = sales[sales["venta_id"].map(text) == sale_id].iloc[0]
     meta = pipeline.ACTIONS[action]
-    theme.info_card(meta["label"], f"{text(sale['empresa_nombre'])} · hoy: {text(sale['etapa_embudo'])}", accent="#1D4ED8")
+    theme.info_card(meta["label"], f"{text(sale['empresa_nombre'])} · hoy: {shown(sale['etapa_embudo'])}", accent="#1D4ED8")
     parameters, options = _parameters(ctx), {}
     people = _people(ctx)
     seller = text(sale["vendedor_id"]) or ctx.user["id"]
     if action == "diagnostico":
-        day = st.date_input("Fecha del diagnóstico", value=pipeline.default_meeting_start(today()).date(), key="ad_day", format="DD/MM/YYYY")
+        day = st.date_input("Fecha de la visita", value=pipeline.default_meeting_start(today()).date(), key="ad_day", format="DD/MM/YYYY")
         options["when"] = datetime.combine(day, st.time_input("Hora", value=time(10, 0), step=timedelta(minutes=15), key="ad_time"))
         st.caption("Se agenda una reunión de 30 min a nombre del vendedor.")
     elif action == "propuesta":
