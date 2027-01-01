@@ -290,12 +290,12 @@ class AITests(unittest.TestCase):
 
 class ViewTests(Base):
     def open(self, view, role="lider", now=TUESDAY):
-        app = AppTest.from_function(render_section, args=(role, "Ventas y tareas"), default_timeout=30)
+        app = AppTest.from_function(render_section, args=(role, "Ventas y clientes"), default_timeout=30)
         app.session_state["fake"] = self.fake
-        app.session_state["vt_view"], app.session_state["wa_view"] = "WhatsApp", view
+        app.session_state["sv_view"], app.session_state["wa_view"] = "WhatsApp", view
         with mock.patch("sava_app.views_outreach._now", return_value=now):
             app.run()
-            app.sidebar.radio[0].set_value("Ventas y tareas").run()
+            app.sidebar.radio[0].set_value("Ventas y clientes").run()
         self.assertFalse(app.exception, [e.value for e in app.exception])
         return app
 

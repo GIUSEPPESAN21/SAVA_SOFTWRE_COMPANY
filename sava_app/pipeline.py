@@ -115,7 +115,7 @@ def apply_stage(sheets, actor, sale_id, target, today=None, options=None):
         before = len(tasks)
         tasks = append_unique(tasks, "tarea_id", row)
         if len(tasks) > before:
-            effects.append(f"Tarea creada: {row['titulo']}")
+            effects.append(f"Pendiente en el calendario: {row['titulo']}")
 
     if target == "3. Diagnóstico 30m":
         sheets["6_Calendario_Eventos"] = events
